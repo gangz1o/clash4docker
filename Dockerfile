@@ -44,7 +44,7 @@ FROM --platform=$BUILDPLATFORM alpine:3.21 AS assets-builder
 ARG MIHOMO_VARIANT=official
 ARG MIHOMO_VERSION=v1.19.33
 ARG MIHOMO_SMART_TAG=Prerelease-Alpha
-ARG MIHOMO_SMART_VERSION=alpha-smart-15d3fbb
+ARG MIHOMO_SMART_VERSION=latest
 ARG MIHOMO_SMART_MODEL_TAG=LightGBM-Model
 ARG MIHOMO_SMART_MODEL_FILE=Model.bin
 ARG MIHOMO_AMD64_LEVEL=compatible
@@ -53,7 +53,8 @@ ARG TARGETARCH
 RUN apk add --no-cache curl ca-certificates
 WORKDIR /build
 
-RUN case "${TARGETARCH}" in \
+RUN set -eu && \
+    case "${TARGETARCH}" in \
         "amd64") ARCH="amd64-${MIHOMO_AMD64_LEVEL}" ;; \
         "arm64") ARCH="arm64" ;; \
         "arm")   ARCH="armv7" ;; \
@@ -62,22 +63,42 @@ RUN case "${TARGETARCH}" in \
     case "${MIHOMO_VARIANT}" in \
         "official") \
             echo "Downloading official mihomo ${MIHOMO_VERSION} for ${ARCH}..." && \
-            curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-${ARCH}-${MIHOMO_VERSION}.gz" -o mihomo.gz ;; \
+            curl -fsSL --retry 3 --retry-delay 2 \
+                "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-${ARCH}-${MIHOMO_VERSION}.gz" \
+                -o mihomo.gz ;; \
         "smart") \
-            echo "Downloading smart mihomo ${MIHOMO_SMART_VERSION} for ${ARCH}..." && \
-            curl -fsSL "https://github.com/vernesong/mihomo/releases/download/${MIHOMO_SMART_TAG}/mihomo-linux-${ARCH}-${MIHOMO_SMART_VERSION}.gz" -o mihomo.gz ;; \
+            if [ -z "${MIHOMO_SMART_VERSION}" ] || [ "${MIHOMO_SMART_VERSION}" = "latest" ]; then \
+                PATTERN="mihomo-linux-${ARCH}-alpha-smart-[0-9a-fA-F]+\.gz"; \
+                SMART_ASSET=$(curl -fsSL --retry 2 -H "Accept: application/vnd.github+json" \
+                    "https://api.github.com/repos/vernesong/mihomo/releases/tags/${MIHOMO_SMART_TAG}" 2>/dev/null \
+                    | grep -oE "${PATTERN}" | head -n1 || true); \
+                if [ -z "${SMART_ASSET}" ]; then \
+                    SMART_ASSET=$(curl -fsSL --retry 3 --retry-delay 2 \
+                        "https://github.com/vernesong/mihomo/releases/expanded_assets/${MIHOMO_SMART_TAG}" \
+                        | grep -oE "${PATTERN}" | head -n1 || true); \
+                fi; \
+                if [ -z "${SMART_ASSET}" ]; then \
+                    echo "Failed to resolve latest Smart mihomo asset for ${ARCH} from ${MIHOMO_SMART_TAG}" >&2 && exit 1; \
+                fi; \
+            else \
+                SMART_ASSET="mihomo-linux-${ARCH}-${MIHOMO_SMART_VERSION}.gz"; \
+            fi && \
+            echo "Downloading smart mihomo ${SMART_ASSET} for ${ARCH}..." && \
+            curl -fsSL --retry 3 --retry-delay 2 \
+                "https://github.com/vernesong/mihomo/releases/download/${MIHOMO_SMART_TAG}/${SMART_ASSET}" \
+                -o mihomo.gz ;; \
         *) echo "Unsupported MIHOMO_VARIANT: ${MIHOMO_VARIANT}" && exit 1 ;; \
     esac && \
     gunzip mihomo.gz && \
     chmod +x mihomo
 
 RUN mkdir -p /build/geodata && \
-    curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb" -o /build/geodata/geoip.metadb && \
-    curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" -o /build/geodata/geosite.dat && \
-    curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb" -o /build/geodata/country.mmdb && \
+    curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb" -o /build/geodata/geoip.metadb && \
+    curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" -o /build/geodata/geosite.dat && \
+    curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb" -o /build/geodata/country.mmdb && \
     if [ "${MIHOMO_VARIANT}" = "smart" ]; then \
         echo "Downloading LightGBM ${MIHOMO_SMART_MODEL_FILE} for smart core..." && \
-        curl -fsSL "https://github.com/vernesong/mihomo/releases/download/${MIHOMO_SMART_MODEL_TAG}/${MIHOMO_SMART_MODEL_FILE}" -o /build/geodata/Model.bin; \
+        curl -fsSL --retry 3 --retry-delay 2 "https://github.com/vernesong/mihomo/releases/download/${MIHOMO_SMART_MODEL_TAG}/${MIHOMO_SMART_MODEL_FILE}" -o /build/geodata/Model.bin; \
     fi
 
 # ==================== 4. 最终精简运行时镜像 ====================
@@ -105,12 +126,11 @@ ENV MIHOMO_CONFIG_DIR=/root/.config/mihomo
 ENV GLASH_CORE_VARIANT=${MIHOMO_VARIANT}
 
 # 7890: HTTP 代理 | 7891: SOCKS5 代理 | 7892: Mixed 混合代理 | 9090: glash Console & Mihomo API
+# （透明网关/旁路由按需启用 7893 redir-port / 7894 tproxy-port / 1053 DNS 端口）
 EXPOSE 7890 7891 7892 9090
 
-VOLUME ["/root/.config/mihomo"]
-
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD wget -q -O /dev/null http://127.0.0.1:9090/api/glash/auth/status || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
+    CMD ["/app/glashd", "--healthcheck"]
 
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["/app/glashd"]

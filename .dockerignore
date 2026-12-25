@@ -1,8 +1,12 @@
 .git
 .gitignore
 .DS_Store
+docs
+tests
+*.md
 web/node_modules
 web/dist
+internal/api/webdist
 config.yaml
 *.log
 .clash4docker-ci.*

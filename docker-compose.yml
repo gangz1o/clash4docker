@@ -1,12 +1,16 @@
 services:
   glash:
+    # 国内/海外均可使用 Docker Hub 或 GitHub Container Registry（二选一）：
     image: gangz1o/glash:latest
+    # image: ghcr.io/gangz1o/glash:latest
+    # 如需 Smart 内核变体，改为 gangz1o/glash:smart 或 ghcr.io/gangz1o/glash:smart
     container_name: glash
     restart: unless-stopped
+    # 为 Mihomo 留足优雅停机窗口（清理连接及可选 TUN/nftables 路由，防止被 Docker 10s 强杀）
+    stop_grace_period: 15s
 
-    # 高级用法：如需作为宿主机或局域网旁路由透明代理（TUN），请启用 host 模式并删除下方 ports
-    # network_mode: host
-
+    # 如需作为 NAS / Linux / OpenWrt 局域网透明旁路由（TUN + host 网络），
+    # 请直接使用开箱即用的旁路由模板：docker compose -f docker-compose.gateway.yml up -d
     ports:
       - '7890:7890' # HTTP 代理
       - '7891:7891' # SOCKS5 代理
@@ -24,18 +28,24 @@ services:
     environment:
       # v3 零业务环境变量即可启动！打开 http://<宿主机IP>:9090 在浏览器向导中完成全部配置。
       - TZ=Asia/Shanghai
-      # 可选：修改控制面监听地址（默认 0.0.0.0:9090）
-      # - GLASH_LISTEN=0.0.0.0:9090
+      # 可选：修改控制面监听地址（默认 :9090，同时支持 IPv4/IPv6 双栈）
+      # - GLASH_LISTEN=:9090
+      # 可选：放宽低功耗设备 Mihomo 启动探活超时（默认 25s）
+      # - GLASH_START_TIMEOUT=30s
+      # 可选：首次零配置初始化保护口令（公网/不可信局域网部署时建议设置）
+      # - GLASH_SETUP_TOKEN=your-one-time-setup-token
       # 可选：若配置引用了额外挂载路径，追加传给 Mihomo 的安全路径（冒号分隔）
       # - SAFE_PATHS=/data/rules
       # 从 v2 升级时，原有的 SUB_URL / SUB_CRON / SECRET / MODE / TUN_ENABLED 等变量仍会自动导入。
 
-    # 默认授予 TUN 模式所需权限（不在 Web 控制台开启 TUN 时无任何副作用）
-    # 如群晖 / 无特权 LXC 等宿主机缺少 /dev/net/tun 导致启动报错，注释下方 devices 段即可
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
+    # 默认不强绑 /dev/net/tun，确保群晖 DSM / QNAP / 无特权 LXC 等环境 100% 零报错首启。
+    # 若需在 bridge 模式下为本容器（或 --network container:glash）开启 TUN，取消下方注释；
+    # 若需作为宿主机/局域网透明网关（旁路由），请直接使用 docker-compose.gateway.yml。
+    # cap_add:
+    #   - NET_ADMIN
+    #   - NET_RAW
+    # devices:
+    #   - /dev/net/tun:/dev/net/tun
 
     logging:
       driver: 'json-file'

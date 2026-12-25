@@ -1,0 +1,27 @@
+[Unit]
+Description=glash - All-in-One Mihomo Control Plane & Web Console
+Documentation=https://github.com/gangz1o/clash4docker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/glashd
+Restart=on-failure
+RestartSec=3s
+LimitNOFILE=1048576
+
+Environment=GLASH_LISTEN=0.0.0.0:9090
+Environment=CONFIG_DIR=/etc/glash
+Environment=GEODATA_DIR=/var/lib/glash/geodata
+Environment=HOOK_DIR=/etc/glash/hooks.d
+Environment=MIHOMO_BIN=/usr/local/bin/mihomo
+Environment=PID_FILE=/run/glash-mihomo.pid
+Environment=GLASH_CORE_VARIANT=official
+EnvironmentFile=-/etc/default/glash
+
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

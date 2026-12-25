@@ -45,12 +45,17 @@
     cursor: default;
   }
 
+  .ui-badge svg {
+    flex-shrink: 0;
+  }
+
   .ui-badge.tone-ok { --badge-bg: var(--st-ok-bg); --badge-tx: var(--st-ok-tx); --badge-bd: var(--st-ok-bd); --badge-dot: var(--st-ok-dot); }
   .ui-badge.tone-warn { --badge-bg: var(--st-warn-bg); --badge-tx: var(--st-warn-tx); --badge-bd: var(--st-warn-bd); --badge-dot: var(--st-warn-dot); }
   .ui-badge.tone-err { --badge-bg: var(--st-err-bg); --badge-tx: var(--st-err-tx); --badge-bd: var(--st-err-bd); --badge-dot: var(--st-err-dot); }
   .ui-badge.tone-info { --badge-bg: var(--st-info-bg); --badge-tx: var(--st-info-tx); --badge-bd: var(--st-info-bd); --badge-dot: var(--st-info-dot); }
   .ui-badge.tone-ai { --badge-bg: var(--st-ai-bg); --badge-tx: var(--st-ai-tx); --badge-bd: var(--st-ai-bd); --badge-dot: var(--st-ai-dot); }
   .ui-badge.tone-mute { --badge-bg: var(--st-mute-bg); --badge-tx: var(--st-mute-tx); --badge-bd: var(--st-mute-bd); --badge-dot: var(--st-mute-dot); }
+  .ui-badge.tone-brand { --badge-bg: var(--brand-wash); --badge-tx: var(--brand-ink); --badge-bd: var(--brand-bd); --badge-dot: var(--brand); }
 
   .ui-badge-dot {
     width: 6px;

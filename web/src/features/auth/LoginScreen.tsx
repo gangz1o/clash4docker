@@ -3,7 +3,7 @@ import { glashApi } from '@/api/glash';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Field, Input } from '@/components/ui/Field';
+import { Field, PasswordInput } from '@/components/ui/Field';
 import { useAppSession } from '@/context/AppSessionContext';
 
 export function LoginScreen() {
@@ -41,8 +41,7 @@ export function LoginScreen() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <Field label="访问密钥（Secret）">
-            <Input
-              type="password"
+            <PasswordInput
               autoFocus
               value={secret}
               onChange={(e) => setSecret(e.target.value)}

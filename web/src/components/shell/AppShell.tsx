@@ -31,13 +31,13 @@ function readRailExpanded(): boolean {
   }
 }
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: '概览', icon: LayoutDashboard },
-  { id: 'proxies', label: '代理', icon: Network },
-  { id: 'profiles', label: '订阅', icon: FolderSync },
-  { id: 'rules', label: '规则', icon: FileCode2 },
-  { id: 'activity', label: '连接与日志', icon: Activity },
-  { id: 'settings', label: '设置', icon: Settings },
+const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', label: '概览', shortLabel: '概览', icon: LayoutDashboard },
+  { id: 'proxies', label: '代理', shortLabel: '代理', icon: Network },
+  { id: 'profiles', label: '订阅', shortLabel: '订阅', icon: FolderSync },
+  { id: 'rules', label: '规则', shortLabel: '规则', icon: FileCode2 },
+  { id: 'activity', label: '连接与日志', shortLabel: '连接', icon: Activity },
+  { id: 'settings', label: '设置', shortLabel: '设置', icon: Settings },
 ];
 
 interface AppShellProps {
@@ -79,13 +79,7 @@ export function AppShell({
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() !== 'b') return;
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
+      if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) {
         return;
       }
       e.preventDefault();
@@ -149,14 +143,8 @@ export function AppShell({
                 railExpanded={railExpanded}
                 onOpenSettings={onOpenTunSettings}
               />
-              {showProxyControl || showTunControl ? (
-                <div className="rail-divider" aria-hidden="true" />
-              ) : null}
-              <MihomoCoreControl
-                variant="rail"
-                railExpanded={railExpanded}
-                onOpenMaintenance={onOpenMaintenance}
-              />
+              {showProxyControl || showTunControl ? <div className="rail-divider" aria-hidden="true" /> : null}
+              <MihomoCoreControl variant="rail" railExpanded={railExpanded} onOpenMaintenance={onOpenMaintenance} />
             </div>
           ) : null}
 
@@ -169,14 +157,8 @@ export function AppShell({
               aria-expanded={railExpanded}
               className="rail-btn"
             >
-              {railExpanded ? (
-                <PanelLeftClose className="w-[18px] h-[18px] shrink-0" />
-              ) : (
-                <PanelLeftOpen className="w-[18px] h-[18px] shrink-0" />
-              )}
-              <span className="rail-label" aria-hidden={!railExpanded}>
-                收起侧边栏
-              </span>
+              {railExpanded ? <PanelLeftClose className="w-[18px] h-[18px] shrink-0" /> : <PanelLeftOpen className="w-[18px] h-[18px] shrink-0" />}
+              <span className="rail-label" aria-hidden={!railExpanded}>收起侧边栏</span>
             </button>
             <ThemeToggle showLabel hideTitle={railExpanded} />
             {auth?.authEnabled ? (
@@ -217,8 +199,19 @@ export function AppShell({
               <TunPillToggle onOpenSettings={onOpenTunSettings} />
             </div>
             <ModePillSwitch />
-            <div className="lg:hidden flex items-center">
+            <div className="lg:hidden flex items-center gap-0.5">
               <ThemeToggle />
+              {auth?.authEnabled ? (
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  title="退出登录"
+                  aria-label="退出登录"
+                  className="rail-btn"
+                >
+                  <LogOut className="w-[18px] h-[18px] shrink-0" />
+                </button>
+              ) : null}
             </div>
           </div>
         </header>
@@ -235,12 +228,14 @@ export function AppShell({
               key={item.id}
               type="button"
               onClick={() => onSelect(item.id)}
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-card border-0 bg-transparent cursor-pointer ${
                 isActive ? 'text-brand-ink' : 'text-ink-2'
               }`}
             >
               <Icon className="w-[18px] h-[18px]" />
-              <span className="text-2xs font-medium">{item.label.slice(0, 2)}</span>
+              <span className="text-2xs font-medium">{item.shortLabel}</span>
             </button>
           );
         })}

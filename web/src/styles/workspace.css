@@ -2,6 +2,7 @@
 @import "./tokens.css";
 @import "./theme.css";
 @import "./pills.css";
+@import "./overlays.css";
 @import "./shell.css";
 @import "./rail-controls.css";
 @import "./proxies.css";
@@ -23,6 +24,16 @@
   * {
     box-sizing: border-box;
     border-color: var(--line);
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
   }
 }
 

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +15,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gangz1o/clash4docker/internal/config"
+	"github.com/gangz1o/clash4docker/internal/netutil"
 )
 
 const cacheTTL = 24 * time.Hour
@@ -23,9 +28,10 @@ type cachedIndex struct {
 }
 
 type Browser struct {
-	mu       sync.RWMutex
-	cacheDir string
-	memCache map[string]cachedIndex
+	mu           sync.RWMutex
+	cacheDir     string
+	githubMirror string
+	memCache     map[string]cachedIndex
 }
 
 func NewBrowser(cacheDir string) *Browser {
@@ -33,6 +39,18 @@ func NewBrowser(cacheDir string) *Browser {
 		cacheDir: cacheDir,
 		memCache: make(map[string]cachedIndex),
 	}
+}
+
+func (b *Browser) SetGithubMirror(mirror string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.githubMirror = strings.TrimSpace(mirror)
+}
+
+func (b *Browser) getGithubMirror() string {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.githubMirror
 }
 
 type BrowseResult struct {
@@ -107,13 +125,16 @@ func (b *Browser) Preview(ctx context.Context, rawURL, proxyURL string) (string,
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", 0, fmt.Errorf("预览地址无效")
 	}
+	if err := validatePublicPreviewURL(ctx, u); err != nil {
+		return "", 0, err
+	}
 	// For MetaCubeX binary .mrs files, preview the sibling .list plain-text file automatically.
 	fetchURL := u.String()
 	if strings.Contains(fetchURL, "MetaCubeX/meta-rules-dat") && strings.HasSuffix(fetchURL, ".mrs") {
 		fetchURL = strings.TrimSuffix(fetchURL, ".mrs") + ".list"
 	}
 
-	body, err := httpGetWithFallback(ctx, fetchURL, proxyURL, 512*1024)
+	body, err := httpGetPublicPreview(ctx, fetchURL, proxyURL, b.getGithubMirror(), 512*1024)
 	if err != nil {
 		return "", 0, err
 	}
@@ -125,12 +146,132 @@ func (b *Browser) Preview(ctx context.Context, rawURL, proxyURL string) (string,
 	return strings.Join(lines, "\n"), totalLines, nil
 }
 
+func validatePublicPreviewURL(ctx context.Context, u *url.URL) error {
+	host := strings.TrimSpace(u.Hostname())
+	if host == "" {
+		return fmt.Errorf("预览地址缺少主机名")
+	}
+	lowerHost := strings.ToLower(strings.TrimSuffix(host, "."))
+	if lowerHost == "localhost" || strings.HasSuffix(lowerHost, ".localhost") || strings.HasSuffix(lowerHost, ".local") || strings.HasSuffix(lowerHost, ".internal") {
+		return fmt.Errorf("禁止预览本地或内网地址")
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		if isNonPublicAddr(addr) {
+			return fmt.Errorf("禁止预览私网、回环或保留地址")
+		}
+		return nil
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	ips, err := net.DefaultResolver.LookupNetIP(resolveCtx, "ip", host)
+	if err == nil {
+		for _, ip := range ips {
+			if isNonPublicAddr(ip) {
+				return fmt.Errorf("预览域名解析到内网或保留地址，已拒绝访问")
+			}
+		}
+	}
+	return nil
+}
+
+func isNonPublicAddr(addr netip.Addr) bool {
+	a := addr.Unmap()
+	if !a.IsValid() || a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsMulticast() || a.IsUnspecified() {
+		return true
+	}
+	// Block CGNAT 100.64.0.0/10 and benchmark/fake-ip 198.18.0.0/15
+	if a.Is4() {
+		b := a.As4()
+		if b[0] == 100 && b[1] >= 64 && b[1] <= 127 {
+			return true
+		}
+		if b[0] == 198 && (b[1] == 18 || b[1] == 19) {
+			return true
+		}
+	}
+	return false
+}
+
+func httpGetPublicPreview(ctx context.Context, targetURL, proxyURL, mirror string, maxBytes int64) ([]byte, error) {
+	// For direct requests, also guard against DNS rebinding via a validating DialContext;
+	// for proxy/mirror requests, validatePublicPreviewURL already rejected private targets.
+	if proxyURL != "" {
+		if body, _, err := netutil.FetchBytes(ctx, netutil.FetchOptions{
+			URL:          targetURL,
+			ProxyURL:     proxyURL,
+			GithubMirror: mirror,
+			UserAgent:    "glash/3.0",
+			Timeout:      30 * time.Second,
+			MaxBytes:     maxBytes,
+			PreferProxy:  true,
+		}); err == nil {
+			return body, nil
+		}
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	tr := &http.Transport{
+		Proxy: nil,
+		DialContext: func(dctx context.Context, network, address string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil {
+				return nil, err
+			}
+			if addr, err := netip.ParseAddr(host); err == nil {
+				if isNonPublicAddr(addr) {
+					return nil, fmt.Errorf("禁止访问内网或回环地址")
+				}
+				return dialer.DialContext(dctx, network, address)
+			}
+			ips, err := net.DefaultResolver.LookupNetIP(dctx, "ip", host)
+			if err != nil {
+				return nil, err
+			}
+			for _, ip := range ips {
+				if isNonPublicAddr(ip) {
+					return nil, fmt.Errorf("禁止访问解析到内网的地址")
+				}
+			}
+			if len(ips) == 0 {
+				return nil, fmt.Errorf("域名未解析到有效地址")
+			}
+			return dialer.DialContext(dctx, network, net.JoinHostPort(ips[0].String(), port))
+		},
+		ResponseHeaderTimeout: 25 * time.Second,
+	}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{
+		Transport: tr,
+		Timeout:   35 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("重定向次数过多")
+			}
+			return validatePublicPreviewURL(req.Context(), req.URL)
+		},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "glash/3.0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+}
+
 func (b *Browser) fetchRemoteIndex(ctx context.Context, source, proxyURL string) ([]Entry, error) {
 	entries := make([]Entry, 0, 256)
 
+	mirror := b.getGithubMirror()
 	switch source {
 	case "metacubex":
-		siteTree, err := fetchGitTree(ctx, "https://api.github.com/repos/MetaCubeX/meta-rules-dat/git/trees/meta:geo/geosite", proxyURL)
+		siteTree, err := fetchGitTree(ctx, "https://api.github.com/repos/MetaCubeX/meta-rules-dat/git/trees/meta:geo/geosite", proxyURL, mirror)
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +283,7 @@ func (b *Browser) fetchRemoteIndex(ctx context.Context, source, proxyURL string)
 			entries = append(entries, metaSite(slug, slug, "GeoSite 域名", "MetaCubeX 官方 GeoSite MRS", ""))
 		}
 
-		ipTree, err := fetchGitTree(ctx, "https://api.github.com/repos/MetaCubeX/meta-rules-dat/git/trees/meta:geo/geoip", proxyURL)
+		ipTree, err := fetchGitTree(ctx, "https://api.github.com/repos/MetaCubeX/meta-rules-dat/git/trees/meta:geo/geoip", proxyURL, mirror)
 		if err != nil {
 			return nil, err
 		}
@@ -155,7 +296,7 @@ func (b *Browser) fetchRemoteIndex(ctx context.Context, source, proxyURL string)
 		}
 
 	case "blackmatrix7":
-		tree, err := fetchGitTree(ctx, "https://api.github.com/repos/blackmatrix7/ios_rule_script/git/trees/master:rule/Clash", proxyURL)
+		tree, err := fetchGitTree(ctx, "https://api.github.com/repos/blackmatrix7/ios_rule_script/git/trees/master:rule/Clash", proxyURL, mirror)
 		if err != nil {
 			return nil, err
 		}
@@ -167,7 +308,7 @@ func (b *Browser) fetchRemoteIndex(ctx context.Context, source, proxyURL string)
 		}
 
 	case "loyalsoldier":
-		tree, err := fetchGitTree(ctx, "https://api.github.com/repos/Loyalsoldier/clash-rules/git/trees/release", proxyURL)
+		tree, err := fetchGitTree(ctx, "https://api.github.com/repos/Loyalsoldier/clash-rules/git/trees/release", proxyURL, mirror)
 		if err != nil {
 			return nil, err
 		}
@@ -198,8 +339,8 @@ type gitTreeNode struct {
 	Type string `json:"type"`
 }
 
-func fetchGitTree(ctx context.Context, apiURL, proxyURL string) ([]gitTreeNode, error) {
-	raw, err := httpGetWithFallback(ctx, apiURL, proxyURL, 8*1024*1024)
+func fetchGitTree(ctx context.Context, apiURL, proxyURL, mirror string) ([]gitTreeNode, error) {
+	raw, err := httpGetWithFallback(ctx, apiURL, proxyURL, mirror, 8*1024*1024)
 	if err != nil {
 		return nil, fmt.Errorf("拉取 GitHub 规则索引失败: %w", err)
 	}
@@ -212,37 +353,17 @@ func fetchGitTree(ctx context.Context, apiURL, proxyURL string) ([]gitTreeNode, 
 	return payload.Tree, nil
 }
 
-func httpGetWithFallback(ctx context.Context, targetURL, proxyURL string, maxBytes int64) ([]byte, error) {
-	if proxyURL != "" {
-		if body, err := doHTTPGet(ctx, targetURL, proxyURL, maxBytes); err == nil {
-			return body, nil
-		}
-	}
-	return doHTTPGet(ctx, targetURL, "", maxBytes)
-}
-
-func doHTTPGet(ctx context.Context, targetURL, proxyURL string, maxBytes int64) ([]byte, error) {
-	tr := &http.Transport{Proxy: nil, ResponseHeaderTimeout: 25 * time.Second}
-	if proxyURL != "" {
-		if pu, err := url.Parse(proxyURL); err == nil {
-			tr.Proxy = http.ProxyURL(pu)
-		}
-	}
-	client := &http.Client{Transport: tr, Timeout: 40 * time.Second}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "glash/3.0")
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+func httpGetWithFallback(ctx context.Context, targetURL, proxyURL, mirror string, maxBytes int64) ([]byte, error) {
+	body, _, err := netutil.FetchBytes(ctx, netutil.FetchOptions{
+		URL:          targetURL,
+		ProxyURL:     proxyURL,
+		GithubMirror: mirror,
+		UserAgent:    "glash/3.0",
+		Timeout:      40 * time.Second,
+		MaxBytes:     maxBytes,
+		PreferProxy:  proxyURL != "",
+	})
+	return body, err
 }
 
 func (b *Browser) loadCache(source string) (cachedIndex, bool) {
@@ -276,7 +397,7 @@ func (b *Browser) saveCache(source string, idx cachedIndex) {
 		return
 	}
 	if data, err := json.Marshal(idx); err == nil {
-		_ = os.WriteFile(filepath.Join(b.cacheDir, "rulesets-cache-"+source+".json"), data, 0o600)
+		_ = config.WriteFileAtomic(filepath.Join(b.cacheDir, "rulesets-cache-"+source+".json"), data, 0o600)
 	}
 }
 

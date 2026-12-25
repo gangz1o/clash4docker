@@ -149,7 +149,7 @@ done < <(printf '%s\n' "${safe_paths}" | tr ':' '\n')
 [ "${found_safe}" = "true" ] || die "SAFE_PATHS missing caller entry: ${safe_paths}"
 printf 'Scenario 2 passed: managed mode, UI (/ & /ui/), API & SAFE_PATHS verified\n'
 
-# ==================== 场景 3: 只读单文件挂载 (:ro) ====================
+# ==================== 场景 3: 只读单文件挂载 (:ro) + 离线内置 GeoData (GEOIP,CN) ====================
 RO_FILE="${TEST_DIR}/ro-config.yaml"
 cp "${FIXTURE_FILE}" "${RO_FILE}"
 RO_CID=$(docker create \
@@ -162,8 +162,11 @@ wait_healthy "${RO_CID}"
 
 ro_overview=$(docker exec "${RO_CID}" wget -q -O - http://127.0.0.1:9090/api/glash/overview)
 printf '%s\n' "${ro_overview}" | grep -q '"readOnly":true' || die "expected readOnly=true: ${ro_overview}"
-printf '%s\n' "${ro_overview}" | grep -q '"running":true' || die "expected Mihomo running in readOnly mode"
-printf 'Scenario 3 passed: read-only single file mount verified\n'
+printf '%s\n' "${ro_overview}" | grep -q '"running":true' || die "expected Mihomo running in readOnly mode with GEOIP,CN rule: ${ro_overview}"
+printf '%s\n' "${ro_overview}" | grep -q '"geoipMetadb":true' || die "expected bundled geoip.metadb available in readOnly single-file mount: ${ro_overview}"
+docker exec "${RO_CID}" env HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 /app/glashd --healthcheck \
+    || die "glashd --healthcheck failed when proxy env vars are set"
+printf 'Scenario 3 passed: read-only single file mount + bundled GeoData (GEOIP,CN) + proxy-immune healthcheck verified\n'
 
 # ==================== 场景 4 (仅 Smart 变体): Model.bin 自动安装与 type: smart 验证 ====================
 image_env=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${IMAGE_TAG}" 2>/dev/null || true)

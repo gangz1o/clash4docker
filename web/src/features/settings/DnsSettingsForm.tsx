@@ -1,5 +1,5 @@
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Field, Input, Select, Textarea } from '@/components/ui/Field';
+import { Field, Input, LinesTextarea, Select } from '@/components/ui/Field';
 import { Switch } from '@/components/ui/Switch';
 import type { Settings } from '@/types/glash';
 
@@ -8,13 +8,6 @@ interface DnsSettingsFormProps {
   readOnly: boolean;
   onChange: (next: Settings) => void;
 }
-
-const joinLines = (arr: string[]) => (arr ?? []).join('\n');
-const splitLines = (text: string) =>
-  text
-    .split(/\r?\n/)
-    .map((s) => s.trim())
-    .filter(Boolean);
 
 export function DnsSettingsForm({ settings, readOnly, onChange }: DnsSettingsFormProps) {
   const dns = settings.dns;
@@ -96,39 +89,39 @@ export function DnsSettingsForm({ settings, readOnly, onChange }: DnsSettingsFor
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label="默认上游 DNS（每行一个，用于解析 DoH 域名）">
-              <Textarea
-                rows={3}
+              <LinesTextarea
+                rows={4}
                 disabled={readOnly}
                 className="mono text-xs"
-                value={joinLines(dns.defaultNameserver)}
-                onChange={(e) => patchDns({ defaultNameserver: splitLines(e.target.value) })}
+                values={dns.defaultNameserver}
+                onChangeValues={(defaultNameserver) => patchDns({ defaultNameserver })}
               />
             </Field>
             <Field label="主 Nameserver（每行一个）">
-              <Textarea
-                rows={3}
+              <LinesTextarea
+                rows={4}
                 disabled={readOnly}
                 className="mono text-xs"
-                value={joinLines(dns.nameserver)}
-                onChange={(e) => patchDns({ nameserver: splitLines(e.target.value) })}
+                values={dns.nameserver}
+                onChangeValues={(nameserver) => patchDns({ nameserver })}
               />
             </Field>
             <Field label="Fallback 上游（每行一个）">
-              <Textarea
-                rows={3}
+              <LinesTextarea
+                rows={4}
                 disabled={readOnly}
                 className="mono text-xs"
-                value={joinLines(dns.fallback)}
-                onChange={(e) => patchDns({ fallback: splitLines(e.target.value) })}
+                values={dns.fallback}
+                onChangeValues={(fallback) => patchDns({ fallback })}
               />
             </Field>
             <Field label="Fake-IP Filter（每行一条规则）">
-              <Textarea
-                rows={3}
+              <LinesTextarea
+                rows={4}
                 disabled={readOnly}
                 className="mono text-xs"
-                value={joinLines(dns.fakeIpFilter)}
-                onChange={(e) => patchDns({ fakeIpFilter: splitLines(e.target.value) })}
+                values={dns.fakeIpFilter}
+                onChangeValues={(fakeIpFilter) => patchDns({ fakeIpFilter })}
               />
             </Field>
           </div>

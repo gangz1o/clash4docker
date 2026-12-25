@@ -44,19 +44,34 @@ func ProbeNodeRisk(
 	probeProxyURL string,
 	provider config.RiskProvider,
 ) (RiskResult, error) {
+	return ProbeNodeRiskWithIP(ctx, prober, probeProxyURL, provider, "")
+}
+
+// ProbeNodeRiskWithIP probes risk score, reusing preFetchedIP when available to avoid duplicate egress IP lookups.
+func ProbeNodeRiskWithIP(
+	ctx context.Context,
+	prober *netprobe.Prober,
+	probeProxyURL string,
+	provider config.RiskProvider,
+	preFetchedIP string,
+) (RiskResult, error) {
 	if provider == config.RiskProviderPing0 {
 		if res, err := fetchPing0Risk(ctx, probeProxyURL); err == nil {
 			return res, nil
 		}
 		// Graceful fallback to built-in auto provider when ping0 is unavailable or rate-limited.
 	}
-	return probeAutoRisk(ctx, prober, probeProxyURL)
+	return probeAutoRisk(ctx, prober, probeProxyURL, preFetchedIP)
 }
 
-func probeAutoRisk(ctx context.Context, prober *netprobe.Prober, probeProxyURL string) (RiskResult, error) {
-	ip, err := fetchEgressIPv4(ctx, probeProxyURL)
-	if err != nil {
-		return RiskResult{RiskScore: -1}, err
+func probeAutoRisk(ctx context.Context, prober *netprobe.Prober, probeProxyURL, preFetchedIP string) (RiskResult, error) {
+	ip := strings.TrimSpace(preFetchedIP)
+	if ip == "" {
+		var err error
+		ip, err = fetchEgressIPv4(ctx, probeProxyURL)
+		if err != nil {
+			return RiskResult{RiskScore: -1}, err
+		}
 	}
 	if prober == nil {
 		return RiskResult{IP: ip, RiskScore: -1, IPType: "unknown", RiskLevel: "unknown"}, nil

@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -8,7 +9,7 @@ import (
 )
 
 // ParseUserInfo parses Mihomo/Clash standard `Subscription-Userinfo` header,
-// e.g. `upload=1024; download=2048; total=1048576; expire=1735689600`.
+// e.g. `upload=1024; download=2048; total=1.07e+12; expire=1735689600`.
 func ParseUserInfo(header string) *config.SubscriptionUserInfo {
 	if strings.TrimSpace(header) == "" {
 		return nil
@@ -21,8 +22,8 @@ func ParseUserInfo(header string) *config.SubscriptionUserInfo {
 			continue
 		}
 		key := strings.ToLower(strings.TrimSpace(kv[0]))
-		val, err := strconv.ParseInt(strings.TrimSpace(kv[1]), 10, 64)
-		if err != nil {
+		val, ok := parseFlexibleInt64(kv[1])
+		if !ok {
 			continue
 		}
 		switch key {
@@ -44,4 +45,18 @@ func ParseUserInfo(header string) *config.SubscriptionUserInfo {
 		return nil
 	}
 	return info
+}
+
+func parseFlexibleInt64(raw string) (int64, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, false
+	}
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return v, true
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+		return int64(math.Round(f)), true
+	}
+	return 0, false
 }

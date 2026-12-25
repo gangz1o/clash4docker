@@ -60,6 +60,63 @@ func TestResolveInitialMihomoBinPrefersNewerVersion(t *testing.T) {
 	if bin != bundled || ver != "alpha-smart-15d3fbb" {
 		t.Fatalf("variant switch to smart: got (%s, %s), want (%s, alpha-smart-15d3fbb)", bin, ver, bundled)
 	}
+
+	// 5. Non-semver Smart builds use glash/bin/meta.json timestamp instead of unreliable ModTime.
+	writeFakeMihomo(t, managed, "alpha-smart-99aa11b")
+	bInfo, err := os.Stat(bundled)
+	if err != nil {
+		t.Fatalf("stat bundled: %v", err)
+	}
+	// Make managed file mtime older than bundled, but record a newer InstalledAt in meta.json.
+	older := bInfo.ModTime().Add(-2 * time.Hour)
+	_ = os.Chtimes(managed, older, older)
+	if err := writeManagedCoreMeta(store, managedCoreMeta{
+		Version:     "alpha-smart-99aa11b",
+		Variant:     mihomo.CoreVariantSmart,
+		InstalledAt: bInfo.ModTime().Add(time.Hour),
+	}); err != nil {
+		t.Fatalf("writeManagedCoreMeta: %v", err)
+	}
+	bin, ver = resolveInitialMihomoBin(bundled, store)
+	if bin != managed || ver != "alpha-smart-99aa11b" {
+		t.Fatalf("meta.json newer smart managed: got (%s, %s), want (%s, alpha-smart-99aa11b)", bin, ver, managed)
+	}
+
+	// If image is rebuilt newer than meta.json InstalledAt, bundled wins even if managed mtime is newer.
+	newer := bInfo.ModTime().Add(2 * time.Hour)
+	_ = os.Chtimes(managed, newer, newer)
+	if err := writeManagedCoreMeta(store, managedCoreMeta{
+		Version:     "alpha-smart-99aa11b",
+		Variant:     mihomo.CoreVariantSmart,
+		InstalledAt: bInfo.ModTime().Add(-time.Hour),
+	}); err != nil {
+		t.Fatalf("writeManagedCoreMeta older: %v", err)
+	}
+	bin, ver = resolveInitialMihomoBin(bundled, store)
+	if bin != bundled || ver != "alpha-smart-15d3fbb" {
+		t.Fatalf("meta.json older smart managed: got (%s, %s), want (%s, alpha-smart-15d3fbb)", bin, ver, bundled)
+	}
+}
+
+func TestCopyFileAtomicStreaming(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src.bin")
+	dst := filepath.Join(dir, "dst.bin")
+	want := []byte("streaming-copy-payload-0123456789")
+	if err := os.WriteFile(src, want, 0o644); err != nil {
+		t.Fatalf("write src: %v", err)
+	}
+	if err := copyFileAtomic(src, dst, 0o755); err != nil {
+		t.Fatalf("copyFileAtomic: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("copied content mismatch: err=%v got=%q", err, string(got))
+	}
+	info, err := os.Stat(dst)
+	if err != nil || info.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("expected executable permission on dst, mode=%v err=%v", info.Mode(), err)
+	}
 }
 
 func TestBuildCoreUpdateInfoDetectsUpdate(t *testing.T) {

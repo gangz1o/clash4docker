@@ -1,4 +1,4 @@
-import { CloudDownload, Eye, Plus, Search } from 'lucide-react';
+import { CloudDownload, Eye, Plus, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
@@ -24,13 +24,15 @@ const SOURCE_TABS = [
 
 interface RuleSetLibraryProps {
   installed: RuleSetBinding[];
+  targetOptions: string[];
   readOnly: boolean;
   saving: boolean;
-  onSaveRuleSets: (next: RuleSetBinding[]) => Promise<void>;
+  onSaveRuleSets: (next: RuleSetBinding[]) => Promise<boolean>;
 }
 
 export function RuleSetLibrary({
   installed,
+  targetOptions,
   readOnly,
   saving,
   onSaveRuleSets,
@@ -46,21 +48,15 @@ export function RuleSetLibrary({
   });
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [targetOptions, setTargetOptions] = useState<string[]>(['DIRECT', 'REJECT']);
-  const [drawer, setDrawer] = useState<{ open: boolean; entry: RuleSetCatalogEntry | null }>({
+  const [drawer, setDrawer] = useState<{
+    open: boolean;
+    entry: RuleSetCatalogEntry | null;
+    editing: RuleSetBinding | null;
+  }>({
     open: false,
     entry: null,
+    editing: null,
   });
-
-  useEffect(() => {
-    void glashApi
-      .getInventory()
-      .then((inv) => {
-        const names = inv.groups.map((g) => g.name);
-        setTargetOptions([...names, 'DIRECT', 'REJECT']);
-      })
-      .catch(() => {});
-  }, []);
 
   const loadCatalog = useCallback(
     async (src: string, q: string, refresh = false) => {
@@ -91,9 +87,21 @@ export function RuleSetLibrary({
 
   const installedUrls = new Set(installed.map((i) => i.url));
 
-  const handleImport = async (binding: RuleSetBinding) => {
+  const handleImport = async (binding: RuleSetBinding): Promise<boolean> => {
+    if (drawer.editing) {
+      return onSaveRuleSets(installed.map((i) => (i.id === binding.id ? binding : i)));
+    }
     const filtered = installed.filter((i) => i.name !== binding.name);
-    await onSaveRuleSets([binding, ...filtered]);
+    return onSaveRuleSets([binding, ...filtered]);
+  };
+
+  const handleMove = (id: string, delta: number) => {
+    const idx = installed.findIndex((i) => i.id === id);
+    const nextIdx = idx + delta;
+    if (idx < 0 || nextIdx < 0 || nextIdx >= installed.length) return;
+    const next = [...installed];
+    [next[idx], next[nextIdx]] = [next[nextIdx], next[idx]];
+    void onSaveRuleSets(next);
   };
 
   return (
@@ -111,6 +119,8 @@ export function RuleSetLibrary({
         onChangeTarget={(id, target) =>
           void onSaveRuleSets(installed.map((i) => (i.id === id ? { ...i, target } : i)))
         }
+        onMove={handleMove}
+        onEdit={(item) => setDrawer({ open: true, entry: null, editing: item })}
         onRemove={(id) => void onSaveRuleSets(installed.filter((i) => i.id !== id))}
       />
 
@@ -127,8 +137,18 @@ export function RuleSetLibrary({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索 openai / steam / ads..."
-                className="pl-8 h-8 text-xs"
+                className="pl-8 pr-7 h-8 text-xs"
               />
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="清空搜索"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
             </div>
 
             {source !== 'curated' ? (
@@ -144,7 +164,7 @@ export function RuleSetLibrary({
             ) : null}
 
             {!readOnly ? (
-              <Button size="sm" variant="primary" onClick={() => setDrawer({ open: true, entry: null })}>
+              <Button size="sm" variant="primary" onClick={() => setDrawer({ open: true, entry: null, editing: null })}>
                 <Plus className="w-3.5 h-3.5" />
                 自定义 URL
               </Button>
@@ -178,10 +198,10 @@ export function RuleSetLibrary({
                       <span className="text-base font-medium text-ink break-all">
                         {item.title}
                       </span>
-                      {added ? <Badge tone="ok">已引入</Badge> : null}
+                      {added ? <Badge variant="pill" size="xs" dot tone="ok">已引入</Badge> : null}
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge tone="mute">{item.category}</Badge>
+                      <Badge variant="tag" size="xs" tone="mute">{item.category}</Badge>
                       <Badge variant="tag" size="xs" tone="info">{item.format}</Badge>
                       <Badge variant="tag" size="xs" tone="mute">{item.behavior}</Badge>
                     </div>
@@ -195,7 +215,7 @@ export function RuleSetLibrary({
                     <Button
                       size="sm"
                       variant={added ? 'secondary' : 'primary'}
-                      onClick={() => setDrawer({ open: true, entry: item })}
+                      onClick={() => setDrawer({ open: true, entry: item, editing: null })}
                     >
                       <Eye className="w-3.5 h-3.5" />
                       {added ? '预览 / 再配' : '预览 / 引入'}
@@ -211,10 +231,11 @@ export function RuleSetLibrary({
       <RuleSetImportDrawer
         open={drawer.open}
         entry={drawer.entry}
+        editing={drawer.editing}
         targetOptions={targetOptions}
         readOnly={readOnly}
         saving={saving}
-        onClose={() => setDrawer({ open: false, entry: null })}
+        onClose={() => setDrawer({ open: false, entry: null, editing: null })}
         onImport={handleImport}
       />
     </div>

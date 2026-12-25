@@ -91,14 +91,32 @@ func ScorePurity(riskScore int) float64 {
 	return round1(100.0 - float64(riskScore))
 }
 
+const unprobedRiskPenalty = 85
+
 // ScoreNode computes latency, purity, and weighted total scores for a single candidate.
 func ScoreNode(p config.AutoSwitchPolicy, latencyMs, riskScore int, hasRisk bool) (latScore, purScore, total float64) {
+	return ScoreNodeWithPolicy(p, latencyMs, riskScore, hasRisk, false)
+}
+
+// ScoreNodeWithPolicy computes latency, purity, and weighted total scores.
+// When penalizeUnprobed is true and p.EnableRiskCheck is enabled, nodes without a valid risk score
+// receive a conservative equivalent riskScore=85 penalty so they cannot outscore probed nodes.
+func ScoreNodeWithPolicy(p config.AutoSwitchPolicy, latencyMs, riskScore int, hasRisk, penalizeUnprobed bool) (latScore, purScore, total float64) {
 	latScore = ScoreLatency(latencyMs, p.MaxLatencyMs)
 	if latScore <= 0 {
 		return 0, 0, 0
 	}
-	if !p.EnableRiskCheck || !hasRisk || riskScore < 0 {
+	if !p.EnableRiskCheck {
 		return latScore, 0, latScore
+	}
+	if !hasRisk || riskScore < 0 {
+		if !penalizeUnprobed {
+			return latScore, 0, latScore
+		}
+		purScore = ScorePurity(unprobedRiskPenalty)
+		lw, rw := ResolveWeights(p)
+		total = (float64(lw)*latScore + float64(rw)*purScore) / float64(lw+rw)
+		return latScore, purScore, round1(total)
 	}
 	purScore = ScorePurity(riskScore)
 	lw, rw := ResolveWeights(p)
@@ -166,11 +184,35 @@ func DecideSwitch(
 	sorted := append([]config.NodeEvaluation(nil), evals...)
 	SortEvaluations(sorted)
 
+	// When risk check is enabled and at least one alive candidate has a valid risk score,
+	// pick the best candidate strictly from risk-probed nodes to avoid Top-K oscillation.
+	anyRiskProbed := false
+	if policy.EnableRiskCheck {
+		for i := range sorted {
+			if sorted[i].Alive && sorted[i].RiskScore >= 0 {
+				anyRiskProbed = true
+				break
+			}
+		}
+	}
+
 	var best *config.NodeEvaluation
 	for i := range sorted {
-		if sorted[i].Alive {
-			best = &sorted[i]
-			break
+		if !sorted[i].Alive {
+			continue
+		}
+		if anyRiskProbed && sorted[i].RiskScore < 0 {
+			continue
+		}
+		best = &sorted[i]
+		break
+	}
+	if best == nil {
+		for i := range sorted {
+			if sorted[i].Alive {
+				best = &sorted[i]
+				break
+			}
 		}
 	}
 	if best == nil {

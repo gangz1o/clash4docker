@@ -1,10 +1,14 @@
+import { CheckCircle2 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import type { NodeEvaluation } from '@/types/autoswitch';
 
 interface AutoSwitchScoreTableProps {
   scores: NodeEvaluation[];
   currentNode?: string;
   riskEnabled: boolean;
+  selectingNode?: string;
+  onSelectNode?: (nodeName: string) => void;
 }
 
 function riskTone(score: number): 'ok' | 'warn' | 'err' | 'mute' {
@@ -15,15 +19,31 @@ function riskTone(score: number): 'ok' | 'warn' | 'err' | 'mute' {
 }
 
 function ipTypeLabel(ipType?: string): string {
-  if (ipType === 'residential') return '住宅';
-  if (ipType === 'datacenter') return '机房';
-  return '--';
+  switch ((ipType ?? '').toLowerCase()) {
+    case 'residential':
+      return '住宅';
+    case 'datacenter':
+    case 'hosting':
+      return '机房';
+    case 'business':
+      return '商业';
+    case 'education':
+      return '教育';
+    case 'government':
+      return '政务';
+    case 'isp':
+      return '家宽/ISP';
+    default:
+      return '--';
+  }
 }
 
 export function AutoSwitchScoreTable({
   scores,
   currentNode,
   riskEnabled,
+  selectingNode,
+  onSelectNode,
 }: AutoSwitchScoreTableProps) {
   if (!scores.length) {
     return (
@@ -47,7 +67,8 @@ export function AutoSwitchScoreTable({
                 <th className="py-2 px-2.5 font-medium">风控分</th>
               </>
             ) : null}
-            <th className="py-2 px-3 font-medium text-right">综合评分</th>
+            <th className="py-2 px-2.5 font-medium text-right">综合评分（延迟 / 纯净）</th>
+            {onSelectNode ? <th className="py-2 px-3 font-medium text-right">操作</th> : null}
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -60,12 +81,12 @@ export function AutoSwitchScoreTable({
                     <span className="mono text-2xs text-quiet w-4">#{idx + 1}</span>
                     <span className="font-medium text-ink">{row.node}</span>
                     {isCurrent ? (
-                      <Badge tone="ok" size="xs">
+                      <Badge variant="pill" dot tone="ok" size="xs">
                         当前
                       </Badge>
                     ) : null}
                     {!row.alive ? (
-                      <Badge tone="err" size="xs">
+                      <Badge variant="pill" dot tone="err" size="xs">
                         不可达
                       </Badge>
                     ) : null}
@@ -91,10 +112,18 @@ export function AutoSwitchScoreTable({
                         '--'
                       )}
                     </td>
-                    <td className="py-2 px-2.5 text-ink-2">{ipTypeLabel(row.ipType)}</td>
+                    <td className="py-2 px-2.5 text-ink-2">
+                      {ipTypeLabel(row.ipType) !== '--' ? (
+                        <Badge variant="tag" size="xs" tone="mute">
+                          {ipTypeLabel(row.ipType)}
+                        </Badge>
+                      ) : (
+                        <span className="text-quiet">--</span>
+                      )}
+                    </td>
                     <td className="py-2 px-2.5">
                       {row.riskScore >= 0 ? (
-                        <Badge tone={riskTone(row.riskScore)} size="xs">
+                        <Badge variant="pill" dot tone={riskTone(row.riskScore)} size="xs">
                           {row.riskScore}/100
                         </Badge>
                       ) : (
@@ -103,9 +132,47 @@ export function AutoSwitchScoreTable({
                     </td>
                   </>
                 ) : null}
-                <td className="py-2 px-3 text-right mono tabular font-semibold text-ink">
-                  {row.alive ? row.totalScore.toFixed(1) : '0.0'}
+                <td
+                  className="py-2 px-2.5 text-right mono tabular"
+                  title={
+                    row.alive
+                      ? `综合分 ${row.totalScore.toFixed(1)} = 延迟分 ${row.latencyScore.toFixed(1)}${riskEnabled ? ` + 纯净分 ${row.purityScore.toFixed(1)}` : ''}`
+                      : '节点不可达'
+                  }
+                >
+                  <div className="inline-flex items-center justify-end gap-1.5">
+                    <span className="font-semibold text-ink">
+                      {row.alive ? row.totalScore.toFixed(1) : '0.0'}
+                    </span>
+                    {row.alive ? (
+                      <Badge variant="tag" size="xs" tone="mute">
+                        延 {row.latencyScore.toFixed(0)}
+                        {riskEnabled ? ` · 净 ${row.purityScore.toFixed(0)}` : ''}
+                      </Badge>
+                    ) : null}
+                  </div>
                 </td>
+                {onSelectNode ? (
+                  <td className="py-2 px-3 text-right">
+                    {isCurrent ? (
+                      <span className="text-2xs text-st-ok-tx inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-3 h-3" />
+                        使用中
+                      </span>
+                    ) : row.alive ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={selectingNode === row.node}
+                        onClick={() => onSelectNode(row.node)}
+                      >
+                        {selectingNode === row.node ? '切换中...' : '立即选用'}
+                      </Button>
+                    ) : (
+                      <span className="text-2xs text-quiet">--</span>
+                    )}
+                  </td>
+                ) : null}
               </tr>
             );
           })}

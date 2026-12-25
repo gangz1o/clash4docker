@@ -1,5 +1,6 @@
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   /* Surface & elevation */
   --shell: #f7f8fa;
   --canvas: #ffffff;
@@ -11,8 +12,8 @@
 
   /* Ink & borders */
   --ink: #0f172a;
-  --ink-2: #525866;
-  --quiet: #86909c;
+  --ink-2: #4b5563;
+  --quiet: #5c6675;
   --faint: #cbd2dc;
   --line: rgb(15 23 42 / 0.08);
   --line-strong: rgb(15 23 42 / 0.15);
@@ -120,6 +121,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --shell: #0b0d10;
   --canvas: #13161b;
   --card: #13161b;
@@ -130,7 +132,7 @@
 
   --ink: #f1f5f9;
   --ink-2: #94a3b8;
-  --quiet: #64748b;
+  --quiet: #8b9cb3;
   --faint: #334155;
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.16);

@@ -67,8 +67,8 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
           <div className="text-xs text-quiet">当前版本</div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="mono font-semibold text-ink">{currentVersion}</span>
-            {isSmart ? <Badge tone="ai">Smart</Badge> : null}
-            <Badge tone={running ? 'ok' : 'err'}>{running ? '运行中' : '未运行'}</Badge>
+            {isSmart ? <Badge variant="tag" size="xs" tone="ai">Smart</Badge> : null}
+            <Badge tone={running ? 'ok' : 'err'} dot>{running ? '运行中' : '未运行'}</Badge>
           </div>
         </div>
 

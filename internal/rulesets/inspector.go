@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -84,12 +86,22 @@ type cachedProviderEntries struct {
 }
 
 type ProviderInspector struct {
-	configDir string
-	safePaths []string
-	mihomoBin string
+	configDir    string
+	safePaths    []string
+	mihomoBin    string
+	githubMirror string
 
 	mu    sync.Mutex
 	cache map[string]cachedProviderEntries
+}
+
+// RuleMatchInput describes the target query for full-list rule-provider matching.
+type RuleMatchInput struct {
+	Host    string
+	IP      string
+	Port    int
+	SrcIP   string
+	Process string
 }
 
 func NewProviderInspector(configDir, mihomoBin string, safePaths []string) *ProviderInspector {
@@ -117,6 +129,122 @@ func (pi *ProviderInspector) getMihomoBin() string {
 	pi.mu.Lock()
 	defer pi.mu.Unlock()
 	return pi.mihomoBin
+}
+
+func (pi *ProviderInspector) SetGithubMirror(mirror string) {
+	pi.mu.Lock()
+	defer pi.mu.Unlock()
+	pi.githubMirror = strings.TrimSpace(mirror)
+}
+
+func (pi *ProviderInspector) getGithubMirror() string {
+	pi.mu.Lock()
+	defer pi.mu.Unlock()
+	return pi.githubMirror
+}
+
+// MatchRule scans all entries of a named rule-provider without any pagination limit
+// (unlike Inspect which caps UI responses at 500 items).
+func (pi *ProviderInspector) MatchRule(
+	ctx context.Context,
+	runtimeYAML []byte,
+	providerName string,
+	input RuleMatchInput,
+	proxyURL string,
+) (bool, string, error) {
+	providerName = strings.TrimSpace(providerName)
+	if providerName == "" {
+		return false, "", errors.New("规则集名称不能为空")
+	}
+	providers, err := parseRuleProviders(runtimeYAML)
+	if err != nil {
+		return false, "", err
+	}
+	spec, ok := providers[providerName]
+	if !ok {
+		return false, "", fmt.Errorf("未在当前运行配置中找到规则集 %q", providerName)
+	}
+	entries, _, err := pi.loadProviderEntries(ctx, providerName, spec, proxyURL, true)
+	if err != nil {
+		return false, "", err
+	}
+	behavior := normalizeBehavior(spec.Behavior)
+	for _, entry := range entries {
+		if matchProviderEntry(behavior, entry, input) {
+			return true, entry, nil
+		}
+	}
+	return false, "", nil
+}
+
+func matchProviderEntry(behavior, entry string, in RuleMatchInput) bool {
+	e := strings.TrimSpace(entry)
+	if e == "" || strings.HasPrefix(e, "#") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(in.Host), "."))
+	switch behavior {
+	case "domain":
+		if host == "" {
+			return false
+		}
+		if strings.HasPrefix(e, "+.") {
+			sfx := strings.ToLower(strings.TrimPrefix(e, "+."))
+			return host == sfx || strings.HasSuffix(host, "."+sfx)
+		}
+		if strings.HasPrefix(e, ".") {
+			sfx := strings.ToLower(strings.TrimPrefix(e, "."))
+			return strings.HasSuffix(host, "."+sfx)
+		}
+		return strings.EqualFold(host, e)
+	case "ipcidr":
+		if in.IP == "" {
+			return false
+		}
+		addr, err1 := netip.ParseAddr(in.IP)
+		pfx, err2 := netip.ParsePrefix(e)
+		return err1 == nil && err2 == nil && pfx.Contains(addr.Unmap())
+	default: // classical
+		parts := strings.Split(e, ",")
+		if len(parts) < 2 {
+			return false
+		}
+		typ := strings.ToUpper(strings.TrimSpace(parts[0]))
+		payload := strings.TrimSpace(parts[1])
+		switch typ {
+		case "DOMAIN":
+			return host != "" && strings.EqualFold(host, payload)
+		case "DOMAIN-SUFFIX":
+			sfx := strings.ToLower(strings.TrimPrefix(payload, "."))
+			return host != "" && (host == sfx || strings.HasSuffix(host, "."+sfx))
+		case "DOMAIN-KEYWORD":
+			return host != "" && strings.Contains(host, strings.ToLower(payload))
+		case "DOMAIN-REGEX":
+			if host != "" {
+				if re, err := regexp.Compile(payload); err == nil {
+					return re.MatchString(host)
+				}
+			}
+			return false
+		case "IP-CIDR", "IP-CIDR6":
+			if in.IP == "" {
+				return false
+			}
+			addr, err1 := netip.ParseAddr(in.IP)
+			pfx, err2 := netip.ParsePrefix(payload)
+			return err1 == nil && err2 == nil && pfx.Contains(addr.Unmap())
+		case "SRC-IP-CIDR":
+			if in.SrcIP == "" {
+				return false
+			}
+			addr, err1 := netip.ParseAddr(in.SrcIP)
+			pfx, err2 := netip.ParsePrefix(payload)
+			return err1 == nil && err2 == nil && pfx.Contains(addr.Unmap())
+		case "PROCESS-NAME":
+			return in.Process != "" && strings.EqualFold(strings.TrimSpace(in.Process), payload)
+		}
+		return false
+	}
 }
 
 func (pi *ProviderInspector) Inspect(
@@ -499,7 +627,7 @@ func (pi *ProviderInspector) fetchRemoteProviderEntries(
 		}
 	}
 
-	body, err := httpGetWithFallback(ctx, fetchURL, proxyURL, maxRuleFileBytes)
+	body, err := httpGetWithFallback(ctx, fetchURL, proxyURL, pi.getGithubMirror(), maxRuleFileBytes)
 	if err != nil {
 		return nil, "", fmt.Errorf("未找到本地缓存且拉取远端规则集 %q 失败: %w", name, err)
 	}

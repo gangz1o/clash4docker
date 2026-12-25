@@ -7,13 +7,36 @@ export class ApiError extends Error {
   }
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function apiUrl(path: string): string {
+  if (/^(?:https?|wss?):\/\//i.test(path)) return path;
+  const clean = path.replace(/^\/+/, '');
+  return new URL(clean, document.baseURI).toString();
+}
+
+export function wsUrl(path: string): string {
+  const resolved = new URL(apiUrl(path));
+  resolved.protocol = resolved.protocol === 'https:' ? 'wss:' : 'ws:';
+  return resolved.toString();
+}
+
+function isAuthEndpoint(path: string): boolean {
+  return /\/api\/glash\/auth\/(?:login|status)(?:$|\?)/.test(path);
+}
+
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const url = apiUrl(path);
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(url, {
     credentials: 'same-origin',
     ...init,
     headers,
@@ -34,6 +57,9 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   }
 
   if (!res.ok) {
+    if (res.status === 401 && !isAuthEndpoint(url)) {
+      unauthorizedHandler?.();
+    }
     const errMsg =
       typeof parsed === 'object' && parsed !== null && 'error' in parsed
         ? String((parsed as { error: unknown }).error)

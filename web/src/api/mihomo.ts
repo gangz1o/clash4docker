@@ -1,4 +1,4 @@
-import { apiRequest } from '@/api/http';
+import { apiRequest, apiUrl } from '@/api/http';
 import type {
   MihomoConfig,
   ProxiesResponse,
@@ -9,7 +9,7 @@ import type {
 import type { DnsQueryResponse } from '@/types/network';
 
 function base(backendId: string): string {
-  return `/api/glash/mihomo/${encodeURIComponent(backendId || 'local')}`;
+  return apiUrl(`api/glash/mihomo/${encodeURIComponent(backendId || 'local')}`);
 }
 
 export const mihomoApi = {

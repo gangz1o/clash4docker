@@ -12,6 +12,9 @@ port: 7890
 socks-port: 7891
 # 混合代理端口 (HTTP + SOCKS5)
 mixed-port: 7892
+# 可选：Linux 透明代理端口（旁路由按需启用）
+# redir-port: 7893
+# tproxy-port: 7894
 # 允许局域网设备连接代理端口
 allow-lan: true
 # 绑定地址
@@ -23,18 +26,23 @@ log-level: info
 # IPv6 支持
 ipv6: false
 
+# 持久化节点选择与 fake-ip 映射（重启容器不丢状态、减少断网恢复时间）
+profile:
+  store-selected: true
+  store-fake-ip: true
+
 # ==================== API 控制器 ====================
 # 托管模式下由 glashd 统一接管 9090 端口并通过内部 -ext-ctl 隔离通信；
 # 只读单文件模式下 glashd 会读取下方 secret 用作控制台登录与 Bearer API 鉴权密钥。
-external-controller: 0.0.0.0:9090
+external-controller: ':9090'
 secret: 'your-secret-here'
 
 # ==================== DNS 配置 ====================
 # 托管模式下也可在 Web 控制台「设置 → DNS」可视化覆写此段配置。
 dns:
   enable: true
-  listen: 0.0.0.0:1053
-  ipv6: false
+  listen: ':1053'
+  ipv6: true
   default-nameserver:
     - 223.5.5.5
     - 119.29.29.29
@@ -44,6 +52,12 @@ dns:
     - '*.lan'
     - '*.local'
     - '*.localhost'
+    - '+.home.arpa'
+    - 'geosite:private'
+    - 'time.*.com'
+    - 'ntp.*.com'
+    - 'dns.msftncsi.com'
+    - '+.stun.*.*'
     - localhost.ptlogin2.qq.com
   nameserver:
     - https://doh.pub/dns-query
@@ -59,7 +73,8 @@ dns:
 
 # ==================== TUN 模式（可选）====================
 # 托管模式下推荐直接在 Web 控制台侧边栏或「设置 → TUN 模式」一键开关并持久化保存。
-# 启用 TUN 需要容器具备 NET_ADMIN 权限与 /dev/net/tun 设备（默认 docker-compose.yml 已配置）。
+# 启用 TUN 需要容器具备 NET_ADMIN / NET_RAW 权限与 /dev/net/tun 设备；
+# 作为 NAS / Linux 旁路由透明网关部署时请直接使用 docker-compose.gateway.yml。
 # tun:
 #   enable: true
 #   stack: mixed          # 可选: system / gvisor / mixed

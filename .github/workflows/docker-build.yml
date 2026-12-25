@@ -2,10 +2,11 @@ name: Build and Push Docker Image on Release
 
 on:
   release:
-    types: [published]  # 核心：监听手动发布Release的动作
+    types: [published] # 监听手动发布 Release 的动作
 
 env:
-  REGISTRY: docker.io
+  DOCKERHUB_REGISTRY: docker.io
+  GHCR_REGISTRY: ghcr.io
   IMAGE_NAME: gangz1o/glash
 
 jobs:
@@ -27,24 +28,49 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.release.tag_name }}  # 关键：检出这个特定Tag的代码
+          ref: ${{ github.event.release.tag_name }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Extract version from Release Tag
+      - name: Extract version and compute tags
         id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_GH_PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG_SUFFIX: ${{ matrix.tag_suffix }}
+          ROLLING_TAG: ${{ matrix.rolling_tag }}
         run: |
-          RELEASE_TAG="${{ github.event.release.tag_name }}"
+          set -eu
           NEW_VERSION="${RELEASE_TAG#v}"
-          echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
-          echo "new_tag=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
+          IS_PRERELEASE="false"
+          if [ "${IS_GH_PRERELEASE}" = "true" ]; then
+            IS_PRERELEASE="true"
+          fi
+          case "${NEW_VERSION}" in
+            *-*) IS_PRERELEASE="true" ;;
+          esac
+
+          {
+            echo "new_version=${NEW_VERSION}"
+            echo "new_tag=${RELEASE_TAG}"
+            echo "is_prerelease=${IS_PRERELEASE}"
+            echo "tags<<EOF"
+            echo "${DOCKERHUB_REGISTRY}/${IMAGE_NAME}:${NEW_VERSION}${TAG_SUFFIX}"
+            echo "${GHCR_REGISTRY}/${IMAGE_NAME}:${NEW_VERSION}${TAG_SUFFIX}"
+            if [ "${IS_PRERELEASE}" != "true" ]; then
+              echo "${DOCKERHUB_REGISTRY}/${IMAGE_NAME}:${ROLLING_TAG}"
+              echo "${GHCR_REGISTRY}/${IMAGE_NAME}:${ROLLING_TAG}"
+            fi
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Login to Docker Hub
         uses: docker/login-action@v3
@@ -52,8 +78,15 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.GHCR_REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build and push ${{ matrix.variant }} Docker image
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7
@@ -61,9 +94,7 @@ jobs:
           build-args: |
             GLASH_VERSION=${{ steps.version.outputs.new_version }}
             MIHOMO_VARIANT=${{ matrix.variant }}
-          tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ matrix.rolling_tag }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.new_version }}${{ matrix.tag_suffix }}
+          tags: ${{ steps.version.outputs.tags }}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.new_version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

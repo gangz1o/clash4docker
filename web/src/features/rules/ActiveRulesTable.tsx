@@ -1,4 +1,4 @@
-import { ChevronRight, RefreshCw, Search } from 'lucide-react';
+import { ChevronRight, RefreshCw, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
@@ -24,6 +24,7 @@ export function ActiveRulesTable() {
   const [loading, setLoading] = useState(true);
   const [busyProvider, setBusyProvider] = useState('');
   const [updatingAll, setUpdatingAll] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<{ done: number; total: number } | null>(null);
   const [inspectedName, setInspectedName] = useState<string | null>(null);
   const [drawerQuery, setDrawerQuery] = useState('');
 
@@ -36,11 +37,8 @@ export function ActiveRulesTable() {
         mihomoApi.getRules(activeBackendId),
         mihomoApi.getRuleProviders(activeBackendId).catch(() => ({ providers: {} })),
       ]);
-      const sortedProviders = Object.values(provRes.providers ?? {}).sort((a, b) =>
-        a.name.localeCompare(b.name),
-      );
       setRules(rulesRes.rules ?? []);
-      setProviders(sortedProviders);
+      setProviders(Object.values(provRes.providers ?? {}).sort((a, b) => a.name.localeCompare(b.name)));
     } catch (err) {
       push('err', err instanceof Error ? err.message : '加载规则失败');
     } finally {
@@ -48,9 +46,7 @@ export function ActiveRulesTable() {
     }
   }, [activeBackendId, push]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
 
   const providerMap = useMemo(() => {
     const map = new Map<string, RuleProvider>();
@@ -74,10 +70,7 @@ export function ActiveRulesTable() {
     const q = query.trim().toLowerCase();
     if (!q) return rules;
     return rules.filter(
-      (r) =>
-        r.type.toLowerCase().includes(q) ||
-        r.payload.toLowerCase().includes(q) ||
-        r.proxy.toLowerCase().includes(q),
+      (r) => r.type.toLowerCase().includes(q) || r.payload.toLowerCase().includes(q) || r.proxy.toLowerCase().includes(q),
     );
   }, [rules, query]);
 
@@ -103,27 +96,33 @@ export function ActiveRulesTable() {
   };
 
   const handleUpdateAllProviders = async () => {
-    if (providers.length === 0) return;
+    if (providers.length === 0 || updatingAll) return;
     setUpdatingAll(true);
+    const total = providers.length;
+    setUpdateProgress({ done: 0, total });
     let okCount = 0;
     let failCount = 0;
+    let cursor = 0;
     try {
-      for (const p of providers) {
-        try {
-          await mihomoApi.updateRuleProvider(activeBackendId, p.name);
-          okCount++;
-        } catch {
-          failCount++;
+      const worker = async () => {
+        while (cursor < total) {
+          const item = providers[cursor++];
+          try {
+            await mihomoApi.updateRuleProvider(activeBackendId, item.name);
+            okCount += 1;
+          } catch {
+            failCount += 1;
+          } finally {
+            setUpdateProgress({ done: okCount + failCount, total });
+          }
         }
-      }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, total) }, worker));
       await load();
-      if (failCount === 0) {
-        push('ok', `全部 ${okCount} 个规则集已刷新`);
-      } else {
-        push('warn', `已刷新 ${okCount} 个规则集，${failCount} 个刷新失败`);
-      }
+      push(failCount === 0 ? 'ok' : 'warn', failCount === 0 ? `全部 ${okCount} 个规则集已刷新` : `已刷新 ${okCount} 个规则集，${failCount} 个刷新失败`);
     } finally {
       setUpdatingAll(false);
+      setUpdateProgress(null);
     }
   };
 
@@ -136,6 +135,7 @@ export function ActiveRulesTable() {
           isLocalBackend={isLocalBackend}
           busyProvider={busyProvider}
           updatingAll={updatingAll}
+          updateProgress={updateProgress}
           onInspect={handleOpenProvider}
           onUpdateProvider={handleUpdateProvider}
           onUpdateAll={handleUpdateAllProviders}
@@ -146,23 +146,28 @@ export function ActiveRulesTable() {
         <div className="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2">
           <div className="text-base font-medium text-ink tabular">
             当前生效规则（
-            {query.trim()
-              ? `匹配 ${matchedRules.length} / 共 ${rules.length} 条`
-              : `共 ${rules.length} 条`}
+            {query.trim() ? `匹配 ${matchedRules.length} / 共 ${rules.length} 条` : `共 ${rules.length} 条`}
             {matchedRules.length > visibleRules.length ? `，当前展示前 ${visibleRules.length} 条` : ''}）
           </div>
           <div className="flex items-center gap-2">
             <div className="relative w-60">
-              <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setVisibleLimit(INITIAL_RULES_LIMIT);
-                }}
+                onChange={(e) => { setQuery(e.target.value); setVisibleLimit(INITIAL_RULES_LIMIT); }}
                 placeholder="筛选类型 / 域名 / 规则集 / 策略..."
-                className="pl-8 h-8 text-xs"
+                className="pl-8 pr-7 h-8 text-xs"
               />
+              {query ? (
+                <button
+                  type="button"
+                  onClick={() => { setQuery(''); setVisibleLimit(INITIAL_RULES_LIMIT); }}
+                  aria-label="清空筛选"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              ) : null}
             </div>
             <Button size="sm" onClick={() => void load()} disabled={loading}>
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -172,11 +177,7 @@ export function ActiveRulesTable() {
         <div className="overflow-x-auto">
           <table className="data-table">
             <thead>
-              <tr>
-                <th>类型</th>
-                <th>匹配内容</th>
-                <th>出站策略</th>
-              </tr>
+              <tr><th>类型</th><th>匹配内容</th><th>出站策略</th></tr>
             </thead>
             <tbody>
               {visibleRules.map((rule, idx) => {
@@ -186,11 +187,7 @@ export function ActiveRulesTable() {
                     : undefined;
                 return (
                   <tr key={`${rule.type}-${rule.payload}-${idx}`}>
-                    <td>
-                      <Badge variant="tag" size="xs" tone={linkedProvider ? 'info' : 'mute'}>
-                        {rule.type}
-                      </Badge>
-                    </td>
+                    <td><Badge variant="tag" size="xs" tone={linkedProvider ? 'info' : 'mute'}>{rule.type}</Badge></td>
                     <td className="mono text-sm">
                       {linkedProvider ? (
                         <button
@@ -199,18 +196,12 @@ export function ActiveRulesTable() {
                           className="inline-flex items-center gap-1.5 text-left mono text-sm text-brand-ink hover:underline border-0 bg-transparent p-0 cursor-pointer"
                         >
                           <span>{rule.payload}</span>
-                          <span className="text-2xs text-quiet tabular">
-                            ({linkedProvider.ruleCount.toLocaleString()} 条)
-                          </span>
+                          <span className="text-2xs text-quiet tabular">({linkedProvider.ruleCount.toLocaleString()} 条)</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
-                      ) : (
-                        rule.payload || '-'
-                      )}
+                      ) : rule.payload || '-'}
                     </td>
-                    <td>
-                      <Badge tone={policyTone(rule.proxy)}>{rule.proxy}</Badge>
-                    </td>
+                    <td><Badge tone={policyTone(rule.proxy)}>{rule.proxy}</Badge></td>
                   </tr>
                 );
               })}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { mihomoApi } from '@/api/mihomo';
+import { useOverviewCache } from '@/context/OverviewCacheContext';
 import { useToast } from '@/context/ToastContext';
 import {
   countLeafNodes,
@@ -10,11 +11,7 @@ import {
   readPinnedGroup,
 } from '@/features/overview/overviewHelpers';
 import type { ProxyNode, ProxyProvider } from '@/types/mihomo';
-import type {
-  ConnectivityReport,
-  EgressReport,
-  PurityReport,
-} from '@/types/network';
+import type { ConnectivityReport, EgressReport, PurityReport } from '@/types/network';
 
 export function useOverviewData(
   backendId: string,
@@ -23,7 +20,9 @@ export function useOverviewData(
   mode?: string,
 ) {
   const { push } = useToast();
+  const { getProbes, patchProbes } = useOverviewCache();
   const isLocal = backendId === 'local';
+  const cached = getProbes(backendId);
 
   const [proxies, setProxies] = useState<Record<string, ProxyNode>>({});
   const [proxyProviders, setProxyProviders] = useState<ProxyProvider[]>([]);
@@ -32,15 +31,19 @@ export function useOverviewData(
   const [delays, setDelays] = useState<Record<string, number>>({});
   const [testingNode, setTestingNode] = useState(false);
 
-  const [egress, setEgress] = useState<EgressReport | null>(null);
+  const [egress, setEgressState] = useState<EgressReport | null>(cached.egress);
   const [loadingEgress, setLoadingEgress] = useState(false);
-  const [connectivity, setConnectivity] = useState<ConnectivityReport | null>(null);
+  const [connectivity, setConnectivityState] = useState<ConnectivityReport | null>(
+    cached.connectivity,
+  );
   const [loadingConnect, setLoadingConnect] = useState(false);
-  const [purity, setPurity] = useState<PurityReport | null>(null);
+  const [purity, setPurityState] = useState<PurityReport | null>(cached.purity);
   const [loadingPurity, setLoadingPurity] = useState(false);
 
   const [pinnedGroup, setPinnedGroupState] = useState<string>(readPinnedGroup);
   const lastModeRef = useRef<string | undefined>(mode);
+  const lastRunningRef = useRef<boolean>(proxyRunning);
+  const switchTimerRef = useRef<number | null>(null);
 
   const setPinnedGroup = useCallback((name: string) => {
     setPinnedGroupState(name);
@@ -76,43 +79,47 @@ export function useOverviewData(
   const refreshEgress = useCallback(
     async (force = false) => {
       if (!isLocal) {
-        setEgress(null);
+        setEgressState(null);
+        patchProbes(backendId, { egress: null });
         return;
       }
       setLoadingEgress(true);
       try {
         const res = await glashApi.networkEgress(force);
-        setEgress(res);
-        setPurity((prev) => {
-          const nextIP = res.proxy.ipv4?.ip || res.proxy.ipv6?.ip || '';
-          return prev && nextIP && prev.ip !== nextIP ? null : prev;
-        });
+        setEgressState(res);
+        const curPurity = getProbes(backendId).purity;
+        const nextIP = res.proxy.ipv4?.ip || res.proxy.ipv6?.ip || '';
+        const clearPurity = Boolean(curPurity && nextIP && curPurity.ip !== nextIP);
+        if (clearPurity) setPurityState(null);
+        patchProbes(backendId, clearPurity ? { egress: res, purity: null } : { egress: res });
       } catch {
         // leave prior result on transient failure
       } finally {
         setLoadingEgress(false);
       }
     },
-    [isLocal],
+    [backendId, getProbes, isLocal, patchProbes],
   );
 
   const refreshConnectivity = useCallback(
     async (force = false) => {
       if (!isLocal) {
-        setConnectivity(null);
+        setConnectivityState(null);
+        patchProbes(backendId, { connectivity: null });
         return;
       }
       setLoadingConnect(true);
       try {
         const res = await glashApi.networkConnectivity(force);
-        setConnectivity(res);
+        setConnectivityState(res);
+        patchProbes(backendId, { connectivity: res });
       } catch {
         // ignore transient error
       } finally {
         setLoadingConnect(false);
       }
     },
-    [isLocal],
+    [backendId, isLocal, patchProbes],
   );
 
   const checkPurity = useCallback(
@@ -122,7 +129,8 @@ export function useOverviewData(
       try {
         const targetIP = egress?.proxy.ipv4?.ip || egress?.proxy.ipv6?.ip || undefined;
         const res = await glashApi.networkPurity(targetIP, force);
-        setPurity(res);
+        setPurityState(res);
+        patchProbes(backendId, { purity: res });
         if (res.error) push('warn', res.error);
       } catch (err) {
         push('err', err instanceof Error ? err.message : '纯净度检测失败');
@@ -130,23 +138,25 @@ export function useOverviewData(
         setLoadingPurity(false);
       }
     },
-    [egress, isLocal, push],
+    [backendId, egress, isLocal, patchProbes, push],
   );
 
   useEffect(() => {
+    setDelays({});
     void loadMihomoMeta();
   }, [loadMihomoMeta]);
 
   useEffect(() => {
-    if (!isLocal) {
-      setEgress(null);
-      setConnectivity(null);
-      setPurity(null);
-      return;
-    }
-    void refreshEgress(false);
-    void refreshConnectivity(false);
-  }, [isLocal, proxyRunning, refreshEgress, refreshConnectivity]);
+    const prev = getProbes(backendId);
+    setEgressState(prev.egress);
+    setConnectivityState(prev.connectivity);
+    setPurityState(prev.purity);
+    if (!isLocal) return;
+    const runningChanged = lastRunningRef.current !== proxyRunning;
+    lastRunningRef.current = proxyRunning;
+    if (!prev.egress || runningChanged) void refreshEgress(runningChanged);
+    if (!prev.connectivity || runningChanged) void refreshConnectivity(runningChanged);
+  }, [backendId, getProbes, isLocal, proxyRunning, refreshConnectivity, refreshEgress]);
 
   useEffect(() => {
     if (!isLocal || !proxyRunning) return;
@@ -160,6 +170,10 @@ export function useOverviewData(
     }
     lastModeRef.current = mode;
   }, [isLocal, mode, proxyRunning, refreshConnectivity, refreshEgress]);
+
+  useEffect(() => () => {
+    if (switchTimerRef.current !== null) window.clearTimeout(switchTimerRef.current);
+  }, []);
 
   const groups = useMemo(
     () =>
@@ -178,13 +192,12 @@ export function useOverviewData(
     async (groupName: string, nodeName: string) => {
       try {
         await mihomoApi.selectProxy(backendId, groupName, nodeName);
-        setProxies((prev) => ({
-          ...prev,
-          [groupName]: { ...prev[groupName], now: nodeName },
-        }));
+        setProxies((prev) => ({ ...prev, [groupName]: { ...prev[groupName], now: nodeName } }));
         push('ok', `${groupName} → ${nodeName}`);
         if (isLocal && proxyRunning) {
-          window.setTimeout(() => {
+          if (switchTimerRef.current !== null) window.clearTimeout(switchTimerRef.current);
+          switchTimerRef.current = window.setTimeout(() => {
+            switchTimerRef.current = null;
             void refreshEgress(true);
             void refreshConnectivity(true);
           }, 450);

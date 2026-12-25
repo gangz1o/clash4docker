@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -67,7 +69,7 @@ func ApplyRuleSetBindings(root *yaml.Node, bindings []config.RuleSetBinding) err
 			return fmt.Errorf("写入 rule-provider %s 失败: %w", name, err)
 		}
 
-		if b.NoResolve && behavior == "ipcidr" {
+		if b.NoResolve && behavior != "domain" {
 			ruleLines = append(ruleLines, fmt.Sprintf("RULE-SET,%s,%s,no-resolve", name, target))
 		} else {
 			ruleLines = append(ruleLines, fmt.Sprintf("RULE-SET,%s,%s", name, target))
@@ -84,14 +86,25 @@ func sanitizeProviderName(raw string) string {
 		return ""
 	}
 	var sb strings.Builder
+	modified := false
 	for _, r := range raw {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
 			sb.WriteRune(r)
 		} else {
 			sb.WriteByte('_')
+			modified = true
 		}
 	}
-	return sb.String()
+	cleaned := strings.Trim(sb.String(), "_")
+	if !modified && cleaned != "" {
+		return cleaned
+	}
+	sum := sha256.Sum256([]byte(raw))
+	suffix := hex.EncodeToString(sum[:3])
+	if cleaned == "" {
+		return "rs_" + suffix
+	}
+	return cleaned + "_" + suffix
 }
 
 func inferFormatFromURL(u string) string {

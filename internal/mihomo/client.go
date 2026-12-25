@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gangz1o/clash4docker/internal/netutil"
 )
 
 type VersionInfo struct {
@@ -25,6 +27,46 @@ type ProxyInfo struct {
 	All    []string `json:"all"`
 	Alive  bool     `json:"alive"`
 	Hidden bool     `json:"hidden"`
+}
+
+type DNSAnswer struct {
+	Name string `json:"name"`
+	Type int    `json:"type"`
+	TTL  int    `json:"TTL"`
+	Data string `json:"data"`
+}
+
+type DNSQueryResult struct {
+	Status int         `json:"Status"`
+	Answer []DNSAnswer `json:"Answer"`
+}
+
+type ConnectionMetadata struct {
+	Network         string `json:"network"`
+	Type            string `json:"type"`
+	SourceIP        string `json:"sourceIP"`
+	DestinationIP   string `json:"destinationIP"`
+	SourcePort      string `json:"sourcePort"`
+	DestinationPort string `json:"destinationPort"`
+	Host            string `json:"host"`
+	Process         string `json:"process"`
+}
+
+type ConnectionItem struct {
+	ID          string             `json:"id"`
+	Metadata    ConnectionMetadata `json:"metadata"`
+	Upload      int64              `json:"upload"`
+	Download    int64              `json:"download"`
+	Start       string             `json:"start"`
+	Chains      []string           `json:"chains"`
+	Rule        string             `json:"rule"`
+	RulePayload string             `json:"rulePayload"`
+}
+
+type ConnectionsSnapshot struct {
+	DownloadTotal int64            `json:"downloadTotal"`
+	UploadTotal   int64            `json:"uploadTotal"`
+	Connections   []ConnectionItem `json:"connections"`
 }
 
 type Client struct {
@@ -43,7 +85,7 @@ func NewClient(addr, secret string) *Client {
 		secret:  secret,
 		httpClient: &http.Client{
 			Timeout:   15 * time.Second,
-			Transport: &http.Transport{Proxy: nil},
+			Transport: netutil.DirectTransport(),
 		},
 	}
 }
@@ -76,6 +118,10 @@ func (c *Client) ReloadConfig(ctx context.Context, configPath string) error {
 		"path":    configPath,
 		"payload": "",
 	})
+	reloadClient := &http.Client{
+		Timeout:   60 * time.Second,
+		Transport: c.httpClient.Transport,
+	}
 	var lastErr error
 	for attempt := 1; attempt <= 2; attempt++ {
 		req, err := c.newRequest(ctx, http.MethodPut, "/configs?force=true", bytes.NewReader(payload))
@@ -83,7 +129,7 @@ func (c *Client) ReloadConfig(ctx context.Context, configPath string) error {
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := c.httpClient.Do(req)
+		resp, err := reloadClient.Do(req)
 		if err == nil {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
@@ -103,6 +149,29 @@ func (c *Client) ReloadConfig(ctx context.Context, configPath string) error {
 		}
 	}
 	return lastErr
+}
+
+// ReloadGeodata asks Mihomo to hot-reload GeoIP/GeoSite/MMDB databases via POST /configs/geo.
+func (c *Client) ReloadGeodata(ctx context.Context) error {
+	req, err := c.newRequest(ctx, http.MethodPost, "/configs/geo", bytes.NewReader([]byte("{}")))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	geoClient := &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: c.httpClient.Transport,
+	}
+	resp, err := geoClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("POST /configs/geo HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
 }
 
 func (c *Client) PatchConfig(ctx context.Context, patch map[string]any) error {
@@ -216,6 +285,54 @@ func (c *Client) SelectProxy(ctx context.Context, group, node string) error {
 		return fmt.Errorf("PUT %s HTTP %d: %s", endpoint, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
+}
+
+func (c *Client) QueryDNS(ctx context.Context, name, qtype string) (DNSQueryResult, error) {
+	if qtype == "" {
+		qtype = "A"
+	}
+	q := url.Values{}
+	q.Set("name", strings.TrimSpace(name))
+	q.Set("type", strings.ToUpper(strings.TrimSpace(qtype)))
+	req, err := c.newRequest(ctx, http.MethodGet, "/dns/query?"+q.Encode(), nil)
+	if err != nil {
+		return DNSQueryResult{}, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return DNSQueryResult{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return DNSQueryResult{}, fmt.Errorf("GET /dns/query HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var res DNSQueryResult
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1024*1024)).Decode(&res); err != nil {
+		return DNSQueryResult{}, err
+	}
+	return res, nil
+}
+
+func (c *Client) GetConnections(ctx context.Context) (ConnectionsSnapshot, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, "/connections", nil)
+	if err != nil {
+		return ConnectionsSnapshot{}, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return ConnectionsSnapshot{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return ConnectionsSnapshot{}, fmt.Errorf("GET /connections HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var snap ConnectionsSnapshot
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024*1024)).Decode(&snap); err != nil {
+		return ConnectionsSnapshot{}, err
+	}
+	return snap, nil
 }
 
 func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {

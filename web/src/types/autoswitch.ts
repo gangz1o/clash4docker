@@ -12,6 +12,7 @@ export interface AutoSwitchPolicy {
   riskWeight: number;
   enableRiskCheck: boolean;
   riskProvider: RiskProvider;
+  riskTopK?: number;
   intervalMinutes: number;
   testUrl: string;
   timeoutMs: number;

@@ -19,8 +19,44 @@ const (
 	egressCacheTTL     = 45 * time.Second
 	connectCacheTTL    = 30 * time.Second
 	purityCacheTTL     = 5 * time.Minute
+	maxPurityCacheSize = 500
 	singleProbeTimeout = 4500 * time.Millisecond
 )
+
+type sfCall struct {
+	wg  sync.WaitGroup
+	val any
+}
+
+type singleflightGroup struct {
+	mu sync.Mutex
+	m  map[string]*sfCall
+}
+
+func (g *singleflightGroup) Do(key string, fn func() any) any {
+	g.mu.Lock()
+	if g.m == nil {
+		g.m = make(map[string]*sfCall)
+	}
+	if c, ok := g.m[key]; ok {
+		g.mu.Unlock()
+		c.wg.Wait()
+		return c.val
+	}
+	c := &sfCall{}
+	c.wg.Add(1)
+	g.m[key] = c
+	g.mu.Unlock()
+
+	defer func() {
+		g.mu.Lock()
+		delete(g.m, key)
+		g.mu.Unlock()
+		c.wg.Done()
+	}()
+	c.val = fn()
+	return c.val
+}
 
 type geoEndpoint struct {
 	name   string
@@ -28,7 +64,7 @@ type geoEndpoint struct {
 	parser string // ipsb | ipip | ipwho | ipinfo | cftrace | ipify
 }
 
-// Prober performs server-side direct & proxy egress, purity, and connectivity probes with TTL caching.
+// Prober performs server-side direct & proxy egress, purity, and connectivity probes with TTL caching & singleflight.
 type Prober struct {
 	directV4Endpoints []geoEndpoint
 	proxyV4Endpoints  []geoEndpoint
@@ -37,6 +73,7 @@ type Prober struct {
 	purityFallbackTpl string
 	connectTargets    []ConnectivityTarget
 
+	sf               singleflightGroup
 	mu               sync.Mutex
 	egressCache      *EgressReport
 	egressProxyKey   string
@@ -96,55 +133,63 @@ func (p *Prober) ProbeEgress(ctx context.Context, proxyURL string, proxyRunning 
 	}
 	p.mu.Unlock()
 
-	var (
-		wg               sync.WaitGroup
-		directV4, dirV6  *IPProfile
-		proxyV4, proxyV6 *IPProfile
-	)
+	key := fmt.Sprintf("egress:%v:%s:%v", proxyRunning, proxyURL, force)
+	res := p.sf.Do(key, func() any {
+		var (
+			wg               sync.WaitGroup
+			directV4, dirV6  *IPProfile
+			proxyV4, proxyV6 *IPProfile
+		)
 
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		directV4 = p.probeChain(ctx, "", "tcp4", "v4", p.directV4Endpoints)
-	}()
-	go func() {
-		defer wg.Done()
-		dirV6 = p.probeChain(ctx, "", "tcp6", "v6", p.ipv6Endpoints)
-	}()
-
-	if proxyRunning && proxyURL != "" {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			proxyV4 = p.probeChain(ctx, proxyURL, "tcp", "v4", p.proxyV4Endpoints)
+			directV4 = p.probeChain(ctx, "", "tcp4", "v4", p.directV4Endpoints)
 		}()
 		go func() {
 			defer wg.Done()
-			proxyV6 = p.probeChain(ctx, proxyURL, "tcp", "v6", p.ipv6Endpoints)
+			dirV6 = p.probeChain(ctx, "", "tcp6", "v6", p.ipv6Endpoints)
 		}()
-	}
 
-	wg.Wait()
+		if proxyRunning && proxyURL != "" {
+			wg.Add(2)
+			go func() {
+				defer wg.Done()
+				proxyV4 = p.probeChain(ctx, proxyURL, "tcp", "v4", p.proxyV4Endpoints)
+			}()
+			go func() {
+				defer wg.Done()
+				proxyV6 = p.probeChain(ctx, proxyURL, "tcp", "v6", p.ipv6Endpoints)
+			}()
+		}
 
-	report := EgressReport{
-		CheckedAt:    time.Now().UTC(),
-		ProxyRunning: proxyRunning,
-		Proxy:        DualStackResult{IPv4: proxyV4, IPv6: proxyV6},
-		Direct:       DualStackResult{IPv4: directV4, IPv6: dirV6},
-	}
-	report.Assessment = AssessDualStack(report.ProxyRunning, report.Proxy, report.Direct)
+		wg.Wait()
 
-	p.mu.Lock()
-	p.egressCache = &report
-	p.egressProxyKey = proxyURL
-	p.egressRunStatus = proxyRunning
-	p.mu.Unlock()
+		report := EgressReport{
+			CheckedAt:    time.Now().UTC(),
+			ProxyRunning: proxyRunning,
+			Proxy:        DualStackResult{IPv4: proxyV4, IPv6: proxyV6},
+			Direct:       DualStackResult{IPv4: directV4, IPv6: dirV6},
+		}
+		report.Assessment = AssessDualStackWithTUN(report.ProxyRunning, hasActiveTUNInterface(), report.Proxy, report.Direct)
 
-	return report
+		p.mu.Lock()
+		p.egressCache = &report
+		p.egressProxyKey = proxyURL
+		p.egressRunStatus = proxyRunning
+		p.mu.Unlock()
+		return report
+	})
+	return res.(EgressReport)
 }
 
 // AssessDualStack evaluates split-routing and IPv6 leak posture from proxy vs direct probe results.
 func AssessDualStack(proxyRunning bool, proxy, direct DualStackResult) DualStackAssessment {
+	return AssessDualStackWithTUN(proxyRunning, false, proxy, direct)
+}
+
+// AssessDualStackWithTUN evaluates dual-stack posture while recognizing Linux TUN auto-route capture.
+func AssessDualStackWithTUN(proxyRunning, tunActive bool, proxy, direct DualStackResult) DualStackAssessment {
 	if !proxyRunning {
 		return DualStackAssessment{
 			Level:   "info",
@@ -160,6 +205,13 @@ func AssessDualStack(proxyRunning bool, proxy, direct DualStackResult) DualStack
 		}
 	}
 	if proxy.IPv4 != nil && direct.IPv4 != nil && proxy.IPv4.IP == direct.IPv4.IP {
+		if tunActive {
+			return DualStackAssessment{
+				Level:   "info",
+				Code:    "tun_direct_hijacked",
+				Message: "检测到 TUN 透明接管已启用：容器内直连探测流量同样经由 TUN 转发，因此直连与代理出口 IP 表现一致（属正常现象）",
+			}
+		}
 		return DualStackAssessment{
 			Level:   "warn",
 			Code:    "proxy_same_as_direct",
@@ -167,6 +219,13 @@ func AssessDualStack(proxyRunning bool, proxy, direct DualStackResult) DualStack
 		}
 	}
 	if proxy.IPv6 != nil && direct.IPv6 != nil && proxy.IPv6.IP == direct.IPv6.IP {
+		if tunActive {
+			return DualStackAssessment{
+				Level:   "info",
+				Code:    "tun_direct_hijacked",
+				Message: "检测到 TUN 透明接管已启用：容器内直连 IPv6 探测已由 TUN 接管，与代理出口一致",
+			}
+		}
 		return DualStackAssessment{
 			Level:   "warn",
 			Code:    "ipv6_same_as_direct",
@@ -194,22 +253,82 @@ func AssessDualStack(proxyRunning bool, proxy, direct DualStackResult) DualStack
 	}
 }
 
+func hasActiveTUNInterface() bool {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, ifc := range ifaces {
+		if ifc.Flags&net.FlagUp == 0 {
+			continue
+		}
+		name := strings.ToLower(ifc.Name)
+		if name == "meta" || name == "mihomo" || strings.HasPrefix(name, "glash") || strings.HasPrefix(name, "tun") || strings.HasPrefix(name, "utun") {
+			if addrs, aErr := ifc.Addrs(); aErr == nil && len(addrs) > 0 {
+				for _, a := range addrs {
+					// Mihomo TUN typically binds 198.18.0.1/30 or 172.19.0.1/30
+					s := a.String()
+					if strings.HasPrefix(s, "198.18.") || strings.HasPrefix(s, "172.19.") || name == "meta" || name == "mihomo" || strings.HasPrefix(name, "glash") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// probeChain races all configured geo endpoints concurrently and returns the first valid IPProfile,
+// canceling slower endpoints immediately instead of blocking serially up to 22.5s.
 func (p *Prober) probeChain(ctx context.Context, proxyURL, network, wantVersion string, endpoints []geoEndpoint) *IPProfile {
+	if len(endpoints) == 0 || ctx.Err() != nil {
+		return nil
+	}
 	timeout := singleProbeTimeout
 	if wantVersion == "v6" {
 		timeout = 3200 * time.Millisecond
 	}
+	raceCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
 	client := newProbeHTTPClient(proxyURL, network, timeout)
+	resultCh := make(chan *IPProfile, len(endpoints))
+	var wg sync.WaitGroup
 	for _, ep := range endpoints {
-		if ctx.Err() != nil {
+		ep := ep
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			prof, err := fetchGeoEndpoint(raceCtx, client, ep, wantVersion)
+			if err == nil && prof != nil && prof.IP != "" {
+				select {
+				case resultCh <- prof:
+				default:
+				}
+			}
+		}()
+	}
+
+	doneCh := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(doneCh)
+	}()
+
+	select {
+	case prof := <-resultCh:
+		cancel()
+		return prof
+	case <-doneCh:
+		select {
+		case prof := <-resultCh:
+			return prof
+		default:
 			return nil
 		}
-		prof, err := fetchGeoEndpoint(ctx, client, ep, wantVersion)
-		if err == nil && prof != nil && prof.IP != "" {
-			return prof
-		}
+	case <-raceCtx.Done():
+		return nil
 	}
-	return nil
 }
 
 func newProbeHTTPClient(proxyURL, network string, timeout time.Duration) *http.Client {

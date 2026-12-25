@@ -1,5 +1,6 @@
 import { AlertTriangle, Check, Copy, Loader2, Settings2, Shield, ShieldCheck } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { PortalPopover } from '@/components/shell/PortalPopover';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/context/ToastContext';
@@ -28,24 +29,6 @@ export function TunPillToggle({
   const [guideOpen, setGuideOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!guideOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setGuideOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setGuideOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [guideOpen]);
 
   if (!available) return null;
 
@@ -76,11 +59,6 @@ export function TunPillToggle({
       ? '容器缺少 TUN 权限 · 点击查看开启指引'
       : '点击一键开启 TUN 透明代理模式';
 
-  const popoverPosClass =
-    variant === 'rail'
-      ? 'rail-popover w-[320px] max-w-[calc(100vw-88px)]'
-      : 'absolute right-0 mt-2 w-[320px] max-w-[calc(100vw-24px)] z-40';
-
   return (
     <div ref={wrapRef} className={variant === 'rail' ? 'relative w-full' : 'relative'}>
       {variant === 'rail' ? (
@@ -104,7 +82,10 @@ export function TunPillToggle({
             )}
             {needsAuth ? <span className="rail-icon-dot is-warn" aria-hidden="true" /> : null}
           </span>
-          <span className="rail-label flex-1 text-left inline-flex items-center gap-1.5" aria-hidden={!railExpanded}>
+          <span
+            className="rail-label flex-1 text-left inline-flex items-center gap-1.5"
+            aria-hidden={!railExpanded}
+          >
             <span>TUN</span>
             {enabled ? (
               <span className="text-2xs text-quiet mono">{stack}</span>
@@ -140,18 +121,25 @@ export function TunPillToggle({
           {enabled ? (
             <span className="text-2xs opacity-80 hidden sm:inline mono">{stack}</span>
           ) : null}
-          <span className={`mini-switch ${enabled ? 'is-on' : needsAuth ? 'is-warn' : ''}`} aria-hidden="true">
+          <span
+            className={`mini-switch ${enabled ? 'is-on' : needsAuth ? 'is-warn' : ''}`}
+            aria-hidden="true"
+          >
             <span className="mini-switch-thumb" />
           </span>
         </button>
       )}
 
-      {guideOpen ? (
-        <div
-          role="dialog"
-          aria-label="TUN 环境检查与指引"
-          className={`surface-card shadow-popover p-3.5 space-y-3 ${popoverPosClass}`}
-        >
+      <PortalPopover
+        open={guideOpen}
+        anchorRef={wrapRef}
+        placement={variant === 'rail' ? 'rail' : 'bottom-right'}
+        mobileTitle="TUN 环境检查与指引"
+        ariaLabel="TUN 环境检查与指引"
+        width={320}
+        onClose={() => setGuideOpen(false)}
+      >
+        <div className="space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
               <AlertTriangle className="w-4 h-4 text-st-warn-tx shrink-0" />
@@ -183,6 +171,7 @@ export function TunPillToggle({
               type="button"
               onClick={() => void handleCopy()}
               title="复制配置片段"
+              aria-label="复制配置片段"
               className="absolute top-1.5 right-1.5 w-6 h-6 rounded-xs grid place-items-center bg-card border border-line text-ink-2 hover:text-ink cursor-pointer"
             >
               {copied ? <Check className="w-3 h-3 text-st-ok-tx" /> : <Copy className="w-3 h-3" />}
@@ -218,7 +207,7 @@ export function TunPillToggle({
             </Button>
           </div>
         </div>
-      ) : null}
+      </PortalPopover>
     </div>
   );
 }

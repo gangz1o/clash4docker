@@ -1,21 +1,22 @@
-import { RotateCcw, Save, Trash2 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { Link2, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { glashApi } from '@/api/glash';
+import { opsApi } from '@/api/ops';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field, Textarea } from '@/components/ui/Field';
+import { Field, Input, Textarea } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { PillChip } from '@/components/ui/PillChip';
+import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
+import {
+  extractFirstProxyItemYAML,
+  NODE_PROTOCOL_TEMPLATES,
+  patchGroupYAML,
+} from '@/features/proxies/groupYaml';
 import type { GroupItemSummary, Inventory, ProxyItemSummary } from '@/types/glash';
 
-const TEMPLATES: Record<string, string> = {
-  vless: `name: 新节点-VLESS\ntype: vless\nserver: example.com\nport: 443\nuuid: 00000000-0000-0000-0000-000000000000\nudp: true\ntls: true\nnetwork: tcp\nservername: example.com`,
-  hysteria2: `name: 新节点-HY2\ntype: hysteria2\nserver: example.com\nport: 443\npassword: your-password\nsni: example.com\nskip-cert-verify: false`,
-  ss: `name: 新节点-SS\ntype: ss\nserver: example.com\nport: 8388\ncipher: aes-256-gcm\npassword: your-password\nudp: true`,
-  trojan: `name: 新节点-Trojan\ntype: trojan\nserver: example.com\nport: 443\npassword: your-password\nsni: example.com\nudp: true`,
-  socks5: `name: 新节点-SOCKS5\ntype: socks5\nserver: 127.0.0.1\nport: 1080\nudp: true`,
-};
+const TEMPLATE_VALUES = new Set(Object.values(NODE_PROTOCOL_TEMPLATES));
 
 interface NodeEditorDrawerProps {
   open: boolean;
@@ -25,40 +26,101 @@ interface NodeEditorDrawerProps {
   onUpdated: (inv: Inventory) => Promise<void>;
 }
 
-export function NodeEditorDrawer({
-  open,
-  editing,
-  groups,
-  onClose,
-  onUpdated,
-}: NodeEditorDrawerProps) {
+export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: NodeEditorDrawerProps) {
+  const confirm = useConfirm();
   const { push } = useToast();
   const [yamlText, setYamlText] = useState('');
+  const [shareLink, setShareLink] = useState('');
+  const [parsingLink, setParsingLink] = useState(false);
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]);
+  const [initialGroups, setInitialGroups] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!open) return;
+    setShareLink('');
     if (editing) {
       setYamlText(editing.yaml);
-      setSelectedGroups([]);
+      const memberOf = groups.filter((g) => g.proxies.includes(editing.name)).map((g) => g.name);
+      setSelectedGroups(memberOf);
+      setInitialGroups(memberOf);
     } else {
-      setYamlText(TEMPLATES.vless);
-      setSelectedGroups(groups.slice(0, 1).map((g) => g.name));
+      setYamlText(NODE_PROTOCOL_TEMPLATES.vless);
+      const init = groups.slice(0, 1).map((g) => g.name);
+      setSelectedGroups(init);
+      setInitialGroups(init);
     }
   }, [open, editing, groups]);
 
-  const toggleGroup = (name: string) => {
-    setSelectedGroups((prev) =>
-      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name],
+  const isDirty = useMemo(() => {
+    if (!open) return false;
+    const baseYaml = editing ? editing.yaml : NODE_PROTOCOL_TEMPLATES.vless;
+    return (
+      yamlText !== baseYaml ||
+      JSON.stringify([...selectedGroups].sort()) !== JSON.stringify([...initialGroups].sort())
     );
+  }, [open, editing, yamlText, selectedGroups, initialGroups]);
+
+  const toggleGroup = (name: string) =>
+    setSelectedGroups((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]));
+
+  const applyTemplate = async (tpl: string) => {
+    if (yamlText.trim() && !TEMPLATE_VALUES.has(yamlText) && yamlText !== tpl) {
+      const ok = await confirm({
+        title: '套用协议模板？',
+        description: '当前编辑器内容已修改，套用模板将覆盖当前 YAML 内容。',
+        confirmText: '确认覆盖',
+        cancelText: '取消',
+        tone: 'warn',
+      });
+      if (!ok) return;
+    }
+    setYamlText(tpl);
+  };
+
+  const handleParseShareLink = async () => {
+    const raw = shareLink.trim();
+    if (!raw) return;
+    setParsingLink(true);
+    try {
+      const res = await opsApi.parseShareLinks(raw);
+      setYamlText(extractFirstProxyItemYAML(res.yaml));
+      setShareLink('');
+      push('ok', '已解析分享链接并填入 YAML');
+    } catch (err) {
+      push('err', err instanceof Error ? err.message : '解析分享链接失败');
+    } finally {
+      setParsingLink(false);
+    }
   };
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const inv = await glashApi.saveProxy(editing?.name ?? '', yamlText, selectedGroups);
+      const addedGroups = editing
+        ? selectedGroups.filter((g) => !initialGroups.includes(g))
+        : selectedGroups;
+      let inv = await glashApi.saveProxy(editing?.name ?? '', yamlText, addedGroups);
+
+      if (editing) {
+        const removedGroups = initialGroups.filter((g) => !selectedGroups.includes(g));
+        for (const gName of removedGroups) {
+          const gItem = inv.groups.find((g) => g.name === gName);
+          if (!gItem) continue;
+          const patched = patchGroupYAML(gItem.yaml, {
+            name: gItem.name,
+            type: gItem.type,
+            members: gItem.proxies.filter((m) => m !== editing.name),
+            url: gItem.url ?? '',
+            interval: gItem.interval ?? 300,
+            tolerance: gItem.tolerance ?? 50,
+            useProviders: gItem.use ?? [],
+          });
+          inv = await glashApi.saveGroup(gItem.name, patched);
+        }
+      }
+
       push('ok', editing ? `节点「${editing.name}」已保存并热重载` : '新节点已添加并热重载');
       await onUpdated(inv);
       onClose();
@@ -70,9 +132,15 @@ export function NodeEditorDrawer({
   };
 
   const handleDelete = async () => {
-    if (!editing || !window.confirm(`确认删除节点「${editing.name}」？会自动从策略组中移除引用。`)) {
-      return;
-    }
+    if (!editing) return;
+    const ok = await confirm({
+      title: `删除节点「${editing.name}」？`,
+      description: '将自动从策略组中移除引用，订阅自带节点可随时在列表中恢复。',
+      confirmText: '确认删除',
+      cancelText: '取消',
+      tone: 'danger',
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const inv = await glashApi.deleteProxy(editing.name);
@@ -104,8 +172,9 @@ export function NodeEditorDrawer({
   return (
     <InspectorDrawer
       open={open}
+      dirty={isDirty}
       title={editing ? `编辑节点：${editing.name}` : '新增代理节点'}
-      subtitle="修改将持久化保存并在订阅更新时自动保留，保存前自动执行 mihomo -t 校验"
+      subtitle="支持分享链接一键解析、持久化保存与订阅更新自动保留，保存前自动执行 mihomo -t 校验"
       onClose={onClose}
       footer={
         <div className="w-full flex items-center justify-between gap-2">
@@ -124,9 +193,7 @@ export function NodeEditorDrawer({
             ) : null}
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>
-              取消
-            </Button>
+            <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
             <Button size="sm" variant="primary" type="submit" form="node-editor-form" disabled={busy}>
               <Save className="w-3.5 h-3.5" />
               {busy ? '校验生效中...' : '保存并热重载'}
@@ -136,47 +203,49 @@ export function NodeEditorDrawer({
       }
     >
       <form id="node-editor-form" onSubmit={handleSave} className="space-y-4">
-        {editing?.customized ? (
-          <Badge tone="ai">该节点已有自定义覆写，订阅更新时不会丢失</Badge>
-        ) : null}
+        {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">该节点已有自定义覆写，订阅更新时不会丢失</Badge> : null}
 
         {!editing ? (
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-ink-2">快捷协议模板</div>
-            <div className="flex flex-wrap gap-1.5">
-              {Object.entries(TEMPLATES).map(([key, tpl]) => (
-                <Button key={key} size="sm" variant="secondary" onClick={() => setYamlText(tpl)}>
-                  {key.toUpperCase()}
+          <>
+            <Field label="从分享链接一键解析导入（vless / vmess / ss / trojan / hy2 / tuic）">
+              <div className="flex gap-2">
+                <Input
+                  className="mono text-xs"
+                  value={shareLink}
+                  onChange={(e) => setShareLink(e.target.value)}
+                  placeholder="粘贴 vless:// / hy2:// / vmess:// / ss:// / trojan:// / tuic://..."
+                />
+                <Button size="sm" variant="secondary" disabled={!shareLink.trim() || parsingLink} onClick={() => void handleParseShareLink()}>
+                  <Link2 className="w-3.5 h-3.5" />
+                  {parsingLink ? '解析中...' : '解析'}
                 </Button>
-              ))}
+              </div>
+            </Field>
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-ink-2">快捷协议模板</div>
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(NODE_PROTOCOL_TEMPLATES).map(([key, tpl]) => (
+                  <PillChip key={key} tone="ink" active={yamlText === tpl} onClick={() => void applyTemplate(tpl)}>
+                    {key.toUpperCase()}
+                  </PillChip>
+                ))}
+              </div>
             </div>
-          </div>
+          </>
         ) : null}
 
-        <Field
-          label="节点完整 YAML 配置"
-          hint="支持所有 Mihomo 协议与扩展字段（server / port / sni / dialer-proxy / reality-opts / ws-opts 等）"
-        >
-          <Textarea
-            rows={14}
-            className="mono text-xs"
-            value={yamlText}
-            onChange={(e) => setYamlText(e.target.value)}
-            required
-          />
+        <Field label="节点完整 YAML 配置" hint="支持所有 Mihomo 协议与扩展字段（server / port / sni / dialer-proxy / reality-opts / ws-opts 等）">
+          <Textarea rows={12} className="mono text-xs" value={yamlText} onChange={(e) => setYamlText(e.target.value)} required />
         </Field>
 
-        {!editing && groups.length > 0 ? (
+        {groups.length > 0 ? (
           <div className="space-y-2">
-            <div className="text-xs font-medium text-ink">同时加入到以下策略组（可选）</div>
+            <div className="text-xs font-medium text-ink">
+              {editing ? '所属策略组（勾选加入 / 取消移出）' : '同时加入到以下策略组（可选）'}
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {groups.map((g) => (
-                <PillChip
-                  key={g.name}
-                  tone="brand"
-                  active={selectedGroups.includes(g.name)}
-                  onClick={() => toggleGroup(g.name)}
-                >
+                <PillChip key={g.name} tone="brand" active={selectedGroups.includes(g.name)} onClick={() => toggleGroup(g.name)}>
                   {g.name}
                 </PillChip>
               ))}

@@ -51,7 +51,7 @@ export function matchFlagCode(name: string): string | null {
 
   const codeMatch = name.match(ISO_CODE_RE);
   if (codeMatch) {
-    const token = codeMatch[1];
+    const token = codeMatch[1].toUpperCase();
     if (AIRPORT_CODE_MAP[token]) return AIRPORT_CODE_MAP[token];
     const lower = token.toLowerCase();
     return FLAG_CODE_ALIASES[lower] ?? lower;
@@ -61,8 +61,13 @@ export function matchFlagCode(name: string): string | null {
 }
 
 export function stripLeadingDecorEmoji(name: string): string {
-  const stripped = name.replace(LEADING_DECOR_RE, '').trim();
-  return stripped || name;
+  let current = name;
+  for (let i = 0; i < 6; i += 1) {
+    const next = current.replace(LEADING_DECOR_RE, '').trim();
+    if (!next || next === current) break;
+    current = next;
+  }
+  return current || name;
 }
 
 function categoryFromType(nodeType?: string): ProxyCategory {
@@ -124,4 +129,48 @@ export function protocolLabel(type?: string): string {
     LoadBalance: 'Balance',
   };
   return map[type] ?? type;
+}
+
+export function protocolBadgeTone(
+  type?: string,
+): 'ok' | 'warn' | 'err' | 'info' | 'ai' | 'mute' {
+  switch (protocolTone(type)) {
+    case 'vless':
+    case 'tuic':
+    case 'selector':
+      return 'info';
+    case 'hysteria':
+    case 'wg':
+    case 'balance':
+      return 'ai';
+    case 'trojan':
+    case 'vmess':
+    case 'fallback':
+      return 'warn';
+    case 'ss':
+    case 'urltest':
+    case 'direct':
+      return 'ok';
+    case 'reject':
+      return 'err';
+    default:
+      return 'mute';
+  }
+}
+
+export function resolveProxyChain(
+  startName: string,
+  allProxies: Record<string, { now?: string } | undefined>,
+): string[] {
+  const chain: string[] = [];
+  const visited = new Set<string>();
+  let current: string | undefined = startName;
+  while (current && !visited.has(current) && chain.length < 12) {
+    visited.add(current);
+    chain.push(current);
+    const next: string | undefined = allProxies[current]?.now;
+    if (!next || next === current) break;
+    current = next;
+  }
+  return chain;
 }

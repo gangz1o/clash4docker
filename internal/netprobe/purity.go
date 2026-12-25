@@ -60,35 +60,65 @@ func (p *Prober) ProbePurity(ctx context.Context, targetIP, proxyURL string, pro
 		useProxy = proxyURL
 	}
 
-	report, err := p.fetchIPQuery(ctx, ip, useProxy)
-	if err != nil && useProxy != "" {
-		report, err = p.fetchIPQuery(ctx, ip, "")
-	}
-	if err != nil {
-		fb, fbErr := p.fetchIPApiComFallback(ctx, ip, useProxy)
-		if fbErr != nil && useProxy != "" {
-			fb, fbErr = p.fetchIPApiComFallback(ctx, ip, "")
+	sfKey := fmt.Sprintf("purity:%s:%s:%v", ip, useProxy, force)
+	res := p.sf.Do(sfKey, func() any {
+		report, err := p.fetchIPQuery(ctx, ip, useProxy)
+		if err != nil && useProxy != "" {
+			report, err = p.fetchIPQuery(ctx, ip, "")
 		}
-		if fbErr == nil {
-			report = fb
-			err = nil
+		if err != nil {
+			fb, fbErr := p.fetchIPApiComFallback(ctx, ip, useProxy)
+			if fbErr != nil && useProxy != "" {
+				fb, fbErr = p.fetchIPApiComFallback(ctx, ip, "")
+			}
+			if fbErr == nil {
+				report = fb
+				err = nil
+			}
 		}
-	}
-	if err != nil {
-		return PurityReport{
-			CheckedAt: time.Now().UTC(),
-			IP:        ip,
-			IPType:    "unknown",
-			RiskLevel: "unknown",
-			Source:    "ipquery.io",
-			Error:     fmt.Sprintf("纯净度接口暂不可用: %v", err),
+		if err != nil {
+			return PurityReport{
+				CheckedAt: time.Now().UTC(),
+				IP:        ip,
+				IPType:    "unknown",
+				RiskLevel: "unknown",
+				Source:    "ipquery.io",
+				Error:     fmt.Sprintf("纯净度接口暂不可用: %v", err),
+			}
 		}
-	}
 
-	p.mu.Lock()
+		p.mu.Lock()
+		p.putPurityCacheLocked(ip, report)
+		p.mu.Unlock()
+		return report
+	})
+	return res.(PurityReport)
+}
+
+func (p *Prober) putPurityCacheLocked(ip string, report PurityReport) {
+	if len(p.purityCache) >= maxPurityCacheSize {
+		now := time.Now()
+		for k, v := range p.purityCache {
+			if now.Sub(v.CheckedAt) >= purityCacheTTL {
+				delete(p.purityCache, k)
+			}
+		}
+		for len(p.purityCache) >= maxPurityCacheSize {
+			var oldestKey string
+			var oldestTime time.Time
+			for k, v := range p.purityCache {
+				if oldestKey == "" || v.CheckedAt.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = v.CheckedAt
+				}
+			}
+			if oldestKey == "" {
+				break
+			}
+			delete(p.purityCache, oldestKey)
+		}
+	}
 	p.purityCache[ip] = report
-	p.mu.Unlock()
-	return report
 }
 
 func (p *Prober) fetchIPQuery(ctx context.Context, ip, proxyURL string) (PurityReport, error) {

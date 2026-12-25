@@ -26,10 +26,16 @@ interface TrafficBreakdownPanelProps {
   onNavigate: (section: NavSection) => void;
 }
 
+function isRejectExit(exit: string): boolean {
+  const upper = exit.toUpperCase();
+  return upper === 'REJECT' || upper.startsWith('REJECT-');
+}
+
 function aggregateConnections(connections: ConnectionItem[], tab: BreakdownTab) {
   const map = new Map<string, BreakdownRow>();
   let totalBytes = 0;
   let directBytes = 0;
+  let rejectBytes = 0;
   let proxyBytes = 0;
 
   for (const conn of connections) {
@@ -37,6 +43,7 @@ function aggregateConnections(connections: ConnectionItem[], tab: BreakdownTab) 
     const bytes = (conn.upload ?? 0) + (conn.download ?? 0);
     totalBytes += bytes;
     if (exit === 'DIRECT') directBytes += bytes;
+    else if (isRejectExit(exit)) rejectBytes += bytes;
     else proxyBytes += bytes;
 
     let key = exit;
@@ -62,7 +69,7 @@ function aggregateConnections(connections: ConnectionItem[], tab: BreakdownTab) 
   const rows = Array.from(map.values())
     .sort((a, b) => (b.bytes !== a.bytes ? b.bytes - a.bytes : b.count - a.count))
     .slice(0, 6);
-  return { rows, totalBytes, directBytes, proxyBytes };
+  return { rows, totalBytes, directBytes, rejectBytes, proxyBytes };
 }
 
 export function TrafficBreakdownPanel({
@@ -70,13 +77,14 @@ export function TrafficBreakdownPanel({
   onNavigate,
 }: TrafficBreakdownPanelProps) {
   const [tab, setTab] = useState<BreakdownTab>('chain');
-  const { rows, totalBytes, directBytes, proxyBytes } = useMemo(
+  const { rows, totalBytes, directBytes, rejectBytes, proxyBytes } = useMemo(
     () => aggregateConnections(connections, tab),
     [connections, tab],
   );
   const maxBytes = rows[0]?.bytes ?? 0;
   const proxyShare = totalBytes > 0 ? Math.round((proxyBytes / totalBytes) * 100) : 0;
-  const directShare = totalBytes > 0 ? 100 - proxyShare : 0;
+  const rejectShare = totalBytes > 0 ? Math.round((rejectBytes / totalBytes) * 100) : 0;
+  const directShare = totalBytes > 0 ? Math.max(0, 100 - proxyShare - rejectShare) : 0;
 
   return (
     <section className="instrument-panel flex-1 flex flex-col justify-between divide-y divide-line">
@@ -118,11 +126,20 @@ export function TrafficBreakdownPanel({
             {directShare > 0 ? (
               <div style={{ width: `${directShare}%`, background: 'var(--st-info-dot)' }} />
             ) : null}
+            {rejectShare > 0 ? (
+              <div style={{ width: `${rejectShare}%`, background: 'var(--st-err-dot)' }} />
+            ) : null}
           </div>
           <span className="inline-flex items-center gap-1.5 text-st-info-tx font-medium">
             <span className="status-dot is-info" />
             直连 {formatBytes(directBytes)} ({directShare}%)
           </span>
+          {rejectBytes > 0 ? (
+            <span className="inline-flex items-center gap-1.5 text-st-err-tx font-medium">
+              <span className="status-dot is-err" />
+              拒绝 {formatBytes(rejectBytes)}
+            </span>
+          ) : null}
         </div>
       </div>
 

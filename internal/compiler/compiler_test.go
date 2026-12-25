@@ -77,8 +77,8 @@ rules:
 		t.Fatalf("expected top-level ipv6=false, got %v", parsed["ipv6"])
 	}
 	dnsMap := parsed["dns"].(map[string]any)
-	if dnsMap["ipv6"] != false || dnsMap["enable"] != true {
-		t.Fatalf("expected dns.ipv6=false after DNS_OVERRIDE + IPv6 override, got %+v", dnsMap)
+	if dnsMap["ipv6"] != true || dnsMap["enable"] != true {
+		t.Fatalf("expected dns.ipv6=true preserved when DNS.Override=true despite General.IPv6=false, got %+v", dnsMap)
 	}
 	tunMap := parsed["tun"].(map[string]any)
 	if tunMap["enable"] != true || tunMap["auto-redirect"] != false {

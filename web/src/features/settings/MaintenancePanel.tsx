@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Field, Input } from '@/components/ui/Field';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
@@ -14,12 +15,20 @@ interface MaintenancePanelProps {
   settings: Settings;
   readOnly: boolean;
   onChange: (next: Settings) => void;
+  onReloadSettings?: () => void;
 }
 
-export function MaintenancePanel({ settings, readOnly, onChange }: MaintenancePanelProps) {
-  const { refreshAll } = useAppSession();
+export function MaintenancePanel({
+  settings,
+  readOnly,
+  onChange,
+  onReloadSettings,
+}: MaintenancePanelProps) {
+  const { refreshAll, notifySettingsChanged } = useAppSession();
   const { push } = useToast();
   const [busy, setBusy] = useState('');
+  const [confirmRestart, setConfirmRestart] = useState(false);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleUpdateGeo = async () => {
@@ -45,6 +54,7 @@ export function MaintenancePanel({ settings, readOnly, onChange }: MaintenancePa
       push('err', err instanceof Error ? err.message : '重启失败');
     } finally {
       setBusy('');
+      setConfirmRestart(false);
     }
   };
 
@@ -70,12 +80,15 @@ export function MaintenancePanel({ settings, readOnly, onChange }: MaintenancePa
       const text = await file.text();
       const bundle = JSON.parse(text) as Record<string, unknown>;
       await glashApi.importBackup(bundle);
+      notifySettingsChanged();
+      onReloadSettings?.();
       await refreshAll();
-      push('ok', '配置备份已导入');
+      push('ok', '配置备份已导入并同步刷新设置');
     } catch (err) {
       push('err', err instanceof Error ? err.message : '导入备份失败');
     } finally {
       setBusy('');
+      setPendingImportFile(null);
     }
   };
 
@@ -96,20 +109,36 @@ export function MaintenancePanel({ settings, readOnly, onChange }: MaintenancePa
             ) : null
           }
         />
-        <Field label="自动更新 Cron（可选，例如 0 3 * * 0 表示每周日 03:00）">
-          <Input
-            disabled={readOnly}
-            className="mono max-w-xs"
-            value={settings.geodata.autoUpdateCron}
-            placeholder="留空不自动更新"
-            onChange={(e) =>
-              onChange({
-                ...settings,
-                geodata: { ...settings.geodata, autoUpdateCron: e.target.value },
-              })
-            }
-          />
-        </Field>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="自动更新 Cron（可选，例如 0 3 * * 0 表示每周日 03:00）">
+            <Input
+              disabled={readOnly}
+              className="mono"
+              value={settings.geodata.autoUpdateCron}
+              placeholder="留空不自动更新"
+              onChange={(e) =>
+                onChange({
+                  ...settings,
+                  geodata: { ...settings.geodata, autoUpdateCron: e.target.value },
+                })
+              }
+            />
+          </Field>
+          <Field label="GitHub 加速镜像前缀（可选，代理不可用时自动回退）">
+            <Input
+              disabled={readOnly}
+              className="mono"
+              value={settings.geodata.githubMirror ?? ''}
+              placeholder="例如 https://ghfast.top"
+              onChange={(e) =>
+                onChange({
+                  ...settings,
+                  geodata: { ...settings.geodata, githubMirror: e.target.value },
+                })
+              }
+            />
+          </Field>
+        </div>
       </Card>
 
       <Card>
@@ -130,7 +159,7 @@ export function MaintenancePanel({ settings, readOnly, onChange }: MaintenancePa
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload className="w-3.5 h-3.5" />
-                导入备份
+                {busy === 'import' ? '导入中...' : '导入备份'}
               </Button>
               <input
                 ref={fileInputRef}
@@ -139,18 +168,47 @@ export function MaintenancePanel({ settings, readOnly, onChange }: MaintenancePa
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
-                  if (file) void handleImportFile(file);
+                  if (file) setPendingImportFile(file);
                   e.target.value = '';
                 }}
               />
             </>
           ) : null}
-          <Button size="sm" variant="danger" disabled={busy === 'restart'} onClick={() => void handleRestart()}>
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={busy === 'restart'}
+            onClick={() => setConfirmRestart(true)}
+          >
             <RotateCcw className="w-3.5 h-3.5" />
             重启 Mihomo 内核
           </Button>
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={pendingImportFile !== null}
+        title="确认导入并覆盖当前配置？"
+        description={`将导入备份文件「${pendingImportFile?.name ?? ''}」，此操作会覆盖当前的控制面设置与自定义覆写并重新加载。`}
+        confirmText="确认导入"
+        tone="warn"
+        busy={busy === 'import'}
+        onCancel={() => setPendingImportFile(null)}
+        onConfirm={() => {
+          if (pendingImportFile) void handleImportFile(pendingImportFile);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmRestart}
+        title="重启 Mihomo 内核？"
+        description="内核进程将在数秒内重启，期间所有代理连接会短暂中断。"
+        confirmText="确认重启"
+        tone="danger"
+        busy={busy === 'restart'}
+        onCancel={() => setConfirmRestart(false)}
+        onConfirm={() => void handleRestart()}
+      />
     </div>
   );
 }

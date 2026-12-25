@@ -24,17 +24,27 @@ export const FLAG_CODE_ALIASES: Record<string, string> = {
 };
 
 export const ISO_CODE_RE =
-  /(?:^|[\s\-_|·/[\]()（）【】])(HK|TW|MO|JP|SG|SGP|US|USA|LAX|SJC|SEA|NYC|UK|GB|KR|DE|FRA|FR|NL|EU|CA|AU|RU|IN|TR|AR|BR|MY|TH|VN|PH|ID|AE|UAE|CH|SE|NO|FI|DK|IE|IT|ES|PT|PL|AT|BE|CZ|LU|UA|IL|SA|ZA|EG|NG|NZ|MX|CL|CO|PK|KZ|GR|HU|RO|BG|IS|CN)(?=$|[\s\-_|·/[\]()（）【】0-9])/;
+  /(?:^|[\s\-_|·/[\]()（）【】])(HK|HKG|TW|TPE|MO|JP|TYO|NRT|KIX|SG|SGP|SIN|US|USA|LAX|SJC|SFO|SEA|NYC|UK|GB|LHR|KR|ICN|DE|FRA|FR|NL|AMS|EU|CA|AU|RU|IN|TR|AR|BR|MY|TH|VN|PH|ID|AE|UAE|CH|SE|NO|FI|DK|IE|IT|ES|PT|PL|AT|BE|CZ|LU|UA|IL|SA|ZA|EG|NG|NZ|MX|CL|CO|PK|KZ|GR|HU|RO|BG|IS|CN)(?=$|[\s\-_|·/[\]()（）【】0-9])/i;
 
 export const AIRPORT_CODE_MAP: Record<string, string> = {
+  HKG: 'hk',
+  TPE: 'tw',
+  TYO: 'jp',
+  NRT: 'jp',
+  KIX: 'jp',
   SGP: 'sg',
+  SIN: 'sg',
   USA: 'us',
   LAX: 'us',
   SJC: 'us',
+  SFO: 'us',
   SEA: 'us',
   NYC: 'us',
   UK: 'gb',
+  LHR: 'gb',
+  ICN: 'kr',
   FRA: 'de',
+  AMS: 'nl',
   UAE: 'ae',
 };
 

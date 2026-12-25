@@ -1,35 +1,57 @@
-import { Plus, Trash2 } from 'lucide-react';
+import { LogOut, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { mihomoApi } from '@/api/mihomo';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Field, Input } from '@/components/ui/Field';
-import type { Settings } from '@/types/glash';
+import { Field, Input, PasswordInput } from '@/components/ui/Field';
+import { useAppSession } from '@/context/AppSessionContext';
+import { useToast } from '@/context/ToastContext';
+import { RemoteBackendRow } from '@/features/settings/RemoteBackendRow';
+import { isValidHttpUrl } from '@/features/settings/settingsValidation';
+import type { RemoteBackend, Settings } from '@/types/glash';
 
 interface SecurityBackendsFormProps {
   settings: Settings;
+  savedBackendIds?: Set<string>;
   readOnly: boolean;
   onChange: (next: Settings) => void;
 }
 
 export function SecurityBackendsForm({
   settings,
+  savedBackendIds,
   readOnly,
   onChange,
 }: SecurityBackendsFormProps) {
+  const { auth, logout } = useAppSession();
+  const { push } = useToast();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [secret, setSecret] = useState('');
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<RemoteBackend | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
+
   const addRemote = () => {
-    if (!name.trim() || !url.trim()) return;
+    const cleanName = name.trim();
+    const cleanUrl = url.trim();
+    if (!cleanName || !cleanUrl) {
+      push('warn', '请填写实例名称与访问地址');
+      return;
+    }
+    if (!isValidHttpUrl(cleanUrl)) {
+      push('err', '远端地址必须以 http:// 或 https:// 开头');
+      return;
+    }
     onChange({
       ...settings,
       remoteBackends: [
         ...settings.remoteBackends,
         {
           id: `node-${Date.now().toString(36)}`,
-          name: name.trim(),
-          url: url.trim(),
+          name: cleanName,
+          url: cleanUrl,
           secret: secret.trim(),
         },
       ],
@@ -39,11 +61,60 @@ export function SecurityBackendsForm({
     setSecret('');
   };
 
+  const commitEdit = () => {
+    if (!editDraft) return;
+    if (!editDraft.name.trim()) {
+      push('warn', '实例名称不能为空');
+      return;
+    }
+    if (!isValidHttpUrl(editDraft.url)) {
+      push('err', '远端地址必须以 http:// 或 https:// 开头');
+      return;
+    }
+    onChange({
+      ...settings,
+      remoteBackends: settings.remoteBackends.map((b) =>
+        b.id === editDraft.id
+          ? {
+              ...editDraft,
+              name: editDraft.name.trim(),
+              url: editDraft.url.trim(),
+              secret: (editDraft.secret ?? '').trim(),
+            }
+          : b,
+      ),
+    });
+    setEditingId(null);
+    setEditDraft(null);
+  };
+
   const removeRemote = (id: string) => {
+    if (editingId === id) {
+      setEditingId(null);
+      setEditDraft(null);
+    }
     onChange({
       ...settings,
       remoteBackends: settings.remoteBackends.filter((b) => b.id !== id),
     });
+  };
+
+  const testRemote = async (b: RemoteBackend) => {
+    if (savedBackendIds && !savedBackendIds.has(b.id)) {
+      push('info', '请先点击右上角「保存全部设置」，再测试该新增远端实例连接');
+      return;
+    }
+    setTestingId(b.id);
+    const t0 = performance.now();
+    try {
+      const cfg = await mihomoApi.getConfigs(b.id);
+      const ms = Math.max(1, Math.round(performance.now() - t0));
+      push('ok', `「${b.name}」连通成功（${ms}ms · ${cfg.mode || 'rule'} 模式）`);
+    } catch (err) {
+      push('err', `「${b.name}」连通失败：${err instanceof Error ? err.message : '未知错误'}`);
+    } finally {
+      setTestingId(null);
+    }
   };
 
   return (
@@ -52,10 +123,17 @@ export function SecurityBackendsForm({
         <CardHeader
           title="控制台与 API 访问密钥"
           description="用于登录 glash Web 控制台，同时兼容旧版 Bearer SECRET 访问 /version、/configs 等接口；留空则免密访问"
+          actions={
+            auth?.authEnabled ? (
+              <Button size="sm" variant="secondary" onClick={() => void logout()}>
+                <LogOut className="w-3.5 h-3.5" />
+                退出登录
+              </Button>
+            ) : null
+          }
         />
         <Field label="访问密钥（Secret）">
-          <Input
-            type="password"
+          <PasswordInput
             disabled={readOnly}
             value={settings.secret}
             onChange={(e) => onChange({ ...settings, secret: e.target.value })}
@@ -87,15 +165,14 @@ export function SecurityBackendsForm({
               />
             </div>
             <div className="sm:col-span-3">
-              <Input
-                type="password"
+              <PasswordInput
                 placeholder="远端 Secret（可选）"
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
               />
             </div>
             <div className="sm:col-span-1">
-              <Button variant="secondary" className="w-full" onClick={addRemote}>
+              <Button variant="secondary" className="w-full" onClick={addRemote} aria-label="添加远端实例">
                 <Plus className="w-4 h-4" />
               </Button>
             </div>
@@ -103,26 +180,30 @@ export function SecurityBackendsForm({
         ) : null}
 
         {settings.remoteBackends.length === 0 ? (
-          <div className="text-sm text-quiet">
-            当前仅管理本容器内置的 Mihomo 实例
-          </div>
+          <div className="text-sm text-quiet">当前仅管理本容器内置的 Mihomo 实例</div>
         ) : (
           <div className="space-y-2">
             {settings.remoteBackends.map((b) => (
-              <div
+              <RemoteBackendRow
                 key={b.id}
-                className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-md bg-well"
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-medium text-ink">{b.name}</div>
-                  <div className="text-xs mono text-quiet truncate">{b.url}</div>
-                </div>
-                {!readOnly ? (
-                  <Button size="sm" variant="ghost" onClick={() => removeRemote(b.id)}>
-                    <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
-                  </Button>
-                ) : null}
-              </div>
+                backend={b}
+                readOnly={readOnly}
+                editing={editingId === b.id}
+                editDraft={editDraft}
+                testing={testingId === b.id}
+                onEditDraftChange={setEditDraft}
+                onStartEdit={() => {
+                  setEditingId(b.id);
+                  setEditDraft({ ...b });
+                }}
+                onCommitEdit={commitEdit}
+                onCancelEdit={() => {
+                  setEditingId(null);
+                  setEditDraft(null);
+                }}
+                onTest={() => void testRemote(b)}
+                onRemove={() => removeRemote(b.id)}
+              />
             ))}
           </div>
         )}

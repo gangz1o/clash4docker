@@ -57,8 +57,15 @@ export function HeroTelemetryPanel({
 }: HeroTelemetryPanelProps) {
   const [metric, setMetric] = useState<ChartMetric>('traffic');
   const proxyRunning = mihomo.running;
-  const directConns = conn.connections.filter((c) => c.chains?.[0] === 'DIRECT').length;
-  const proxyConns = Math.max(0, conn.connections.length - directConns);
+  let directConns = 0;
+  let rejectConns = 0;
+  let proxyConns = 0;
+  for (const c of conn.connections) {
+    const exit = (c.chains?.[0] || '').toUpperCase();
+    if (exit === 'DIRECT') directConns += 1;
+    else if (exit === 'REJECT' || exit.startsWith('REJECT-')) rejectConns += 1;
+    else proxyConns += 1;
+  }
   const hasDownTraffic = traffic.current.down > 0;
 
   return (
@@ -112,10 +119,16 @@ export function HeroTelemetryPanel({
           <div className="text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-2">
             {conn.connections.length}
           </div>
-          <div className="text-xs tabular mt-1.5 flex items-center gap-2">
+          <div className="text-xs tabular mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="text-brand-ink font-medium">代理 {proxyConns}</span>
             <span className="text-faint">·</span>
             <span className="text-st-info-tx font-medium">直连 {directConns}</span>
+            {rejectConns > 0 ? (
+              <>
+                <span className="text-faint">·</span>
+                <span className="text-st-err-tx font-medium">拒绝 {rejectConns}</span>
+              </>
+            ) : null}
           </div>
         </button>
 

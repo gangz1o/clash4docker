@@ -1,11 +1,19 @@
-import { Save, Trash2 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { AlertTriangle, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
+import { PillChip } from '@/components/ui/PillChip';
 import { Switch } from '@/components/ui/Switch';
+import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
+import {
+  AutoSwitchTuningFields,
+  makeAutoSwitchDraft,
+  REGION_PRESETS,
+  type AutoSwitchDraft,
+} from '@/features/proxies/AutoSwitchTuningFields';
 import type {
   AutoSwitchMode,
   AutoSwitchPolicy,
@@ -13,52 +21,11 @@ import type {
   RiskProvider,
 } from '@/types/autoswitch';
 
-const REGION_PRESETS = [
-  { label: '全部', value: '' },
-  { label: '香港', value: '香港|HK|Hong' },
-  { label: '日本', value: '日本|JP|Japan' },
-  { label: '新加坡', value: '新加坡|狮城|SG|Singapore' },
-  { label: '美国', value: '美国|US|United States' },
-  { label: '台湾', value: '台湾|TW|Taiwan' },
-];
-
-type Draft = Omit<AutoSwitchPolicy, 'id'>;
-
-const DEFAULT_DRAFT: Draft = {
-  name: 'AI 出口智能优选',
-  enabled: true,
-  group: '',
-  nodeFilter: '',
-  mode: 'balanced',
-  latencyWeight: 50,
-  riskWeight: 50,
-  enableRiskCheck: true,
-  riskProvider: 'auto',
-  intervalMinutes: 15,
-  minScoreDelta: 10,
-  cooldownMinutes: 15,
-  maxRiskScore: 70,
-  maxLatencyMs: 1500,
-  timeoutMs: 5000,
-  testUrl: 'https://www.gstatic.com/generate_204',
-};
-
-function makeDraft(editing: AutoSwitchPolicy | null, defaultGroup: string): Draft {
-  if (!editing) {
-    return {
-      ...DEFAULT_DRAFT,
-      name: defaultGroup ? `${defaultGroup} 智能优选` : DEFAULT_DRAFT.name,
-      group: defaultGroup,
-    };
-  }
-  const { id: _id, ...rest } = editing;
-  return { ...DEFAULT_DRAFT, ...rest };
-}
-
 interface AutoSwitchEditorDrawerProps {
   open: boolean;
   editing: AutoSwitchPolicy | null;
   selectorGroups: string[];
+  groupMembersMap: Record<string, string[]>;
   onClose: () => void;
   onSaved: (status: AutoSwitchStatus) => void;
 }
@@ -67,21 +34,51 @@ export function AutoSwitchEditorDrawer({
   open,
   editing,
   selectorGroups,
+  groupMembersMap,
   onClose,
   onSaved,
 }: AutoSwitchEditorDrawerProps) {
+  const confirm = useConfirm();
   const { push } = useToast();
-  const [draft, setDraft] = useState<Draft>(() => makeDraft(editing, selectorGroups[0] || ''));
+  const [draft, setDraft] = useState<AutoSwitchDraft>(() => makeAutoSwitchDraft(editing, selectorGroups[0] || ''));
+  const [baseline, setBaseline] = useState<AutoSwitchDraft>(() => makeAutoSwitchDraft(editing, selectorGroups[0] || ''));
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (open) setDraft(makeDraft(editing, selectorGroups[0] || ''));
+    if (!open) return;
+    const init = makeAutoSwitchDraft(editing, selectorGroups[0] || '');
+    setDraft(init);
+    setBaseline(init);
   }, [open, editing, selectorGroups]);
 
-  const patch = (next: Partial<Draft>) => setDraft((prev) => ({ ...prev, ...next }));
+  const patch = (next: Partial<AutoSwitchDraft>) => setDraft((prev) => ({ ...prev, ...next }));
+  const isDirty = useMemo(() => open && JSON.stringify(draft) !== JSON.stringify(baseline), [open, draft, baseline]);
+  const groupMissing = Boolean(selectorGroups.length > 0 && draft.group && !selectorGroups.includes(draft.group));
+
+  const filterAnalysis = useMemo(() => {
+    const members = groupMembersMap[draft.group] ?? [];
+    const pattern = draft.nodeFilter.trim();
+    if (!pattern) return { error: '', matched: members.length, total: members.length };
+    try {
+      const re = new RegExp(pattern, 'i');
+      return { error: '', matched: members.filter((m) => re.test(m)).length, total: members.length };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : '正则表达式语法有误', matched: 0, total: members.length };
+    }
+  }, [draft.group, draft.nodeFilter, groupMembersMap]);
+
+  const weightSum = draft.latencyWeight + draft.riskWeight;
+  const customWeightInvalid =
+    draft.mode === 'custom' &&
+    (draft.latencyWeight <= 0 || draft.riskWeight <= 0 || weightSum <= 0);
+  const latPct = weightSum > 0 ? Math.round((draft.latencyWeight / weightSum) * 100) : 0;
+  const riskPct = weightSum > 0 ? 100 - latPct : 0;
+
+  const canSubmit = !busy && !filterAnalysis.error && !customWeightInvalid && !groupMissing;
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (!canSubmit) return;
     setBusy(true);
     try {
       const res = await glashApi.saveAutoSwitchPolicy({
@@ -103,7 +100,9 @@ export function AutoSwitchEditorDrawer({
   };
 
   const handleDelete = async () => {
-    if (!editing || !window.confirm(`确认删除策略「${editing.name}」吗？`)) return;
+    if (!editing) return;
+    const ok = await confirm({ title: `删除策略「${editing.name}」？`, description: '删除后将停止该策略的定时评估与自动切换。', confirmText: '确认删除', tone: 'danger' });
+    if (!ok) return;
     setBusy(true);
     try {
       const status = await glashApi.deleteAutoSwitchPolicy(editing.id);
@@ -120,6 +119,7 @@ export function AutoSwitchEditorDrawer({
   return (
     <InspectorDrawer
       open={open}
+      dirty={isDirty}
       title={editing ? `编辑策略：${editing.name}` : '新建智能选路策略'}
       subtitle="综合节点延迟与出口 IP 风控值自动择优，风控探测走独立隔离通道，不影响业务代理组"
       onClose={onClose}
@@ -134,10 +134,8 @@ export function AutoSwitchEditorDrawer({
             ) : null}
           </div>
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>
-              取消
-            </Button>
-            <Button size="sm" variant="primary" type="submit" form="autoswitch-form" disabled={busy}>
+            <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
+            <Button size="sm" variant="primary" type="submit" form="autoswitch-form" disabled={!canSubmit}>
               <Save className="w-3.5 h-3.5" />
               {busy ? '保存中...' : '保存策略'}
             </Button>
@@ -159,6 +157,9 @@ export function AutoSwitchEditorDrawer({
           <Field label="目标策略组（仅 select 组）">
             {selectorGroups.length > 0 ? (
               <Select value={draft.group} onChange={(e) => patch({ group: e.target.value })} required>
+                {groupMissing ? (
+                  <option value={draft.group}>{draft.group}（当前配置中不存在，请重新选择）</option>
+                ) : null}
                 {selectorGroups.map((g) => (
                   <option key={g} value={g}>{g}</option>
                 ))}
@@ -169,18 +170,37 @@ export function AutoSwitchEditorDrawer({
           </Field>
         </div>
 
-        <Field label="节点范围正则过滤（可选，限制同地区优选）">
+        {groupMissing ? (
+          <div className="p-2.5 rounded-sm bg-st-err-bg border border-st-err-bd text-st-err-tx text-xs flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            原绑定策略组「{draft.group}」已不存在于当前运行配置，请先切换为有效的 select 策略组。
+          </div>
+        ) : null}
+
+        <Field
+          label="节点范围正则过滤（可选，限制同地区优选）"
+          hint={
+            filterAnalysis.error
+              ? undefined
+              : filterAnalysis.total > 0
+                ? `当前组共 ${filterAnalysis.total} 个成员，正则命中 ${filterAnalysis.matched} 个`
+                : '留空将评估目标策略组内全部节点'
+          }
+        >
           <Input
             className="mono text-xs"
             value={draft.nodeFilter}
             onChange={(e) => patch({ nodeFilter: e.target.value })}
             placeholder="留空评估组内全部节点，例如 香港|日本|SG"
           />
+          {filterAnalysis.error ? (
+            <div className="text-xs text-st-err-tx mt-1">正则语法错误：{filterAnalysis.error}</div>
+          ) : null}
           <div className="flex flex-wrap gap-1.5 mt-2">
             {REGION_PRESETS.map((p) => (
-              <Button key={p.label} type="button" size="sm" variant="ghost" onClick={() => patch({ nodeFilter: p.value })}>
+              <PillChip key={p.label} tone="brand" active={draft.nodeFilter === p.value} onClick={() => patch({ nodeFilter: p.value })}>
                 {p.label}
-              </Button>
+              </PillChip>
             ))}
           </div>
         </Field>
@@ -195,11 +215,7 @@ export function AutoSwitchEditorDrawer({
             </Select>
           </Field>
           <Field label="风控数据源">
-            <Select
-              value={draft.riskProvider}
-              disabled={!draft.enableRiskCheck}
-              onChange={(e) => patch({ riskProvider: e.target.value as RiskProvider })}
-            >
+            <Select value={draft.riskProvider} disabled={!draft.enableRiskCheck} onChange={(e) => patch({ riskProvider: e.target.value as RiskProvider })}>
               <option value="auto">内置纯净度（ipquery.io / ip-api）</option>
               <option value="ping0">ping0.cc（iprisk，失败自动回退）</option>
             </Select>
@@ -207,13 +223,22 @@ export function AutoSwitchEditorDrawer({
         </div>
 
         {draft.mode === 'custom' ? (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="延迟权重">
-              <Input type="number" value={draft.latencyWeight} onChange={(e) => patch({ latencyWeight: Number(e.target.value) || 0 })} />
-            </Field>
-            <Field label="风控权重">
-              <Input type="number" value={draft.riskWeight} onChange={(e) => patch({ riskWeight: Number(e.target.value) || 0 })} />
-            </Field>
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="延迟权重">
+                <Input type="number" min={1} value={draft.latencyWeight} onChange={(e) => patch({ latencyWeight: Number(e.target.value) || 0 })} />
+              </Field>
+              <Field label="风控权重">
+                <Input type="number" min={1} value={draft.riskWeight} onChange={(e) => patch({ riskWeight: Number(e.target.value) || 0 })} />
+              </Field>
+            </div>
+            {customWeightInvalid ? (
+              <div className="text-xs text-st-err-tx">延迟权重与风控权重均必须大于 0（且总和不能为 0）</div>
+            ) : (
+              <div className="text-xs text-quiet tabular">
+                实时归一化占比：延迟 <strong className="text-ink">{latPct}%</strong> · 风控 <strong className="text-ink">{riskPct}%</strong>
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -224,29 +249,7 @@ export function AutoSwitchEditorDrawer({
           description="关闭时仅按并发延迟评分，不请求第三方风控接口"
         />
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-          <Field label="评估周期 (分钟)">
-            <Input type="number" min={1} value={draft.intervalMinutes} onChange={(e) => patch({ intervalMinutes: Number(e.target.value) || 1 })} />
-          </Field>
-          <Field label="切换阈值 (分差)">
-            <Input type="number" min={0} max={100} value={draft.minScoreDelta} onChange={(e) => patch({ minScoreDelta: Number(e.target.value) || 0 })} />
-          </Field>
-          <Field label="冷却时间 (分钟)">
-            <Input type="number" min={0} value={draft.cooldownMinutes} onChange={(e) => patch({ cooldownMinutes: Number(e.target.value) || 0 })} />
-          </Field>
-          <Field label="高风控熔断 (0关)">
-            <Input type="number" min={0} max={100} value={draft.maxRiskScore} onChange={(e) => patch({ maxRiskScore: Number(e.target.value) || 0 })} />
-          </Field>
-          <Field label="超时 (ms)">
-            <Input type="number" min={1000} value={draft.timeoutMs} onChange={(e) => patch({ timeoutMs: Number(e.target.value) || 5000 })} />
-          </Field>
-          <Field label="延迟上限 (ms)">
-            <Input type="number" min={200} value={draft.maxLatencyMs} onChange={(e) => patch({ maxLatencyMs: Number(e.target.value) || 1500 })} />
-          </Field>
-        </div>
-        <Field label="测速 URL">
-          <Input className="mono text-xs" value={draft.testUrl} onChange={(e) => patch({ testUrl: e.target.value })} />
-        </Field>
+        <AutoSwitchTuningFields draft={draft} onPatch={patch} />
       </form>
     </InspectorDrawer>
   );

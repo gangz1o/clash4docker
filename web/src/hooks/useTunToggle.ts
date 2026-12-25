@@ -6,8 +6,14 @@ import { useToast } from '@/context/ToastContext';
 import type { Settings } from '@/types/glash';
 
 export function useTunToggle() {
-  const { activeBackendId, overview, mihomoConfig, refreshAll, refreshMihomoConfig } =
-    useAppSession();
+  const {
+    activeBackendId,
+    overview,
+    mihomoConfig,
+    refreshAll,
+    refreshMihomoConfig,
+    notifySettingsChanged,
+  } = useAppSession();
   const { push } = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -35,6 +41,7 @@ export function useTunToggle() {
             },
           };
           await glashApi.saveSettings(next);
+          notifySettingsChanged();
           await refreshAll();
           push('ok', nextEnable ? 'TUN 模式已开启并持久化热重载生效' : 'TUN 模式已关闭并热重载生效');
           return true;
@@ -65,7 +72,15 @@ export function useTunToggle() {
         setBusy(false);
       }
     },
-    [activeBackendId, isLocalManaged, mihomoConfig?.tun?.stack, push, refreshAll, refreshMihomoConfig],
+    [
+      activeBackendId,
+      isLocalManaged,
+      mihomoConfig?.tun?.stack,
+      notifySettingsChanged,
+      push,
+      refreshAll,
+      refreshMihomoConfig,
+    ],
   );
 
   return {

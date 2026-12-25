@@ -7,7 +7,7 @@ func BoolPtr(v bool) *bool {
 func DefaultDNSSettings() DNSSettings {
 	return DNSSettings{
 		Override:       false,
-		Listen:         "0.0.0.0:1053",
+		Listen:         ":1053",
 		PreferH3:       true,
 		UseHosts:       true,
 		UseSystemHosts: true,
@@ -19,13 +19,44 @@ func DefaultDNSSettings() DNSSettings {
 			"*.lan",
 			"*.local",
 			"*.localhost",
+			"*.home.arpa",
+			"+.home.arpa",
+			"geosite:private",
 			"localhost.ptlogin2.qq.com",
+			// NTP time sync
+			"time.*.com",
+			"time.*.gov",
+			"time.*.edu.cn",
+			"time.*.apple.com",
+			"ntp.*.com",
+			"+.ntp.org",
+			"+.pool.ntp.org",
+			"time1.cloud.tencent.com",
+			// STUN / WebRTC
+			"+.stun.*.*",
+			"+.stun.*.*.*",
+			"+.stun.*.*.*.*",
+			// Captive Portal & connectivity checks (Windows / Apple / Android / Firefox)
+			"dns.msftncsi.com",
+			"www.msftncsi.com",
+			"www.msftconnecttest.com",
+			"+.msftconnecttest.com",
+			"+.msftncsi.com",
+			"captive.apple.com",
+			"connectivitycheck.gstatic.com",
+			"connectivitycheck.android.com",
+			"clients3.google.com",
+			"detectportal.firefox.com",
+			// Tailscale & NAS QuickConnect
+			"+.tailscale.com",
+			"*.quickconnect.to",
+			"+.quickconnect.cn",
+			"*.synology.com",
 		},
-		DefaultNameserver: []string{"223.5.5.5"},
+		DefaultNameserver: []string{"223.5.5.5", "119.29.29.29"},
 		Nameserver: []string{
 			"https://doh.pub/dns-query",
 			"https://dns.alidns.com/dns-query",
-			"system://",
 		},
 		Fallback: []string{
 			"tls://8.8.4.4",
@@ -33,10 +64,10 @@ func DefaultDNSSettings() DNSSettings {
 		},
 		ProxyServerNameserver: []string{
 			"https://doh.pub/dns-query",
+			"https://dns.alidns.com/dns-query",
 		},
 		NameserverPolicy: map[string]string{
-			"geosite:cn":  "https://doh.pub/dns-query",
-			"geosite:gfw": "tls://1.1.1.1",
+			"geosite:cn": "https://doh.pub/dns-query",
 		},
 		FallbackFilterGeoIP:  true,
 		FallbackFilterCode:   "CN",
@@ -54,6 +85,48 @@ func DefaultTUNSettings() TUNSettings {
 		AutoDetectInterface: true,
 		StrictRoute:         false,
 		MTU:                 0,
+		RouteExcludeAddress: []string{},
+		ExcludeInterface:    []string{},
+	}
+}
+
+func DefaultSnifferSettings() SnifferSettings {
+	return SnifferSettings{
+		Override:            false,
+		Enable:              true,
+		ForceDNSMapping:     true,
+		ParsePureIP:         true,
+		OverrideDestination: true,
+		SniffHTTP:           true,
+		SniffTLS:            true,
+		SniffQUIC:           true,
+		SkipDomain: []string{
+			"Mijia Cloud",
+			"+.push.apple.com",
+		},
+	}
+}
+
+func DefaultSmartSettings() SmartSettings {
+	return SmartSettings{
+		Override:    false,
+		UseLightGBM: true,
+		CollectData: true,
+		Strategy:    "sticky-sessions",
+	}
+}
+
+func DefaultNotifySettings() NotifySettings {
+	return NotifySettings{
+		Enabled:  false,
+		Channels: []NotifyChannel{},
+		Events: NotifyEventConfig{
+			CoreCrash:      true,
+			SubFail:        true,
+			AutoSwitch:     false,
+			SubExpireDays:  3,
+			TrafficPercent: 85,
+		},
 	}
 }
 
@@ -70,19 +143,24 @@ func DefaultSettings() Settings {
 		Authentication: []string{},
 		DNS:            DefaultDNSSettings(),
 		TUN:            DefaultTUNSettings(),
+		Sniffer:        DefaultSnifferSettings(),
+		Smart:          DefaultSmartSettings(),
 		Geodata:        GeodataSettings{},
+		Notify:         DefaultNotifySettings(),
 		RemoteBackends: []RemoteBackend{},
 	}
 }
 
 func DefaultOverrides() Overrides {
 	return Overrides{
-		PrependRules:   []CustomRule{},
-		RuleSets:       []RuleSetBinding{},
-		YAMLOverride:   "",
-		ProxyPatches:   map[string]string{},
-		DeletedProxies: []string{},
-		GroupPatches:   map[string]string{},
-		DeletedGroups:  []string{},
+		PrependRules:        []CustomRule{},
+		RuleSets:            []RuleSetBinding{},
+		YAMLOverride:        "",
+		ProxyPatches:        map[string]string{},
+		DeletedProxies:      []string{},
+		GroupPatches:        map[string]string{},
+		DeletedGroups:       []string{},
+		GroupMemberAdds:     map[string][]string{},
+		GroupMemberRemovals: map[string][]string{},
 	}
 }

@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react';
 import { useState } from 'react';
 import { mihomoApi } from '@/api/mihomo';
 import { useAppSession } from '@/context/AppSessionContext';
@@ -10,25 +11,29 @@ const MODE_OPTIONS = [
 ] as const;
 
 export function ModePillSwitch() {
-  const { activeBackendId, mihomoConfig, refreshMihomoConfig } = useAppSession();
+  const { activeBackendId, mihomoConfig, patchMihomoConfigLocal, refreshMihomoConfig } =
+    useAppSession();
   const { push } = useToast();
-  const [busy, setBusy] = useState(false);
+  const [pendingMode, setPendingMode] = useState<string | null>(null);
 
   if (!mihomoConfig) return null;
 
   const currentMode = (mihomoConfig.mode || 'rule').toLowerCase();
 
   const handleChange = async (mode: string, label: string) => {
-    if (mode === currentMode || busy) return;
-    setBusy(true);
+    if (mode === currentMode || pendingMode) return;
+    const prevMode = mihomoConfig.mode;
+    setPendingMode(mode);
+    patchMihomoConfigLocal({ mode });
     try {
       await mihomoApi.patchConfigs(activeBackendId, { mode });
       await refreshMihomoConfig();
       push('ok', `已切换为${label}模式`);
     } catch (err) {
+      patchMihomoConfigLocal({ mode: prevMode });
       push('err', err instanceof Error ? err.message : '模式切换失败');
     } finally {
-      setBusy(false);
+      setPendingMode(null);
     }
   };
 
@@ -36,18 +41,23 @@ export function ModePillSwitch() {
     <div role="radiogroup" aria-label="代理运行模式" className="seg mode-seg">
       {MODE_OPTIONS.map((opt) => {
         const active = currentMode === opt.value;
+        const isSwitching = pendingMode === opt.value;
         return (
           <button
             key={opt.value}
             type="button"
             role="radio"
             aria-checked={active}
-            disabled={busy}
+            disabled={pendingMode !== null}
             title={opt.title}
             onClick={() => void handleChange(opt.value, opt.label)}
             className={`seg-btn is-${opt.value}`}
           >
-            {active ? <span className="mode-seg-dot" aria-hidden="true" /> : null}
+            {isSwitching ? (
+              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+            ) : active ? (
+              <span className="mode-seg-dot" aria-hidden="true" />
+            ) : null}
             <span>{opt.label}</span>
           </button>
         );

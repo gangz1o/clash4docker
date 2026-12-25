@@ -59,6 +59,10 @@ func ApplyProxyAndGroupOverrides(root *yaml.Node, ov config.Overrides) error {
 	if len(removed) > 0 {
 		pruneGroupMemberReferences(root, removed)
 	}
+
+	if len(ov.GroupMemberAdds) > 0 || len(ov.GroupMemberRemovals) > 0 {
+		applyIncrementalGroupMembers(root, ov.GroupMemberAdds, ov.GroupMemberRemovals)
+	}
 	return nil
 }
 
@@ -110,7 +114,8 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 				continue
 			}
 			rawItem, _ := encodeMappingNode(item)
-			_, isCustom := ov.GroupPatches[name]
+			_, isPatched := ov.GroupPatches[name]
+			isCustom := isPatched || len(ov.GroupMemberAdds[name]) > 0 || len(ov.GroupMemberRemovals[name]) > 0
 			inv.Groups = append(inv.Groups, GroupItemSummary{
 				Name:       name,
 				Type:       readStrKey(item, "type"),
@@ -264,6 +269,129 @@ func pruneGroupMemberReferences(root *yaml.Node, removed map[string]struct{}) {
 		}
 		membersNode.Content = kept
 	}
+}
+
+func applyIncrementalGroupMembers(root *yaml.Node, adds, removals map[string][]string) {
+	groupsNode, _ := findMapValue(root, "proxy-groups")
+	if groupsNode == nil || groupsNode.Kind != yaml.SequenceNode {
+		return
+	}
+
+	// Build set of valid target names (built-ins + all current proxies + all current groups).
+	validMembers := map[string]struct{}{
+		"DIRECT":      {},
+		"REJECT":      {},
+		"REJECT-DROP": {},
+		"PASS":        {},
+		"COMPATIBLE":  {},
+	}
+	for _, name := range extractProxyNames(root) {
+		validMembers[name] = struct{}{}
+	}
+	for _, g := range groupsNode.Content {
+		if g.Kind == yaml.MappingNode {
+			if gn := strings.TrimSpace(readStrKey(g, "name")); gn != "" {
+				validMembers[gn] = struct{}{}
+			}
+		}
+	}
+
+	for _, group := range groupsNode.Content {
+		if group.Kind != yaml.MappingNode {
+			continue
+		}
+		gName := strings.TrimSpace(readStrKey(group, "name"))
+		if gName == "" {
+			continue
+		}
+		toAdd := adds[gName]
+		toRemove := removals[gName]
+		if len(toAdd) == 0 && len(toRemove) == 0 {
+			continue
+		}
+
+		removeSet := make(map[string]struct{}, len(toRemove))
+		for _, m := range toRemove {
+			removeSet[m] = struct{}{}
+		}
+
+		existing := readStrListKey(group, "proxies")
+		seen := make(map[string]struct{}, len(existing)+len(toAdd))
+		next := make([]string, 0, len(existing)+len(toAdd))
+		for _, m := range existing {
+			if _, drop := removeSet[m]; drop {
+				continue
+			}
+			if _, dup := seen[m]; dup {
+				continue
+			}
+			seen[m] = struct{}{}
+			next = append(next, m)
+		}
+		for _, m := range toAdd {
+			m = strings.TrimSpace(m)
+			if m == "" || m == gName {
+				continue
+			}
+			if _, drop := removeSet[m]; drop {
+				continue
+			}
+			if _, ok := validMembers[m]; !ok {
+				// Skip stale/non-existent member names safely so mihomo -t won't fail.
+				continue
+			}
+			if _, dup := seen[m]; dup {
+				continue
+			}
+			seen[m] = struct{}{}
+			next = append(next, m)
+		}
+		if len(next) == 0 {
+			useNode, _ := findMapValue(group, "use")
+			if useNode == nil || len(useNode.Content) == 0 {
+				next = []string{"DIRECT"}
+			}
+		}
+		if len(next) > 0 {
+			_ = setMapScalar(group, "proxies", next)
+		} else {
+			deleteMapKey(group, "proxies")
+		}
+	}
+}
+
+// ReplaceMemberInGroupYAML renames oldName to newName in a group YAML mapping's `proxies` list.
+func ReplaceMemberInGroupYAML(groupYAML, oldName, newName string) (string, bool, error) {
+	_, node, err := parseMappingDoc([]byte(groupYAML))
+	if err != nil {
+		return "", false, err
+	}
+	existing := readStrListKey(node, "proxies")
+	changed := false
+	seen := make(map[string]struct{}, len(existing))
+	next := make([]string, 0, len(existing))
+	for _, m := range existing {
+		if m == oldName {
+			m = newName
+			changed = true
+		}
+		if _, dup := seen[m]; dup {
+			continue
+		}
+		seen[m] = struct{}{}
+		next = append(next, m)
+	}
+	if !changed {
+		return groupYAML, false, nil
+	}
+	if err := setMapScalar(node, "proxies", next); err != nil {
+		return "", false, err
+	}
+	encoded, err := encodeMappingNode(node)
+	if err != nil {
+		return "", false, err
+	}
+	return strings.TrimSpace(string(encoded)), true, nil
 }
 
 func encodeMappingNode(node *yaml.Node) ([]byte, error) {

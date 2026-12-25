@@ -10,13 +10,16 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useCoreUpdate } from '@/context/CoreUpdateContext';
 import { formatBytes, formatRelativeTime } from '@/lib/format';
+import type { BackendSummary } from '@/types/glash';
+import type { MihomoConfig } from '@/types/mihomo';
 
 interface MihomoCorePopoverProps {
   running: boolean;
   pid?: number;
   currentVersion: string;
   isLocal: boolean;
-  positionClass: string;
+  remoteBackend?: BackendSummary | null;
+  remoteConfig?: MihomoConfig | null;
   onClose: () => void;
   onOpenMaintenance?: () => void;
 }
@@ -26,7 +29,8 @@ export function MihomoCorePopover({
   pid,
   currentVersion,
   isLocal,
-  positionClass,
+  remoteBackend,
+  remoteConfig,
   onClose,
   onOpenMaintenance,
 }: MihomoCorePopoverProps) {
@@ -34,33 +38,62 @@ export function MihomoCorePopover({
 
   const sourceLabel =
     info?.source === 'managed' ? '在线更新' : info?.source === 'bundled' ? '镜像内置' : null;
-  const isSmart = info?.variant === 'smart' || currentVersion.toLowerCase().includes('smart');
+  const isSmart = isLocal && (info?.variant === 'smart' || currentVersion.toLowerCase().includes('smart'));
 
   return (
-    <div
-      role="dialog"
-      aria-label="Mihomo 内核版本与在线更新"
-      className={`surface-card shadow-popover p-3.5 space-y-3 ${positionClass}`}
-    >
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+        <div className="flex items-center gap-1.5 text-sm font-semibold text-ink min-w-0">
           <Cpu className="w-4 h-4 text-brand-ink shrink-0" />
-          <span>{isSmart ? 'Mihomo Smart' : 'Mihomo 内核'}</span>
+          <span className="truncate">
+            {!isLocal ? remoteBackend?.name || '远端 Mihomo' : isSmart ? 'Mihomo Smart' : 'Mihomo 内核'}
+          </span>
           {isSmart ? (
-            <Badge tone="ai" size="xs">
+            <Badge variant="tag" tone="ai" size="xs">
               Smart
             </Badge>
           ) : null}
-          {running && pid ? (
+          {!isLocal ? (
+            <Badge variant="pill" tone="info" size="xs">
+              远端模式
+            </Badge>
+          ) : null}
+          {isLocal && running && pid ? (
             <span className="text-2xs font-normal text-quiet mono">PID {pid}</span>
           ) : null}
         </div>
-        <Badge tone={running ? 'ok' : 'err'}>{running ? '运行中' : '未运行'}</Badge>
+        <Badge tone={running ? 'ok' : 'err'} dot>
+          {!isLocal ? (running ? '已连通' : '未连通') : running ? '运行中' : '未运行'}
+        </Badge>
       </div>
 
       {!isLocal ? (
-        <div className="rounded-sm bg-well p-2.5 text-xs text-ink-2 leading-relaxed">
-          当前正在查看远端 Mihomo 后端。切换回「本机 Mihomo」后可在线检测与更新内核。
+        <div className="space-y-2.5">
+          <div className="rounded-card bg-well p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-2">接口地址</span>
+              <span className="mono text-ink truncate max-w-[190px]">
+                {remoteBackend?.url || '--'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-2">运行模式</span>
+              <span className="mono font-medium text-ink">
+                {remoteConfig?.mode || '--'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-ink-2">监听端口</span>
+              <span className="mono text-ink">
+                {remoteConfig
+                  ? `Mixed ${remoteConfig['mixed-port'] || '-'} / HTTP ${remoteConfig.port || '-'}`
+                  : '--'}
+              </span>
+            </div>
+          </div>
+          <div className="rounded-sm bg-well p-2.5 text-xs text-ink-2 leading-relaxed">
+            当前正在管理远端 Mihomo 实例。切换回「本机 Mihomo」后可在线检测与更新本机内核。
+          </div>
         </div>
       ) : (
         <>

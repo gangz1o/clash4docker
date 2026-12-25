@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -49,19 +50,22 @@ func (s supervisorController) Client() *mihomo.Client { return s.sup.Client() }
 // Engine periodically scores proxy nodes by latency + optional egress IP risk
 // and automatically selects the optimal node per policy with hysteresis & cooldown.
 type Engine struct {
-	store  *config.Store
-	ctrl   runtimeController
-	prober *netprobe.Prober
-	audit  *audit.Logger
+	store    *config.Store
+	ctrl     runtimeController
+	prober   *netprobe.Prober
+	audit    *audit.Logger
+	onSwitch func(policyName, group, fromNode, toNode, reason string)
 
 	stateMu sync.Mutex
 	probeMu sync.Mutex
 	running map[string]bool
 
-	loopMu  sync.Mutex
-	stopCh  chan struct{}
-	stopped chan struct{}
-	started bool
+	loopMu    sync.Mutex
+	stopCh    chan struct{}
+	stopped   chan struct{}
+	runCtx    context.Context
+	runCancel context.CancelFunc
+	started   bool
 
 	nowFunc func() time.Time
 }
@@ -81,6 +85,12 @@ func newEngineWithController(store *config.Store, ctrl runtimeController, prober
 	}
 }
 
+func (e *Engine) SetOnSwitch(fn func(policyName, group, fromNode, toNode, reason string)) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	e.onSwitch = fn
+}
+
 func (e *Engine) Start() {
 	e.loopMu.Lock()
 	defer e.loopMu.Unlock()
@@ -89,6 +99,7 @@ func (e *Engine) Start() {
 	}
 	e.stopCh = make(chan struct{})
 	e.stopped = make(chan struct{})
+	e.runCtx, e.runCancel = context.WithCancel(context.Background())
 	e.started = true
 	go e.loop(e.stopCh, e.stopped)
 }
@@ -101,9 +112,13 @@ func (e *Engine) Stop() {
 	}
 	stopCh := e.stopCh
 	stopped := e.stopped
+	cancel := e.runCancel
 	e.started = false
 	e.loopMu.Unlock()
 
+	if cancel != nil {
+		cancel()
+	}
 	close(stopCh)
 	<-stopped
 }
@@ -131,6 +146,13 @@ func (e *Engine) runDuePolicies() {
 	if err != nil || len(cfg.Policies) == 0 {
 		return
 	}
+	e.loopMu.Lock()
+	parentCtx := e.runCtx
+	e.loopMu.Unlock()
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+
 	now := e.nowFunc()
 	for _, p := range cfg.Policies {
 		if !p.Enabled {
@@ -143,7 +165,7 @@ func (e *Engine) runDuePolicies() {
 		}
 		policyID := p.ID
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+			ctx, cancel := context.WithTimeout(parentCtx, 4*time.Minute)
 			defer cancel()
 			_, _ = e.RunPolicy(ctx, policyID, false)
 		}()
@@ -190,6 +212,15 @@ func (e *Engine) SavePolicy(policy config.AutoSwitchPolicy) (config.AutoSwitchPo
 		return config.AutoSwitchPolicy{}, false, err
 	}
 	hadProbe := cfg.HasEnabledRiskPolicy()
+
+	// Prevent enabling multiple conflicting policies targeting the same strategy group.
+	if normalized.Enabled {
+		for _, existing := range cfg.Policies {
+			if existing.ID != normalized.ID && existing.Enabled && existing.Group == normalized.Group {
+				return config.AutoSwitchPolicy{}, false, fmt.Errorf("策略组「%s」已存在启用中的策略「%s」，请先停用冲突策略", normalized.Group, existing.Name)
+			}
+		}
+	}
 
 	found := false
 	for i := range cfg.Policies {
@@ -243,7 +274,7 @@ func (e *Engine) DeletePolicy(policyID string) (bool, error) {
 	return hadProbe != cfg.HasEnabledRiskPolicy(), nil
 }
 
-// RestorePersistedSelections restores last selected nodes for enabled policies after Mihomo starts.
+// RestorePersistedSelections restores last selected nodes for enabled policies after Mihomo starts or reloads.
 func (e *Engine) RestorePersistedSelections(ctx context.Context) {
 	if e.store == nil || e.store.IsReadOnly() || e.ctrl == nil || !e.ctrl.IsRunning() {
 		return
@@ -277,7 +308,7 @@ func (e *Engine) RestorePersistedSelections(ctx context.Context) {
 	}
 }
 
-// RunPolicy executes latency (+ optional IP risk) evaluation for one policy and switches if needed.
+// RunPolicy executes latency (+ optional Top-K IP risk) evaluation for one policy and switches if needed.
 func (e *Engine) RunPolicy(ctx context.Context, policyID string, dryRun bool) (RunResult, error) {
 	if e.ctrl == nil || !e.ctrl.IsRunning() {
 		return RunResult{}, errors.New("Mihomo 内核未运行，无法执行智能选路评估")
@@ -307,6 +338,7 @@ func (e *Engine) RunPolicy(ctx context.Context, policyID string, dryRun bool) (R
 	}
 	prevState := cfg.States[policyID]
 	probePort := cfg.EffectiveProbePort()
+	onSwitch := e.onSwitch
 	e.running[policyID] = true
 	e.stateMu.Unlock()
 
@@ -341,21 +373,34 @@ func (e *Engine) RunPolicy(ctx context.Context, policyID string, dryRun bool) (R
 	evals := e.probeDelaysConcurrently(ctx, client, *policy, candidates, now)
 
 	// Optional IP risk probing through isolated __glash_probe__ selector & loopback HTTP listener.
+	// Uses Top-K lowest-latency pruning (always including current node) + egress-IP deduplication
+	// to avoid external rate limits and 4-minute timeouts on large subscriptions.
 	if policy.EnableRiskCheck {
 		_, hasProbeGroup := allProxies[compiler.ProbeGroupName]
 		if !hasProbeGroup {
 			return e.recordFailure(policyID, prevState, dryRun, errors.New("隔离探测通道尚未就绪，请先开启策略并等待配置重载"))
 		}
 		probeProxyURL := fmt.Sprintf("http://127.0.0.1:%d", probePort)
-		e.probeRiskSequentially(ctx, client, *policy, probeProxyURL, allProxies[compiler.ProbeGroupName].Now, evals)
+		e.probeRiskTopK(ctx, client, *policy, group.Now, probeProxyURL, allProxies[compiler.ProbeGroupName].Now, evals)
 	}
 
 	// Compute final scores & sort descending.
+	// When EnableRiskCheck is active and at least one alive node succeeded risk probing,
+	// apply a conservative penalty to unprobed / risk-failed nodes so they cannot outscore probed nodes and cause oscillation.
+	anyRiskProbed := false
+	if policy.EnableRiskCheck {
+		for i := range evals {
+			if evals[i].Alive && evals[i].RiskScore >= 0 {
+				anyRiskProbed = true
+				break
+			}
+		}
+	}
 	for i := range evals {
 		if !evals[i].Alive {
 			continue
 		}
-		latScore, purScore, total := ScoreNode(*policy, evals[i].LatencyMs, evals[i].RiskScore, evals[i].RiskScore >= 0)
+		latScore, purScore, total := ScoreNodeWithPolicy(*policy, evals[i].LatencyMs, evals[i].RiskScore, evals[i].RiskScore >= 0, anyRiskProbed)
 		evals[i].LatencyScore = latScore
 		evals[i].PurityScore = purScore
 		evals[i].TotalScore = total
@@ -377,6 +422,9 @@ func (e *Engine) RunPolicy(ctx context.Context, policyID string, dryRun bool) (R
 		lastSwitchedAt = now
 		lastSelected = decision.TargetNode
 		e.emitInfo(fmt.Sprintf("智能选路 [%s]: %s → %s（%s）", policy.Name, group.Now, decision.TargetNode, decision.Reason))
+		if onSwitch != nil {
+			go onSwitch(policy.Name, policy.Group, group.Now, decision.TargetNode, decision.Reason)
+		}
 	} else if !dryRun && currentAfter != "" && lastSelected == "" {
 		lastSelected = currentAfter
 	}
@@ -454,10 +502,13 @@ func (e *Engine) probeDelaysConcurrently(
 	return evals
 }
 
-func (e *Engine) probeRiskSequentially(
+// probeRiskTopK restricts external risk probing to the Top-K lowest-latency alive candidates
+// (always keeping currentNode for accurate hysteresis comparison) and deduplicates shared egress IPs.
+func (e *Engine) probeRiskTopK(
 	ctx context.Context,
 	client *mihomo.Client,
 	policy config.AutoSwitchPolicy,
+	currentNode string,
 	probeProxyURL string,
 	originalProbeNode string,
 	evals []config.NodeEvaluation,
@@ -473,10 +524,42 @@ func (e *Engine) probeRiskSequentially(
 		}()
 	}
 
+	aliveIdx := make([]int, 0, len(evals))
 	for i := range evals {
-		if !evals[i].Alive {
-			continue
+		if evals[i].Alive {
+			aliveIdx = append(aliveIdx, i)
 		}
+	}
+	sort.Slice(aliveIdx, func(a, b int) bool {
+		return evals[aliveIdx[a]].LatencyMs < evals[aliveIdx[b]].LatencyMs
+	})
+
+	topK := policy.RiskTopK
+	if topK <= 0 {
+		topK = config.DefaultAutoSwitchRiskTopK
+	}
+	selected := make([]int, 0, minInt(topK+1, len(aliveIdx)))
+	included := map[int]bool{}
+	for _, idx := range aliveIdx {
+		if len(selected) >= topK {
+			break
+		}
+		selected = append(selected, idx)
+		included[idx] = true
+	}
+	// Ensure currentNode is also risk-probed if alive so hysteresis stays apples-to-apples.
+	for _, idx := range aliveIdx {
+		if evals[idx].Node == currentNode && !included[idx] {
+			selected = append(selected, idx)
+			included[idx] = true
+			break
+		}
+	}
+
+	// Local round-scoped cache keyed by egress IP so nodes sharing a landing IP skip duplicate risk API hits.
+	ipRiskCache := map[string]RiskResult{}
+
+	for _, i := range selected {
 		if ctx.Err() != nil {
 			break
 		}
@@ -485,30 +568,53 @@ func (e *Engine) probeRiskSequentially(
 			continue
 		}
 
-		var res RiskResult
-		var probeErr error
-		for attempt := 0; attempt <= riskProbeRetries; attempt++ {
-			res, probeErr = ProbeNodeRisk(ctx, e.prober, probeProxyURL, policy.RiskProvider)
-			if probeErr == nil {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				break
-			case <-time.After(300 * time.Millisecond):
+		// For auto provider, fetch egress IP once and reuse both for round cache lookup and risk probing.
+		preFetchedIP := ""
+		if policy.RiskProvider != config.RiskProviderPing0 {
+			if ip, ipErr := fetchEgressIPv4(ctx, probeProxyURL); ipErr == nil && ip != "" {
+				preFetchedIP = ip
+				if cached, ok := ipRiskCache[ip]; ok {
+					applyRiskResult(&evals[i], cached)
+					continue
+				}
 			}
 		}
 
-		evals[i].EgressIP = res.IP
-		evals[i].CountryCode = res.CountryCode
-		evals[i].IPType = res.IPType
-		evals[i].RiskScore = res.RiskScore
-		evals[i].RiskLevel = res.RiskLevel
-		evals[i].RiskSource = res.Source
+		var res RiskResult
+		var probeErr error
+	retryLoop:
+		for attempt := 0; attempt <= riskProbeRetries; attempt++ {
+			res, probeErr = ProbeNodeRiskWithIP(ctx, e.prober, probeProxyURL, policy.RiskProvider, preFetchedIP)
+			if probeErr == nil {
+				break
+			}
+			if attempt < riskProbeRetries {
+				select {
+				case <-ctx.Done():
+					probeErr = ctx.Err()
+					break retryLoop
+				case <-time.After(300 * time.Millisecond):
+				}
+			}
+		}
+
+		applyRiskResult(&evals[i], res)
+		if probeErr == nil && res.IP != "" && res.RiskScore >= 0 {
+			ipRiskCache[res.IP] = res
+		}
 		if probeErr != nil && evals[i].Error == "" {
-			evals[i].Error = "风控检测失败（降级按延迟评分）: " + probeErr.Error()
+			evals[i].Error = "风控检测失败（已降权）: " + probeErr.Error()
 		}
 	}
+}
+
+func applyRiskResult(ev *config.NodeEvaluation, res RiskResult) {
+	ev.EgressIP = res.IP
+	ev.CountryCode = res.CountryCode
+	ev.IPType = res.IPType
+	ev.RiskScore = res.RiskScore
+	ev.RiskLevel = res.RiskLevel
+	ev.RiskSource = res.Source
 }
 
 func (e *Engine) recordFailure(policyID string, prev config.PolicyRuntimeState, dryRun bool, err error) (RunResult, error) {

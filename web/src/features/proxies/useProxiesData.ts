@@ -1,29 +1,51 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { mihomoApi } from '@/api/mihomo';
 import { useToast } from '@/context/ToastContext';
+import {
+  DEFAULT_TEST_OPTS,
+  EMPTY_INVENTORY,
+  GROUP_TYPES,
+  HIDDEN_INTERNAL_GROUPS,
+  loadTestOpts,
+  NON_TESTABLE_BUILTINS,
+  saveTestOpts,
+  type DelayTestOptions,
+} from '@/features/proxies/proxyTestOpts';
 import type { GroupItemSummary, Inventory, ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode, ProxyProvider } from '@/types/mihomo';
 
-const GROUP_TYPES = new Set(['Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Smart']);
-const HIDDEN_INTERNAL_GROUPS = new Set(['GLOBAL', '__glash_probe__']);
+export type { DelayTestOptions };
 
-export function useProxiesData(backendId: string) {
+export function useProxiesData(backendId: string, mihomoMode?: string) {
   const { push } = useToast();
   const [proxies, setProxies] = useState<Record<string, ProxyNode>>({});
   const [providers, setProviders] = useState<ProxyProvider[]>([]);
-  const [inventory, setInventory] = useState<Inventory>({
-    proxies: [],
-    groups: [],
-    deletedProxies: [],
-    deletedGroups: [],
-  });
+  const [inventory, setInventory] = useState<Inventory>(EMPTY_INVENTORY);
   const [loading, setLoading] = useState(true);
   const [delays, setDelays] = useState<Record<string, number>>({});
   const [testingNodes, setTestingNodes] = useState<Record<string, boolean>>({});
   const [testingGroups, setTestingGroups] = useState<Record<string, boolean>>({});
+  const [testingAll, setTestingAll] = useState(false);
+  const [testOpts, setTestOptsState] = useState<DelayTestOptions>(loadTestOpts);
+
+  const reqSeqRef = useRef(0);
+  const proxiesRef = useRef(proxies);
+  proxiesRef.current = proxies;
+  const testOptsRef = useRef(testOpts);
+  testOptsRef.current = testOpts;
+
+  const setTestOpts = useCallback((next: DelayTestOptions) => {
+    const clean: DelayTestOptions = {
+      url: next.url.trim() || DEFAULT_TEST_OPTS.url,
+      timeout: Math.max(1000, Math.min(30000, Number(next.timeout) || DEFAULT_TEST_OPTS.timeout)),
+    };
+    setTestOptsState(clean);
+    saveTestOpts(clean);
+  }, []);
 
   const loadData = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
       const [proxyRes, providerRes, invRes] = await Promise.all([
@@ -31,21 +53,30 @@ export function useProxiesData(backendId: string) {
         mihomoApi.getProxyProviders(backendId).catch(() => ({ providers: {} })),
         backendId === 'local' ? glashApi.getInventory().catch(() => null) : Promise.resolve(null),
       ]);
+      if (seq !== reqSeqRef.current) return;
       setProxies(proxyRes.proxies ?? {});
       setProviders(
         Object.values(providerRes.providers ?? {}).filter((p) => p.vehicleType !== 'Compatible'),
       );
-      if (invRes) setInventory(invRes);
+      setInventory(invRes ?? EMPTY_INVENTORY);
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       push('err', err instanceof Error ? err.message : '加载代理列表失败');
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [backendId, push]);
 
   useEffect(() => {
+    setProxies({});
+    setProviders([]);
+    setInventory(EMPTY_INVENTORY);
+    setDelays({});
+    setTestingNodes({});
+    setTestingGroups({});
+    setTestingAll(false);
     void loadData();
-  }, [loadData]);
+  }, [backendId, loadData]);
 
   const editableProxyMap = useMemo(() => {
     const map: Record<string, ProxyItemSummary> = {};
@@ -59,6 +90,8 @@ export function useProxiesData(backendId: string) {
     return map;
   }, [inventory.groups]);
 
+  const isGlobalMode = (mihomoMode ?? '').toLowerCase() === 'global';
+
   const groups = useMemo(() => {
     const all = Object.values(proxies).filter(
       (p) =>
@@ -69,86 +102,113 @@ export function useProxiesData(backendId: string) {
     );
     const order = new Map<string, number>();
     inventory.groups.forEach((g, idx) => order.set(g.name, idx));
-    return all.sort((a, b) => (order.get(a.name) ?? 9999) - (order.get(b.name) ?? 9999));
-  }, [proxies, inventory.groups]);
+    const rank = (name: string) => (name === 'GLOBAL' ? (isGlobalMode ? -1 : 99999) : order.get(name) ?? 9999);
+    return all.sort((a, b) => rank(a.name) - rank(b.name));
+  }, [proxies, inventory.groups, isGlobalMode]);
 
   const availableMembers = useMemo(
-    () => [
-      'DIRECT',
-      'REJECT',
-      ...inventory.groups.map((g) => g.name),
-      ...inventory.proxies.map((p) => p.name),
-    ],
+    () => ['DIRECT', 'REJECT', ...inventory.groups.map((g) => g.name), ...inventory.proxies.map((p) => p.name)],
     [inventory.groups, inventory.proxies],
   );
 
-  const selectNode = async (groupName: string, nodeName: string) => {
-    try {
-      await mihomoApi.selectProxy(backendId, groupName, nodeName);
-      setProxies((prev) => ({ ...prev, [groupName]: { ...prev[groupName], now: nodeName } }));
-      push('ok', `${groupName} → ${nodeName}`);
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '切换节点失败');
-    }
-  };
+  const selectNode = useCallback(
+    async (groupName: string, nodeName: string) => {
+      try {
+        await mihomoApi.selectProxy(backendId, groupName, nodeName);
+        setProxies((prev) => ({ ...prev, [groupName]: { ...prev[groupName], now: nodeName } }));
+        push('ok', `${groupName} → ${nodeName}`);
+      } catch (err) {
+        push('err', err instanceof Error ? err.message : '切换节点失败');
+      }
+    },
+    [backendId, push],
+  );
 
-  const testNode = async (nodeName: string) => {
-    setTestingNodes((prev) => ({ ...prev, [nodeName]: true }));
-    try {
-      const res = await mihomoApi.testProxyDelay(backendId, nodeName);
-      setDelays((prev) => ({ ...prev, [nodeName]: res.delay }));
-    } catch {
-      setDelays((prev) => ({ ...prev, [nodeName]: 0 }));
-    } finally {
-      setTestingNodes((prev) => ({ ...prev, [nodeName]: false }));
-    }
-  };
+  const testNode = useCallback(
+    async (nodeName: string) => {
+      setTestingNodes((prev) => ({ ...prev, [nodeName]: true }));
+      const opts = testOptsRef.current;
+      try {
+        const res = await mihomoApi.testProxyDelay(backendId, nodeName, opts.url, opts.timeout);
+        setDelays((prev) => ({ ...prev, [nodeName]: res.delay }));
+      } catch {
+        setDelays((prev) => ({ ...prev, [nodeName]: 0 }));
+      } finally {
+        setTestingNodes((prev) => ({ ...prev, [nodeName]: false }));
+      }
+    },
+    [backendId],
+  );
 
-  const testGroup = async (groupName: string) => {
-    setTestingGroups((prev) => ({ ...prev, [groupName]: true }));
-    try {
-      const res = await mihomoApi.testGroupDelay(backendId, groupName);
-      setDelays((prev) => ({ ...prev, ...res }));
-      push('ok', `代理组「${groupName}」测速完成`);
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '测速失败');
-    } finally {
-      setTestingGroups((prev) => ({ ...prev, [groupName]: false }));
-    }
-  };
+  const testGroup = useCallback(
+    async (groupName: string, silent = false) => {
+      setTestingGroups((prev) => ({ ...prev, [groupName]: true }));
+      const opts = testOptsRef.current;
+      try {
+        const res = await mihomoApi.testGroupDelay(backendId, groupName, opts.url, opts.timeout);
+        const members = proxiesRef.current[groupName]?.all ?? [];
+        setDelays((prev) => {
+          const next = { ...prev, ...res };
+          for (const m of members) {
+            if (!NON_TESTABLE_BUILTINS.has(m) && !(m in res)) next[m] = 0;
+          }
+          return next;
+        });
+        if (!silent) push('ok', `代理组「${groupName}」测速完成`);
+      } catch (err) {
+        if (!silent) push('err', err instanceof Error ? err.message : '测速失败');
+      } finally {
+        setTestingGroups((prev) => ({ ...prev, [groupName]: false }));
+      }
+    },
+    [backendId, push],
+  );
 
-  const applyInventory = async (inv: Inventory) => {
+  const testAllGroups = useCallback(
+    async (groupNames: string[]) => {
+      if (groupNames.length === 0 || testingAll) return;
+      setTestingAll(true);
+      try {
+        let idx = 0;
+        const worker = async () => {
+          while (idx < groupNames.length) await testGroup(groupNames[idx++], true);
+        };
+        await Promise.all(Array.from({ length: Math.min(3, groupNames.length) }, worker));
+        push('ok', `已完成全部 ${groupNames.length} 个策略组测速`);
+      } finally {
+        setTestingAll(false);
+      }
+    },
+    [testGroup, testingAll, push],
+  );
+
+  const applyInventory = useCallback(async (inv: Inventory) => {
     setInventory(inv);
     await loadData();
-  };
+  }, [loadData]);
 
-  const restoreDeletedProxy = async (name: string) => {
+  const restoreDeletedProxy = useCallback(async (name: string) => {
     try {
-      const inv = await glashApi.resetProxy(name);
-      await applyInventory(inv);
+      await applyInventory(await glashApi.resetProxy(name));
       push('ok', `已恢复节点「${name}」`);
     } catch (err) {
       push('err', err instanceof Error ? err.message : '恢复失败');
     }
-  };
+  }, [applyInventory, push]);
+
+  const restoreDeletedGroup = useCallback(async (name: string) => {
+    try {
+      await applyInventory(await glashApi.resetGroup(name));
+      push('ok', `已恢复策略组「${name}」`);
+    } catch (err) {
+      push('err', err instanceof Error ? err.message : '恢复策略组失败');
+    }
+  }, [applyInventory, push]);
 
   return {
-    proxies,
-    providers,
-    inventory,
-    groups,
-    editableProxyMap,
-    editableGroupMap,
-    availableMembers,
-    loading,
-    delays,
-    testingNodes,
-    testingGroups,
-    loadData,
-    selectNode,
-    testNode,
-    testGroup,
-    applyInventory,
-    restoreDeletedProxy,
+    proxies, providers, inventory, groups, isGlobalMode, editableProxyMap, editableGroupMap,
+    availableMembers, loading, delays, testingNodes, testingGroups, testingAll, testOpts,
+    setTestOpts, loadData, selectNode, testNode, testGroup, testAllGroups, applyInventory,
+    restoreDeletedProxy, restoreDeletedGroup,
   };
 }

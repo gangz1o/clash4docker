@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,22 +10,36 @@ import (
 	"github.com/gangz1o/clash4docker/internal/app"
 )
 
+func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+	rep := s.svc.HealthCheck()
+	status := http.StatusOK
+	if !rep.Healthy {
+		status = http.StatusServiceUnavailable
+	}
+	writeJSON(w, status, rep)
+}
+
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
-	secret := s.svc.ActiveSecret()
-	ov := s.svc.GetOverview()
+	st := s.svc.GetAuthStatus()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"authEnabled":   secret != "",
-		"authenticated": s.auth.isAuthenticated(r),
-		"initialized":   ov.Initialized,
-		"mode":          ov.Mode,
-		"readOnly":      ov.ReadOnly,
-		"version":       ov.Version,
+		"authEnabled":        st.AuthEnabled,
+		"authenticated":      s.auth.isAuthenticated(r),
+		"initialized":        st.Initialized,
+		"mode":               st.Mode,
+		"readOnly":           st.ReadOnly,
+		"version":            st.Version,
+		"setupTokenRequired": !st.Initialized && s.auth.setupTokenRequired(),
 	})
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if ok, retryAfter := s.auth.allowLoginAttempt(r); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		writeJSONError(w, http.StatusTooManyRequests, fmt.Sprintf("登录失败次数过多，请在 %d 秒后重试", retryAfter))
 		return
 	}
 	var body struct {
@@ -36,9 +51,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	expected := s.svc.ActiveSecret()
 	if expected != "" && !constantTimeEqual(body.Secret, expected) {
+		s.auth.recordLoginFailure(r)
 		writeJSONError(w, http.StatusUnauthorized, "访问密钥不正确")
 		return
 	}
+	s.auth.resetLoginFailures(r)
 	if expected != "" {
 		s.auth.setSessionCookie(w, r, expected)
 	}
@@ -50,7 +67,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	s.auth.clearSessionCookie(w)
+	s.auth.clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -59,17 +76,31 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	initialized := s.svc.GetAuthStatus().Initialized
 	// Only allow unauthenticated setup when app is still in initial setup mode.
-	if s.svc.GetOverview().Initialized && !s.auth.isAuthenticated(r) {
+	if initialized && !s.auth.isAuthenticated(r) {
 		writeJSONError(w, http.StatusUnauthorized, "系统已初始化，请先登录")
 		return
 	}
-	var req app.SetupRequest
+	var req struct {
+		app.SetupRequest
+		SetupToken string `json:"setupToken"`
+	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.svc.CompleteSetup(r.Context(), req); err != nil {
+	if !initialized && s.auth.setupTokenRequired() {
+		tok := strings.TrimSpace(req.SetupToken)
+		if tok == "" {
+			tok = strings.TrimSpace(r.Header.Get("X-Glash-Setup-Token"))
+		}
+		if !s.auth.validateSetupToken(tok) {
+			writeJSONError(w, http.StatusUnauthorized, "初始化口令（GLASH_SETUP_TOKEN）无效")
+			return
+		}
+	}
+	if err := s.svc.CompleteSetup(r.Context(), req.SetupRequest); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -166,6 +197,18 @@ func (s *Server) handleUpdateGeodata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.svc.UpdateGeodata(r.Context()); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.svc.GetOverview())
+}
+
+func (s *Server) handleUpdateSmartModel(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if err := s.svc.UpdateSmartModel(r.Context()); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}

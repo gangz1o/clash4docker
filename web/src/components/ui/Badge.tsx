@@ -1,6 +1,6 @@
 import type { MouseEventHandler, ReactNode } from 'react';
 
-export type BadgeTone = 'ok' | 'warn' | 'err' | 'info' | 'ai' | 'mute';
+export type BadgeTone = 'ok' | 'warn' | 'err' | 'info' | 'ai' | 'mute' | 'brand';
 export type BadgeVariant = 'pill' | 'tag';
 export type BadgeSize = 'sm' | 'xs';
 

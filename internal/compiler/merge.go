@@ -84,6 +84,11 @@ func setMapScalar(mapping *yaml.Node, key string, value any) error {
 	return nil
 }
 
+// deepMergeMapping merges src mapping into dst mapping.
+// Supports Clash-style incremental sequence merge syntax:
+//   - "+<key>: [...]" prepends items to dst[<key>] (deduplicating scalar values)
+//   - "<key>+: [...]" appends items to dst[<key>] (deduplicating scalar values)
+//   - regular "<key>" merges recursively for mappings or replaces for scalars/sequences.
 func deepMergeMapping(dst, src *yaml.Node) {
 	if dst == nil || src == nil || dst.Kind != yaml.MappingNode || src.Kind != yaml.MappingNode {
 		return
@@ -91,12 +96,69 @@ func deepMergeMapping(dst, src *yaml.Node) {
 	for i := 0; i+1 < len(src.Content); i += 2 {
 		k := src.Content[i].Value
 		srcVal := src.Content[i+1]
+
+		if len(k) > 1 && strings.HasPrefix(k, "+") && srcVal.Kind == yaml.SequenceNode {
+			targetKey := k[1:]
+			mergeSequenceIntoKey(dst, targetKey, srcVal, true)
+			continue
+		}
+		if len(k) > 1 && strings.HasSuffix(k, "+") && srcVal.Kind == yaml.SequenceNode {
+			targetKey := k[:len(k)-1]
+			mergeSequenceIntoKey(dst, targetKey, srcVal, false)
+			continue
+		}
+
 		dstVal, _ := findMapValue(dst, k)
 		if dstVal != nil && dstVal.Kind == yaml.MappingNode && srcVal.Kind == yaml.MappingNode {
 			deepMergeMapping(dstVal, srcVal)
 			continue
 		}
 		setMapValue(dst, k, cloneNode(srcVal))
+	}
+}
+
+func mergeSequenceIntoKey(dst *yaml.Node, key string, srcSeq *yaml.Node, prepend bool) {
+	dstVal, _ := findMapValue(dst, key)
+	if dstVal == nil || dstVal.Kind != yaml.SequenceNode {
+		setMapValue(dst, key, cloneNode(srcSeq))
+		return
+	}
+	dstVal.Style = 0
+	existingScalars := map[string]bool{}
+	existingNames := map[string]bool{}
+	for _, item := range dstVal.Content {
+		if item.Kind == yaml.ScalarNode {
+			existingScalars[item.Value] = true
+		} else if item.Kind == yaml.MappingNode {
+			if name := strings.TrimSpace(readStrKey(item, "name")); name != "" {
+				existingNames[name] = true
+			}
+		}
+	}
+	additions := make([]*yaml.Node, 0, len(srcSeq.Content))
+	for _, item := range srcSeq.Content {
+		if item.Kind == yaml.ScalarNode {
+			if existingScalars[item.Value] {
+				continue
+			}
+			existingScalars[item.Value] = true
+		} else if item.Kind == yaml.MappingNode {
+			if name := strings.TrimSpace(readStrKey(item, "name")); name != "" {
+				if existingNames[name] {
+					continue
+				}
+				existingNames[name] = true
+			}
+		}
+		additions = append(additions, cloneNode(item))
+	}
+	if len(additions) == 0 {
+		return
+	}
+	if prepend {
+		dstVal.Content = append(additions, dstVal.Content...)
+	} else {
+		dstVal.Content = append(dstVal.Content, additions...)
 	}
 }
 
@@ -175,15 +237,20 @@ type RuntimeSummary struct {
 	DNSEnabled      bool   `json:"dnsEnabled"`
 	DNSEnhancedMode string `json:"dnsEnhancedMode,omitempty"`
 	ProxyAuth       bool   `json:"proxyAuth"`
+	SnifferEnabled  bool   `json:"snifferEnabled"`
+	RedirPort       int    `json:"redirPort,omitempty"`
+	TProxyPort      int    `json:"tproxyPort,omitempty"`
 }
 
-// ExtractRuntimeSummary reads DNS mode and proxy-auth presence from runtime YAML.
+// ExtractRuntimeSummary reads DNS mode, sniffer, proxy-auth, and transparent proxy ports from runtime YAML.
 func ExtractRuntimeSummary(raw []byte) RuntimeSummary {
 	_, root, err := parseMappingDoc(raw)
 	if err != nil {
 		return RuntimeSummary{}
 	}
 	var out RuntimeSummary
+	out.RedirPort = readIntKey(root, "redir-port")
+	out.TProxyPort = readIntKey(root, "tproxy-port")
 	if authNode, _ := findMapValue(root, "authentication"); authNode != nil && authNode.Kind == yaml.SequenceNode {
 		for _, item := range authNode.Content {
 			if strings.TrimSpace(item.Value) != "" {
@@ -202,6 +269,16 @@ func ExtractRuntimeSummary(raw []byte) RuntimeSummary {
 			}
 			if mode, _ := findMapValue(dnsNode, "enhanced-mode"); mode != nil {
 				out.DNSEnhancedMode = strings.TrimSpace(mode.Value)
+			}
+		}
+	}
+	if snifferNode, _ := findMapValue(root, "sniffer"); snifferNode != nil {
+		if snifferNode.Kind == yaml.AliasNode && snifferNode.Alias != nil {
+			snifferNode = snifferNode.Alias
+		}
+		if snifferNode.Kind == yaml.MappingNode {
+			if en, _ := findMapValue(snifferNode, "enable"); en != nil && strings.EqualFold(strings.TrimSpace(en.Value), "true") {
+				out.SnifferEnabled = true
 			}
 		}
 	}

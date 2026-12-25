@@ -2,8 +2,9 @@ import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Field, Input, Select } from '@/components/ui/Field';
+import { Field, Input, PasswordInput, Select } from '@/components/ui/Field';
 import { Switch } from '@/components/ui/Switch';
+import { useToast } from '@/context/ToastContext';
 import type { Settings } from '@/types/glash';
 
 interface GeneralSettingsFormProps {
@@ -17,6 +18,7 @@ export function GeneralSettingsForm({
   readOnly,
   onChange,
 }: GeneralSettingsFormProps) {
+  const { push } = useToast();
   const [newUser, setNewUser] = useState('');
   const [newPass, setNewPass] = useState('');
 
@@ -29,7 +31,14 @@ export function GeneralSettingsForm({
   const addAuth = () => {
     const u = newUser.trim();
     const p = newPass.trim();
-    if (!u || !p) return;
+    if (!u || !p) {
+      push('warn', '请输入完整的用户名与密码');
+      return;
+    }
+    if (u.includes(':')) {
+      push('err', '代理认证用户名不能包含冒号（:）');
+      return;
+    }
     onChange({ ...settings, authentication: [...settings.authentication, `${u}:${p}`] });
     setNewUser('');
     setNewPass('');
@@ -151,6 +160,24 @@ export function GeneralSettingsForm({
               onChange={(e) => updatePorts({ mixedPort: Number(e.target.value) || 0 })}
             />
           </Field>
+          <Field label="Redir 透明代理端口（可选）">
+            <Input
+              type="number"
+              disabled={readOnly}
+              value={settings.ports.redirPort || ''}
+              placeholder="例如 7893"
+              onChange={(e) => updatePorts({ redirPort: Number(e.target.value) || 0 })}
+            />
+          </Field>
+          <Field label="TProxy 透明代理端口（可选）">
+            <Input
+              type="number"
+              disabled={readOnly}
+              value={settings.ports.tproxyPort || ''}
+              placeholder="例如 7894"
+              onChange={(e) => updatePorts({ tproxyPort: Number(e.target.value) || 0 })}
+            />
+          </Field>
         </div>
       </Card>
 
@@ -163,17 +190,17 @@ export function GeneralSettingsForm({
           <div className="flex flex-wrap gap-2 mb-3">
             <Input
               className="flex-1 min-w-[140px]"
-              placeholder="用户名"
+              placeholder="用户名（不含冒号）"
               value={newUser}
               onChange={(e) => setNewUser(e.target.value)}
             />
-            <Input
-              className="flex-1 min-w-[140px]"
-              type="password"
-              placeholder="密码"
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-            />
+            <div className="flex-1 min-w-[140px]">
+              <PasswordInput
+                placeholder="密码"
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+              />
+            </div>
             <Button variant="secondary" onClick={addAuth}>
               <Plus className="w-3.5 h-3.5" />
               添加账号

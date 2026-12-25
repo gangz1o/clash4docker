@@ -67,7 +67,7 @@ jobs:
       - name: Vet and test Go modules
         run: |
           go vet ./...
-          go test -v ./...
+          go test -race -v ./...
 
   frontend:
     name: Frontend checks
@@ -138,7 +138,7 @@ jobs:
         run: bash tests/test_container.sh clash4docker-ci:amd64-smart
 
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build ${{ matrix.platform }} (${{ matrix.variant }})
     needs:
       - changes
       - backend
@@ -153,6 +153,9 @@ jobs:
           - linux/amd64
           - linux/arm64
           - linux/arm/v7
+        variant:
+          - official
+          - smart
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -166,11 +169,13 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build ${{ matrix.platform }} image
+      - name: Build ${{ matrix.platform }} (${{ matrix.variant }}) image
         uses: docker/build-push-action@v7
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          build-args: |
+            MIHOMO_VARIANT=${{ matrix.variant }}
           push: false
           outputs: type=cacheonly
 

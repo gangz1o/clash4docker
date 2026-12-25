@@ -1,10 +1,15 @@
-import { useId, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import type { TelemetryPoint } from '@/hooks/useMihomoTraffic';
 import { formatBytes, formatSpeed } from '@/lib/format';
 
 export type ChartMetric = 'traffic' | 'memory';
 
 const SLOT_COUNT = 60;
+const WIDTH = 720;
+const HEIGHT = 180;
+const PAD_TOP = 10;
+const PAD_BOTTOM = 8;
+const PLOT_H = HEIGHT - PAD_TOP - PAD_BOTTOM;
 
 interface HeroTelemetryChartProps {
   history: TelemetryPoint[];
@@ -13,29 +18,33 @@ interface HeroTelemetryChartProps {
 }
 
 function formatClock(ts: number): string {
-  if (!ts) return '--:--:--';
-  return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+  return ts ? new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }) : '--:--:--';
 }
 
-export function HeroTelemetryChart({
-  history,
-  metric,
-  connected,
-}: HeroTelemetryChartProps) {
+function buildLine(points: TelemetryPoint[], maxVal: number, pick: (p: TelemetryPoint) => number) {
+  const denom = Math.max(1, points.length - 1);
+  return points
+    .map((p, idx) => {
+      const x = (idx / denom) * WIDTH;
+      const y = PAD_TOP + PLOT_H - (Math.min(pick(p), maxVal) / maxVal) * PLOT_H;
+      return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function buildArea(line: string) {
+  const baseline = (PAD_TOP + PLOT_H).toFixed(1);
+  return `${line} L${WIDTH},${baseline} L0,${baseline} Z`;
+}
+
+export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetryChartProps) {
   const uid = useId().replace(/:/g, '');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-
-  const width = 720;
-  const height = 180;
-  const padTop = 10;
-  const padBottom = 8;
-  const plotH = height - padTop - padBottom;
 
   const points: TelemetryPoint[] = useMemo(() => {
     const trimmed = history.slice(-SLOT_COUNT);
     const padLen = Math.max(0, SLOT_COUNT - trimmed.length);
-    const lastTs = trimmed[trimmed.length - 1]?.ts ?? Date.now();
-    const firstTs = trimmed[0]?.ts ?? lastTs;
+    const firstTs = trimmed[0]?.ts ?? Date.now();
     const baseMem = trimmed[0]?.memory ?? 0;
     const padded: TelemetryPoint[] = [];
     for (let i = 0; i < padLen; i++) {
@@ -65,23 +74,28 @@ export function HeroTelemetryChart({
     return { maxVal: ceiling, peakDown: pDown, peakUp: pUp, peakMem: pMem };
   }, [metric, points]);
 
-  const xOf = (idx: number) => (idx / Math.max(1, points.length - 1)) * width;
-  const yOf = (val: number) => padTop + plotH - (Math.min(val, maxVal) / maxVal) * plotH;
+  const paths = useMemo(() => {
+    if (metric === 'traffic') {
+      const downLine = buildLine(points, maxVal, (p) => p.down);
+      const upLine = buildLine(points, maxVal, (p) => p.up);
+      return { downLine, downArea: buildArea(downLine), upLine, memLine: '', memArea: '' };
+    }
+    const memLine = buildLine(points, maxVal, (p) => p.memory);
+    return { downLine: '', downArea: '', upLine: '', memLine, memArea: buildArea(memLine) };
+  }, [metric, points, maxVal]);
 
-  const linePath = (pick: (p: TelemetryPoint) => number) =>
-    points
-      .map((p, idx) => `${idx === 0 ? 'M' : 'L'}${xOf(idx).toFixed(1)},${yOf(pick(p)).toFixed(1)}`)
-      .join(' ');
-
-  const areaPath = (pick: (p: TelemetryPoint) => number) => {
-    const line = linePath(pick);
-    const baseline = (padTop + plotH).toFixed(1);
-    return `${line} L${width},${baseline} L0,${baseline} Z`;
-  };
+  const setFromX = useCallback(
+    (clientX: number, rect: DOMRect) => {
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      setHoverIdx(Math.round(ratio * (points.length - 1)));
+    },
+    [points.length],
+  );
 
   const activePoint =
     hoverIdx !== null && hoverIdx >= 0 && hoverIdx < points.length ? points[hoverIdx] : null;
-  const activeX = hoverIdx !== null ? xOf(hoverIdx) : 0;
+  const activeX = hoverIdx !== null ? (hoverIdx / Math.max(1, points.length - 1)) * WIDTH : 0;
   const formatY = (v: number) => (metric === 'traffic' ? formatSpeed(v) : formatBytes(v));
 
   return (
@@ -94,16 +108,21 @@ export function HeroTelemetryChart({
         </div>
 
         <div
-          className="relative w-full"
+          className="relative w-full touch-pan-y"
           onMouseLeave={() => setHoverIdx(null)}
-          onMouseMove={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            setHoverIdx(Math.round(ratio * (points.length - 1)));
+          onMouseMove={(e) => setFromX(e.clientX, e.currentTarget.getBoundingClientRect())}
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            if (t) setFromX(t.clientX, e.currentTarget.getBoundingClientRect());
           }}
+          onTouchMove={(e) => {
+            const t = e.touches[0];
+            if (t) setFromX(t.clientX, e.currentTarget.getBoundingClientRect());
+          }}
+          onTouchEnd={() => setHoverIdx(null)}
         >
           <svg
-            viewBox={`0 0 ${width} ${height}`}
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             className="w-full h-[180px] block overflow-visible"
             preserveAspectRatio="none"
             aria-label="实时遥测曲线"
@@ -119,50 +138,54 @@ export function HeroTelemetryChart({
               </linearGradient>
             </defs>
 
-            {[padTop, padTop + plotH / 2, padTop + plotH].map((y, idx) => (
+            {[PAD_TOP, PAD_TOP + PLOT_H / 2, PAD_TOP + PLOT_H].map((y, idx) => (
               <line
                 key={idx}
                 x1="0"
                 y1={y}
-                x2={width}
+                x2={WIDTH}
                 y2={y}
                 stroke="var(--line)"
                 strokeDasharray={idx === 2 ? undefined : '2 3'}
                 strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
               />
             ))}
 
             {metric === 'traffic' ? (
               <>
-                <path d={areaPath((p) => p.down)} fill={`url(#area-${uid})`} />
+                <path d={paths.downArea} fill={`url(#area-${uid})`} />
                 <path
-                  d={linePath((p) => p.down)}
+                  d={paths.downLine}
                   fill="none"
                   stroke="var(--brand)"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
                 />
                 <path
-                  d={linePath((p) => p.up)}
+                  d={paths.upLine}
                   fill="none"
                   stroke="var(--st-info-tx)"
                   strokeWidth="1.6"
                   strokeDasharray="4 3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
                 />
               </>
             ) : (
               <>
-                <path d={areaPath((p) => p.memory)} fill={`url(#mem-${uid})`} />
+                <path d={paths.memArea} fill={`url(#mem-${uid})`} />
                 <path
-                  d={linePath((p) => p.memory)}
+                  d={paths.memLine}
                   fill="none"
                   stroke="var(--st-info-tx)"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
                 />
               </>
             )}
@@ -170,11 +193,12 @@ export function HeroTelemetryChart({
             {hoverIdx !== null ? (
               <line
                 x1={activeX}
-                y1={padTop}
+                y1={PAD_TOP}
                 x2={activeX}
-                y2={padTop + plotH}
+                y2={PAD_TOP + PLOT_H}
                 stroke="var(--line-strong)"
                 strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
               />
             ) : null}
           </svg>
@@ -203,8 +227,8 @@ export function HeroTelemetryChart({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 mt-2 pl-[68px] tabular">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 mt-2 sm:pl-[68px] tabular">
+        <div className="flex items-center gap-4 flex-wrap">
           {metric === 'traffic' ? (
             <>
               <span className="inline-flex items-center gap-1.5">

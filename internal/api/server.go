@@ -1,8 +1,9 @@
 package api
 
 import (
+	"log"
 	"net/http"
-	"strings"
+	"runtime/debug"
 
 	"github.com/gangz1o/clash4docker/internal/app"
 )
@@ -11,118 +12,140 @@ type Server struct {
 	svc  *app.Service
 	auth *authManager
 	ui   http.Handler
+	root http.Handler
 }
 
 func NewServer(svc *app.Service) *Server {
-	return &Server{
+	s := &Server{
 		svc:  svc,
-		auth: newAuthManager(svc.ActiveSecret),
+		auth: newAuthManager(svc.Store().LoadOrCreateSessionKey(), svc.ActiveSecret),
 		ui:   newUIHandler(),
 	}
+	s.root = s.buildRouter()
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
+	return s.root
+}
 
-		switch {
-		case p == "/api/glash/auth/status":
-			s.handleAuthStatus(w, r)
-		case p == "/api/glash/auth/login":
-			s.handleLogin(w, r)
-		case p == "/api/glash/auth/logout":
-			s.handleLogout(w, r)
-		case p == "/api/glash/setup":
-			s.handleSetup(w, r)
-		case strings.HasPrefix(p, "/api/glash/mihomo/"):
-			s.proxyMihomoHandler(w, r)
-		case strings.HasPrefix(p, "/api/glash/"):
-			s.handleProtectedAPI(w, r)
-		case isLegacyMihomoPath(p):
+func (s *Server) buildRouter() http.Handler {
+	protected := http.NewServeMux()
+	// Core & state
+	protected.HandleFunc("/api/glash/overview", s.handleOverview)
+	protected.HandleFunc("/api/glash/ui-icons", s.handleUIIcons)
+	protected.HandleFunc("/api/glash/events", s.handleEvents)
+	protected.HandleFunc("/api/glash/settings", s.handleSettings)
+	protected.HandleFunc("/api/glash/overrides", s.handleOverrides)
+	protected.HandleFunc("/api/glash/overrides/preview", s.handleOverridesPreview)
+	protected.HandleFunc("/api/glash/runtime-config", s.handleRuntimeConfig)
+
+	// Inventory
+	protected.HandleFunc("/api/glash/inventory", s.handleInventory)
+	protected.HandleFunc("/api/glash/inventory/proxies", s.handleInventoryProxy)
+	protected.HandleFunc("/api/glash/inventory/proxies/reset", s.handleInventoryProxyReset)
+	protected.HandleFunc("/api/glash/inventory/groups", s.handleInventoryGroup)
+	protected.HandleFunc("/api/glash/inventory/groups/reset", s.handleInventoryGroupReset)
+
+	// RuleSets & Rule Providers
+	protected.HandleFunc("/api/glash/rulesets/sources", s.handleRuleSetSources)
+	protected.HandleFunc("/api/glash/rulesets/browse", s.handleRuleSetBrowse)
+	protected.HandleFunc("/api/glash/rulesets/preview", s.handleRuleSetPreview)
+	protected.HandleFunc("/api/glash/rulesets/provider", s.handleRuleProviderInspect)
+	protected.HandleFunc("/api/glash/rulesets/provider-search", s.handleRuleProviderSearch)
+
+	// Profiles & Snapshots
+	protected.HandleFunc("/api/glash/profiles", s.handleProfilesRoot)
+	protected.HandleFunc("/api/glash/profiles/refresh-active", s.handleRefreshActive)
+	protected.HandleFunc("/api/glash/profiles/parse-links", s.handleParseShareLinks)
+	protected.HandleFunc("/api/glash/profiles/", s.handleProfileItem)
+	protected.HandleFunc("/api/glash/snapshots", s.handleSnapshots)
+	protected.HandleFunc("/api/glash/snapshots/", s.handleSnapshots)
+
+	// Network probes & AutoSwitch
+	protected.HandleFunc("/api/glash/network/egress", s.handleNetworkEgress)
+	protected.HandleFunc("/api/glash/network/connectivity", s.handleNetworkConnectivity)
+	protected.HandleFunc("/api/glash/network/purity", s.handleNetworkPurity)
+	protected.HandleFunc("/api/glash/autoswitch", s.handleAutoSwitchStatus)
+	protected.HandleFunc("/api/glash/autoswitch/policies", s.handleAutoSwitchPoliciesRoot)
+	protected.HandleFunc("/api/glash/autoswitch/policies/", s.handleAutoSwitchPolicyItem)
+
+	// Maintenance & Backup
+	protected.HandleFunc("/api/glash/maintenance/start", s.handleStartMihomo)
+	protected.HandleFunc("/api/glash/maintenance/stop", s.handleStopMihomo)
+	protected.HandleFunc("/api/glash/maintenance/restart", s.handleRestartMihomo)
+	protected.HandleFunc("/api/glash/maintenance/geodata", s.handleUpdateGeodata)
+	protected.HandleFunc("/api/glash/maintenance/smart-model", s.handleUpdateSmartModel)
+	protected.HandleFunc("/api/glash/maintenance/core/check", s.handleCheckCoreUpdate)
+	protected.HandleFunc("/api/glash/maintenance/core/update", s.handleUpgradeCore)
+	protected.HandleFunc("/api/glash/maintenance/backup", s.handleBackup)
+
+	// Diagnostics Lab, Telemetry, LAN Devices & Notifications
+	protected.HandleFunc("/api/glash/tools/dns-query", s.handleDNSQuery)
+	protected.HandleFunc("/api/glash/tools/rule-match", s.handleRuleMatch)
+	protected.HandleFunc("/api/glash/telemetry", s.handleTelemetry)
+	protected.HandleFunc("/api/glash/devices", s.handleDevices)
+	protected.HandleFunc("/api/glash/notify/test", s.handleNotifyTest)
+
+	// Catch-all JSON 404 inside /api/glash/
+	protected.HandleFunc("/api/glash/", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSONError(w, http.StatusNotFound, "endpoint not found")
+	})
+
+	rootMux := http.NewServeMux()
+	// Public operational endpoints
+	rootMux.HandleFunc("/healthz", s.handleHealthz)
+	rootMux.HandleFunc("/proxy.pac", s.handlePAC)
+	rootMux.HandleFunc("/api/glash/auth/status", s.handleAuthStatus)
+	rootMux.HandleFunc("/api/glash/auth/login", s.handleLogin)
+	rootMux.HandleFunc("/api/glash/auth/logout", s.handleLogout)
+	rootMux.HandleFunc("/api/glash/setup", s.handleSetup)
+
+	// Authenticated Mihomo proxy & control-plane APIs
+	rootMux.HandleFunc("/api/glash/mihomo/", s.proxyMihomoHandler)
+	rootMux.Handle("/api/glash/", s.requireAuth(protected))
+
+	// Fallback: legacy Mihomo-compatible root API paths or embedded Web Console SPA
+	rootMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if isLegacyMihomoPath(r.URL.Path) {
 			s.legacyMihomoProxyHandler(w, r)
-		default:
-			s.ui.ServeHTTP(w, r)
+			return
 		}
+		s.ui.ServeHTTP(w, r)
+	})
+
+	return withRecover(withSecurityHeaders(rootMux))
+}
+
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.auth.isAuthenticated(r) {
+			writeJSONError(w, http.StatusUnauthorized, "未授权，请先登录")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 
-func (s *Server) handleProtectedAPI(w http.ResponseWriter, r *http.Request) {
-	if !s.auth.isAuthenticated(r) {
-		writeJSONError(w, http.StatusUnauthorized, "未授权，请先登录")
-		return
-	}
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		if !isWebSocketUpgrade(r) {
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
-	p := r.URL.Path
-	switch {
-	case p == "/api/glash/overview":
-		s.handleOverview(w, r)
-	case p == "/api/glash/ui-icons":
-		s.handleUIIcons(w, r)
-	case p == "/api/glash/events":
-		s.handleEvents(w, r)
-	case p == "/api/glash/settings":
-		s.handleSettings(w, r)
-	case p == "/api/glash/overrides":
-		s.handleOverrides(w, r)
-	case p == "/api/glash/overrides/preview":
-		s.handleOverridesPreview(w, r)
-	case p == "/api/glash/inventory":
-		s.handleInventory(w, r)
-	case p == "/api/glash/inventory/proxies":
-		s.handleInventoryProxy(w, r)
-	case p == "/api/glash/inventory/proxies/reset":
-		s.handleInventoryProxyReset(w, r)
-	case p == "/api/glash/inventory/groups":
-		s.handleInventoryGroup(w, r)
-	case p == "/api/glash/inventory/groups/reset":
-		s.handleInventoryGroupReset(w, r)
-	case p == "/api/glash/rulesets/sources":
-		s.handleRuleSetSources(w, r)
-	case p == "/api/glash/rulesets/browse":
-		s.handleRuleSetBrowse(w, r)
-	case p == "/api/glash/rulesets/preview":
-		s.handleRuleSetPreview(w, r)
-	case p == "/api/glash/rulesets/provider":
-		s.handleRuleProviderInspect(w, r)
-	case p == "/api/glash/rulesets/provider-search":
-		s.handleRuleProviderSearch(w, r)
-	case p == "/api/glash/runtime-config":
-		s.handleRuntimeConfig(w, r)
-	case p == "/api/glash/profiles":
-		s.handleProfilesRoot(w, r)
-	case p == "/api/glash/profiles/refresh-active":
-		s.handleRefreshActive(w, r)
-	case strings.HasPrefix(p, "/api/glash/profiles/"):
-		s.handleProfileItem(w, r)
-	case p == "/api/glash/snapshots" || strings.HasPrefix(p, "/api/glash/snapshots/"):
-		s.handleSnapshots(w, r)
-	case p == "/api/glash/network/egress":
-		s.handleNetworkEgress(w, r)
-	case p == "/api/glash/network/connectivity":
-		s.handleNetworkConnectivity(w, r)
-	case p == "/api/glash/network/purity":
-		s.handleNetworkPurity(w, r)
-	case p == "/api/glash/autoswitch":
-		s.handleAutoSwitchStatus(w, r)
-	case p == "/api/glash/autoswitch/policies":
-		s.handleAutoSwitchPoliciesRoot(w, r)
-	case strings.HasPrefix(p, "/api/glash/autoswitch/policies/"):
-		s.handleAutoSwitchPolicyItem(w, r)
-	case p == "/api/glash/maintenance/start":
-		s.handleStartMihomo(w, r)
-	case p == "/api/glash/maintenance/stop":
-		s.handleStopMihomo(w, r)
-	case p == "/api/glash/maintenance/restart":
-		s.handleRestartMihomo(w, r)
-	case p == "/api/glash/maintenance/geodata":
-		s.handleUpdateGeodata(w, r)
-	case p == "/api/glash/maintenance/core/check":
-		s.handleCheckCoreUpdate(w, r)
-	case p == "/api/glash/maintenance/core/update":
-		s.handleUpgradeCore(w, r)
-	case p == "/api/glash/maintenance/backup":
-		s.handleBackup(w, r)
-	default:
-		writeJSONError(w, http.StatusNotFound, "endpoint not found")
-	}
+func withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("[glashd] HTTP panic on %s %s: %v\n%s", r.Method, r.URL.Path, rec, string(debug.Stack()))
+				writeJSONError(w, http.StatusInternalServerError, "服务器内部异常")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
 }

@@ -8,6 +8,7 @@ import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { useToast } from '@/context/ToastContext';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
 import { formatRelativeTime } from '@/lib/format';
+import { copyToClipboard } from '@/lib/theme';
 import type { RuleProvider } from '@/types/mihomo';
 import type { RuleProviderEntryItem, RuleProviderInspectResult } from '@/types/rulesets';
 
@@ -90,12 +91,12 @@ export function RuleProviderDrawer({
   };
 
   const handleCopy = async (text: string, key: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyToClipboard(text);
+    if (ok) {
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1200);
       push('ok', `已复制：${text}`);
-    } catch {
+    } else {
       push('err', '复制失败');
     }
   };

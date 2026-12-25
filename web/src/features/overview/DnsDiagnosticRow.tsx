@@ -1,5 +1,5 @@
 import { Check, Copy, Loader2, Search } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
 import { useToast } from '@/context/ToastContext';
@@ -34,6 +34,12 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
   const [res, setRes] = useState<DnsQueryResponse | null>(null);
   const [errMsg, setErrMsg] = useState('');
   const [copiedIp, setCopiedIp] = useState('');
+
+  useEffect(() => {
+    setRes(null);
+    setLatency(null);
+    setErrMsg('');
+  }, [backendId]);
 
   const queryDns = async (target = domain, rType = recordType) => {
     const clean = target.trim();
@@ -142,6 +148,11 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
                 )}
               </button>
             ))}
+            {answers.length > 3 ? (
+              <Badge variant="tag" size="xs" tone="mute">
+                +{answers.length - 3} 条
+              </Badge>
+            ) : null}
             {answers.length === 0 ? <span className="text-quiet">无解析记录</span> : null}
           </>
         ) : (

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/gangz1o/clash4docker/internal/config"
 )
@@ -28,7 +29,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if next.Secret != "" {
 			s.auth.setSessionCookie(w, r, next.Secret)
 		} else {
-			s.auth.clearSessionCookie(w)
+			s.auth.clearSessionCookie(w, r)
 		}
 		saved, _ := s.svc.Store().LoadSettings()
 		writeJSON(w, http.StatusOK, saved)
@@ -38,9 +39,10 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request) {
+	profileID := strings.TrimSpace(r.URL.Query().Get("profileId"))
 	switch r.Method {
 	case http.MethodGet:
-		ov, err := s.svc.Store().LoadOverrides()
+		ov, err := s.svc.GetOverrides(profileID)
 		if err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -52,11 +54,11 @@ func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := s.svc.UpdateOverrides(r.Context(), next); err != nil {
+		if err := s.svc.UpdateScopedOverrides(r.Context(), profileID, next); err != nil {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		saved, _ := s.svc.Store().LoadOverrides()
+		saved, _ := s.svc.GetOverrides(profileID)
 		writeJSON(w, http.StatusOK, saved)
 	default:
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")

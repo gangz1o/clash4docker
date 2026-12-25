@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -135,5 +136,55 @@ rule-providers:
 	}
 	if searchRes.Scanned != 4 || searchRes.Skipped != 1 || searchRes.TotalMatches != 2 || len(searchRes.Results) != 2 {
 		t.Fatalf("unexpected SearchAll result: %+v", searchRes)
+	}
+}
+
+func TestMatchRuleBeyond500LimitAndPreviewSSRF(t *testing.T) {
+	cfgDir := t.TempDir()
+	rulesDir := filepath.Join(cfgDir, "rules")
+	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+
+	// Write 650 rules to verify MatchRule finds entry #620 (past UI 500-item Inspect cap).
+	var sb strings.Builder
+	for i := 1; i <= 650; i++ {
+		if i == 620 {
+			sb.WriteString("+.deep-target.example\n")
+		} else {
+			sb.WriteString("+.filler" + string(rune('a'+(i%26))) + ".invalid\n")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(rulesDir, "large.list"), []byte(sb.String()), 0o644); err != nil {
+		t.Fatalf("write large.list: %v", err)
+	}
+
+	runtimeYAML := []byte(`
+rule-providers:
+  large_set:
+    type: file
+    behavior: domain
+    format: text
+    path: ./rules/large.list
+`)
+	inspector := NewProviderInspector(cfgDir, "", nil)
+	matched, entry, err := inspector.MatchRule(context.Background(), runtimeYAML, "large_set", RuleMatchInput{
+		Host: "api.deep-target.example",
+	}, "")
+	if err != nil || !matched || entry != "+.deep-target.example" {
+		t.Fatalf("expected MatchRule to hit entry #620 past 500 limit: matched=%v entry=%q err=%v", matched, entry, err)
+	}
+
+	// Verify Browser.Preview blocks SSRF to loopback and private IPs.
+	browser := NewBrowser(cfgDir)
+	for _, badURL := range []string{
+		"http://127.0.0.1:19090/configs",
+		"http://192.168.1.1/admin",
+		"http://localhost/secret",
+		"http://169.254.169.254/latest/meta-data/",
+	} {
+		if _, _, err := browser.Preview(context.Background(), badURL, ""); err == nil {
+			t.Fatalf("expected SSRF block for %s, got nil", badURL)
+		}
 	}
 }

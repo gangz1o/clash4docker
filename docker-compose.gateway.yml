@@ -1,0 +1,58 @@
+# glash v3 透明网关 / 旁路由开箱模板（适用于 NAS / Linux / OpenWrt / 软路由）
+# 启动命令：docker compose -f docker-compose.gateway.yml up -d
+#
+# ==================== 宿主机前置准备 ====================
+# 1. 开启内核 IP 转发（重启持久化请写入 /etc/sysctl.d/99-glash-gateway.conf）：
+#      sudo sysctl -w net.ipv4.ip_forward=1
+#      sudo sysctl -w net.ipv6.conf.all.forwarding=1   # 若局域网使用 IPv6
+# 2. 确认宿主机已加载 TUN 内核模块（存在 /dev/net/tun）：
+#      ls -l /dev/net/tun
+#    群晖 DSM 若缺少 /dev/net/tun，可在计划任务添加开机脚本：
+#      insmod /lib/modules/tun.ko && mkdir -p /dev/net && mknod /dev/net/tun c 10 200
+# 3. DNS 端口说明：
+#    - 若宿主机 53 端口已被 systemd-resolved / dnsmasq / AdGuardHome 占用，
+#      请保持 Mihomo DNS 监听在 :1053（默认），并配合 TUN 的 dns-hijack（any:53）透明劫持。
+#    - 若希望本机直接充当局域网 53 端口 DNS 服务器，请先释放宿主机 53 端口再在面板「设置 → DNS」改为 :53。
+# 4. 群晖 / 老内核 NAS 兼容提示：
+#    - 开启 TUN 后若日志报 auto-redirect / netlink 错误，直接在 Web 控制台「设置 → TUN 模式」
+#      关闭「自动重定向 (auto-redirect)」即可，无需重建容器。
+
+services:
+  glash:
+    image: gangz1o/glash:latest
+    # image: ghcr.io/gangz1o/glash:latest
+    # Smart 内核变体：gangz1o/glash:smart 或 ghcr.io/gangz1o/glash:smart
+    container_name: glash
+    restart: unless-stopped
+    # 关键：旁路由/TUN 模式下给 Mihomo 留足清理 nftables/策略路由的优雅停机时间，防止重启残留断网
+    stop_grace_period: 15s
+
+    # 透明网关 / 旁路由必须使用 host 网络命名空间
+    network_mode: host
+
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+
+    volumes:
+      - ./config:/root/.config/mihomo
+      # 可选：兼容 v2 的订阅后自定义 Hook 脚本目录
+      # - ./hooks.d:/app/hooks.d:ro
+
+    environment:
+      - TZ=Asia/Shanghai
+      # host 模式下若宿主机 9090 端口已被占用（如 Cockpit / Prometheus），修改此处即可，
+      # 容器内置 HEALTHCHECK 与 /app/update_sub.sh 会自动跟随 GLASH_LISTEN：
+      # - GLASH_LISTEN=:19090
+      # 低功耗 ARM / 机械盘 NAS 首次加载大规则集或 Smart Model.bin 时可适当调大探活超时：
+      # - GLASH_START_TIMEOUT=30s
+      # 公网或不可信局域网首次初始化保护口令：
+      # - GLASH_SETUP_TOKEN=your-one-time-setup-token
+
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'

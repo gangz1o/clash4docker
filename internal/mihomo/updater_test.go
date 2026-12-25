@@ -210,3 +210,104 @@ func TestCheckSmartReleaseViaAPI(t *testing.T) {
 		t.Fatalf("expected compatible asset to win priority: %+v", rel)
 	}
 }
+
+func TestCheckSmartReleaseFallsBackToWebOn403(t *testing.T) {
+	origAPI := smartAPITagURL
+	origWeb := smartWebAssetsURL
+	origDL := smartDownloadBaseURL
+	t.Cleanup(func() {
+		smartAPITagURL = origAPI
+		smartWebAssetsURL = origWeb
+		smartDownloadBaseURL = origDL
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<ul>
+			<li><a href="/vernesong/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-amd64-v3-alpha-smart-77cc88d.gz">v3</a></li>
+			<li><a href="/vernesong/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-amd64-compatible-alpha-smart-77cc88d.gz">compat</a></li>
+			<li><a href="/vernesong/mihomo/releases/download/Prerelease-Alpha/mihomo-linux-arm64-alpha-smart-77cc88d.gz">arm64</a></li>
+		</ul>`))
+	}))
+	defer srv.Close()
+
+	smartAPITagURL = srv.URL + "/api"
+	smartWebAssetsURL = srv.URL + "/expanded_assets"
+	smartDownloadBaseURL = "https://github.com/vernesong/mihomo/releases/download/Prerelease-Alpha"
+
+	rel, err := CheckLatestReleaseForVariant(context.Background(), srv.Client(), "linux", "amd64", CoreVariantSmart)
+	if err != nil {
+		t.Fatalf("expected web fallback on 403, got error: %v", err)
+	}
+	if rel.CheckSource != "github-web" || rel.TagName != "alpha-smart-77cc88d" {
+		t.Fatalf("unexpected web fallback release: %+v", rel)
+	}
+	wantAsset := "mihomo-linux-amd64-compatible-alpha-smart-77cc88d.gz"
+	if rel.AssetName != wantAsset || rel.DownloadURL != smartDownloadBaseURL+"/"+wantAsset {
+		t.Fatalf("unexpected web fallback asset: %+v", rel)
+	}
+}
+
+func TestDownloadFileAtomic(t *testing.T) {
+	payload := bytes.Repeat([]byte("model-bytes-"), 256)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	dest := filepath.Join(t.TempDir(), "Model.bin")
+	n, err := DownloadFileAtomic(context.Background(), srv.Client(), srv.URL, dest, 0o644, 1024, 1024*1024)
+	if err != nil {
+		t.Fatalf("DownloadFileAtomic failed: %v", err)
+	}
+	if n != int64(len(payload)) {
+		t.Fatalf("written=%d, want %d", n, len(payload))
+	}
+	got, err := os.ReadFile(dest)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("downloaded file mismatch: err=%v len=%d", err, len(got))
+	}
+}
+
+func TestClientReloadGeodataAndPatchConfig(t *testing.T) {
+	var geoCalled, patchCalled bool
+	var gotPatch map[string]any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/configs/geo":
+			geoCalled = true
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPatch && r.URL.Path == "/configs":
+			patchCalled = true
+			_ = json.NewDecoder(r.Body).Decode(&gotPatch)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	cli := NewClient(srv.URL, "test-secret")
+	if err := cli.ReloadGeodata(context.Background()); err != nil {
+		t.Fatalf("ReloadGeodata failed: %v", err)
+	}
+	if !geoCalled {
+		t.Fatal("expected POST /configs/geo to be called")
+	}
+	if err := cli.PatchConfig(context.Background(), map[string]any{"mode": "global", "log-level": "debug"}); err != nil {
+		t.Fatalf("PatchConfig failed: %v", err)
+	}
+	if !patchCalled || gotPatch["mode"] != "global" || gotPatch["log-level"] != "debug" {
+		t.Fatalf("unexpected PATCH payload: %+v", gotPatch)
+	}
+}

@@ -325,3 +325,82 @@ type fakeController struct {
 
 func (f fakeController) IsRunning() bool        { return f.running }
 func (f fakeController) Client() *mihomo.Client { return f.client }
+
+func TestTopKRiskNoOscillationAndConflictRejection(t *testing.T) {
+	// Verify that with >TopK nodes (TopK=2, 5 alive nodes) where probed datacenter nodes
+	// have risk=50 (purity=50, total<80), unprobed nodes (RiskScore=-1) NEVER beat probed nodes
+	// and never cause round-to-round oscillation.
+	policy := config.AutoSwitchPolicy{
+		Name:            "TopK-Stable",
+		Enabled:         true,
+		Group:           "PROXY",
+		Mode:            config.AutoSwitchRiskFirst,
+		EnableRiskCheck: true,
+		RiskTopK:        2,
+		MinScoreDelta:   5,
+		CooldownMinutes: 0,
+		MaxLatencyMs:    1500,
+	}
+
+	evals := []config.NodeEvaluation{
+		{Node: "Node-1", Alive: true, LatencyMs: 50, RiskScore: 50},  // probed DC node
+		{Node: "Node-2", Alive: true, LatencyMs: 60, RiskScore: 45},  // probed DC node (cleanest)
+		{Node: "Node-3", Alive: true, LatencyMs: 70, RiskScore: -1},  // outside Top-K (unprobed!)
+		{Node: "Node-4", Alive: true, LatencyMs: 40, RiskScore: -1},  // risk probe failed!
+		{Node: "Node-5", Alive: true, LatencyMs: 120, RiskScore: -1}, // outside Top-K
+	}
+	for i := range evals {
+		lat, pur, tot := ScoreNodeWithPolicy(policy, evals[i].LatencyMs, evals[i].RiskScore, evals[i].RiskScore >= 0, true)
+		evals[i].LatencyScore = lat
+		evals[i].PurityScore = pur
+		evals[i].TotalScore = tot
+	}
+	SortEvaluations(evals)
+	if evals[0].Node != "Node-2" {
+		t.Fatalf("expected probed Node-2 to rank #1 over unprobed/failed nodes, got %+v", evals)
+	}
+	dec := DecideSwitch(policy, "Node-1", config.PolicyRuntimeState{}, evals, time.Now())
+	if dec.TargetNode == "Node-3" || dec.TargetNode == "Node-4" || dec.TargetNode == "Node-5" {
+		t.Fatalf("unprobed/risk-failed node must never be selected when probed nodes exist: %+v", dec)
+	}
+
+	// Verify graceful degradation to latency-only ranking when ALL risk probes fail.
+	allFailed := []config.NodeEvaluation{
+		{Node: "Slow", Alive: true, LatencyMs: 300, RiskScore: -1},
+		{Node: "Fast", Alive: true, LatencyMs: 40, RiskScore: -1},
+	}
+	for i := range allFailed {
+		lat, pur, tot := ScoreNodeWithPolicy(policy, allFailed[i].LatencyMs, allFailed[i].RiskScore, false, false)
+		allFailed[i].LatencyScore = lat
+		allFailed[i].PurityScore = pur
+		allFailed[i].TotalScore = tot
+	}
+	SortEvaluations(allFailed)
+	decAllFail := DecideSwitch(policy, "Slow", config.PolicyRuntimeState{}, allFailed, time.Now())
+	if !decAllFail.ShouldSwitch || decAllFail.TargetNode != "Fast" {
+		t.Fatalf("expected pure-latency fallback to Fast when all risk probes fail, got %+v", decAllFail)
+	}
+
+	// Verify SavePolicy rejects enabling two conflicting policies on the same Group.
+	store := config.NewStore(t.TempDir())
+	if err := store.Init(); err != nil {
+		t.Fatalf("store init: %v", err)
+	}
+	eng := newEngineWithController(store, fakeController{}, netprobe.NewProber(), audit.NewLogger(""))
+	if _, _, err := eng.SavePolicy(config.AutoSwitchPolicy{
+		Name: "P1", Enabled: true, Group: "AI", Mode: config.AutoSwitchBalanced,
+	}); err != nil {
+		t.Fatalf("first policy save failed: %v", err)
+	}
+	if _, _, err := eng.SavePolicy(config.AutoSwitchPolicy{
+		Name: "P2", Enabled: true, Group: "AI", Mode: config.AutoSwitchRiskFirst,
+	}); err == nil {
+		t.Fatalf("expected conflict error when enabling second policy on same group AI")
+	}
+	// Disabled second policy on same group is allowed.
+	if _, _, err := eng.SavePolicy(config.AutoSwitchPolicy{
+		Name: "P2-disabled", Enabled: false, Group: "AI", Mode: config.AutoSwitchRiskFirst,
+	}); err != nil {
+		t.Fatalf("disabled second policy should be allowed: %v", err)
+	}
+}

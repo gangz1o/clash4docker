@@ -1,5 +1,5 @@
 import { Globe } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { IPProfile } from '@/types/network';
 
 export const MASK_IP_KEY = 'glash-overview-mask-ip';
@@ -23,6 +23,10 @@ export function formatIpLocation(p?: IPProfile | null): string {
 
 export function FlagCircle({ code, size = 'md' }: { code?: string; size?: 'sm' | 'md' }) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [code]);
   const lower = (code || '').toLowerCase();
   const cls = size === 'md' ? 'w-8 h-8' : 'w-5 h-5';
   if (/^[a-z]{2}$/.test(lower) && !failed) {

@@ -1,0 +1,140 @@
+import { Send, Trash2 } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { Field, Input, PasswordInput, Select } from '@/components/ui/Field';
+import { Switch } from '@/components/ui/Switch';
+import type { NotifyChannel, NotifyChannelType } from '@/types/ops';
+
+const CHANNEL_TYPES: { value: NotifyChannelType; label: string }[] = [
+  { value: 'webhook', label: '通用 Webhook' },
+  { value: 'telegram', label: 'Telegram Bot' },
+  { value: 'bark', label: 'Bark (iOS)' },
+  { value: 'wecom', label: '企业微信机器人' },
+  { value: 'feishu', label: '飞书机器人' },
+];
+
+interface NotifyChannelRowProps {
+  channel: NotifyChannel;
+  readOnly: boolean;
+  testing: boolean;
+  onUpdate: (patch: Partial<NotifyChannel>) => void;
+  onTest: () => void;
+  onRemove: () => void;
+}
+
+export function NotifyChannelRow({
+  channel: ch,
+  readOnly,
+  testing,
+  onUpdate,
+  onTest,
+  onRemove,
+}: NotifyChannelRowProps) {
+  return (
+    <div className="p-3.5 rounded-sm bg-well border border-line space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          <Input
+            disabled={readOnly}
+            className="max-w-[180px]"
+            value={ch.name}
+            onChange={(e) => onUpdate({ name: e.target.value })}
+            placeholder="通道名称"
+          />
+          <Select
+            disabled={readOnly}
+            className="max-w-[170px]"
+            value={ch.type}
+            onChange={(e) => onUpdate({ type: e.target.value as NotifyChannelType })}
+          >
+            {CHANNEL_TYPES.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <Switch
+            disabled={readOnly}
+            checked={ch.enabled}
+            onChange={(enabled) => onUpdate({ enabled })}
+            label="启用"
+          />
+          <Button size="sm" variant="secondary" disabled={testing} onClick={onTest}>
+            <Send className="w-3.5 h-3.5" />
+            {testing ? '发送中...' : '测试'}
+          </Button>
+          {!readOnly ? (
+            <Button size="sm" variant="ghost" onClick={onRemove}>
+              <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Field
+          label={
+            ch.type === 'telegram'
+              ? 'Telegram API 地址（可选反代）'
+              : ch.type === 'bark'
+                ? 'Bark 服务器 URL'
+                : 'Webhook URL'
+          }
+        >
+          <Input
+            disabled={readOnly}
+            className="mono text-xs"
+            value={ch.url ?? ''}
+            onChange={(e) => onUpdate({ url: e.target.value })}
+            placeholder={
+              ch.type === 'telegram'
+                ? '默认 https://api.telegram.org'
+                : ch.type === 'bark'
+                  ? 'https://api.day.app'
+                  : 'https://...'
+            }
+          />
+        </Field>
+        {ch.type === 'telegram' || ch.type === 'bark' || ch.type === 'webhook' ? (
+          <Field
+            label={
+              ch.type === 'telegram'
+                ? 'Bot Token'
+                : ch.type === 'bark'
+                  ? 'Device Key'
+                  : 'Bearer Token（可选）'
+            }
+          >
+            <PasswordInput
+              disabled={readOnly}
+              className="mono text-xs"
+              value={ch.token ?? ''}
+              onChange={(e) => onUpdate({ token: e.target.value })}
+            />
+          </Field>
+        ) : null}
+        {ch.type === 'telegram' ? (
+          <Field label="Chat ID">
+            <Input
+              disabled={readOnly}
+              className="mono text-xs"
+              value={ch.chatId ?? ''}
+              onChange={(e) => onUpdate({ chatId: e.target.value })}
+            />
+          </Field>
+        ) : null}
+        {ch.type === 'feishu' ? (
+          <Field label="签名密钥（可选）">
+            <PasswordInput
+              disabled={readOnly}
+              className="mono text-xs"
+              value={ch.secret ?? ''}
+              onChange={(e) => onUpdate({ secret: e.target.value })}
+            />
+          </Field>
+        ) : null}
+      </div>
+    </div>
+  );
+}

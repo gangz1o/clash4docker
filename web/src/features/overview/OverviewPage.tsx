@@ -8,6 +8,7 @@ import { useToast } from '@/context/ToastContext';
 import { EgressInspectorPanel } from '@/features/overview/EgressInspectorPanel';
 import { GatewaySpecsPanel } from '@/features/overview/GatewaySpecsPanel';
 import { HeroTelemetryPanel } from '@/features/overview/HeroTelemetryPanel';
+import { HostNetworkPanel } from '@/features/overview/HostNetworkPanel';
 import { TrafficBreakdownPanel } from '@/features/overview/TrafficBreakdownPanel';
 import { useOverviewData } from '@/features/overview/useOverviewData';
 import { UtilityBarPanel } from '@/features/overview/UtilityBarPanel';
@@ -26,6 +27,7 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
   const { push } = useToast();
   const [busySub, setBusySub] = useState(false);
   const [busyPower, setBusyPower] = useState(false);
+  const [busyRefreshAll, setBusyRefreshAll] = useState(false);
   const [, setClockTick] = useState(0);
 
   const isLocal = activeBackendId === 'local';
@@ -45,6 +47,9 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
   if (!overview) return null;
 
   const activeProfile = overview.activeProfile;
+  const remoteBackend = isLocal
+    ? null
+    : overview.remoteBackends.find((b) => b.id === activeBackendId) ?? null;
 
   const handleRefreshSub = async () => {
     setBusySub(true);
@@ -73,14 +78,22 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
     }
   };
 
-  const handleRefreshAll = () => {
-    void refreshAll();
-    void data.loadMihomoMeta();
-    if (isLocal) {
-      void data.refreshEgress(true);
-      void data.refreshConnectivity(true);
+  const handleRefreshAll = async () => {
+    if (busyRefreshAll) return;
+    setBusyRefreshAll(true);
+    try {
+      const tasks: Promise<unknown>[] = [refreshAll(), data.loadMihomoMeta()];
+      if (isLocal) {
+        tasks.push(data.refreshEgress(true), data.refreshConnectivity(true));
+      }
+      await Promise.all(tasks);
+      push('ok', isLocal ? '运行状态与网络探测已刷新' : '远端实例状态已刷新');
+    } finally {
+      setBusyRefreshAll(false);
     }
   };
+
+  const refreshingAll = busyRefreshAll || data.loadingEgress || data.loadingConnect;
 
   return (
     <div className="space-y-4">
@@ -115,9 +128,14 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
                 更新订阅
               </Button>
             ) : null}
-            <Button variant="secondary" size="sm" onClick={handleRefreshAll}>
-              <RefreshCw className="w-3.5 h-3.5" />
-              刷新探测
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={refreshingAll}
+              onClick={() => void handleRefreshAll()}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
+              {refreshingAll ? '探测中...' : '刷新探测'}
             </Button>
           </>
         }
@@ -125,12 +143,19 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
 
       {isLocal && !proxyRunning ? (
         <div className="instrument-panel px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-sm text-ink-2">
-            <span className="status-dot is-warn" />
-            <span>
-              本机 Mihomo 代理服务已关闭（端口 {overview.ports.http}/{overview.ports.socks}/
-              {overview.ports.mixed} 与 TUN 暂停），控制面板持续在线。
-            </span>
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2.5 text-sm text-ink-2">
+              <span className={`status-dot ${overview.mihomo.lastError ? 'is-err' : 'is-warn'}`} />
+              <span>
+                本机 Mihomo 代理服务已关闭（端口 {overview.ports.http}/{overview.ports.socks}/
+                {overview.ports.mixed} 与 TUN 暂停），控制面板持续在线。
+              </span>
+            </div>
+            {overview.mihomo.lastError ? (
+              <div className="text-xs mono text-st-err-tx pl-4 break-all">
+                最近错误：{overview.mihomo.lastError}
+              </div>
+            ) : null}
           </div>
           <Button size="sm" variant="primary" disabled={busyPower} onClick={() => void handleStartProxy()}>
             <Power className="w-3.5 h-3.5" />
@@ -183,6 +208,7 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
             activeProfile={activeProfile}
             readOnly={overview.readOnly}
             isLocal={isLocal}
+            remoteBackend={remoteBackend}
             proxyProviders={data.proxyProviders}
             leafNodeCount={data.leafNodeCount}
             groupCount={data.groups.length}
@@ -198,6 +224,16 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
           />
         </div>
       </div>
+
+      {isLocal ? (
+        <HostNetworkPanel
+          diagnostics={overview.diagnostics}
+          mihomo={overview.mihomo}
+          ports={overview.ports}
+          onNavigate={onNavigate}
+          onOpenTunSettings={onOpenTunSettings}
+        />
+      ) : null}
 
       <UtilityBarPanel
         backendId={activeBackendId}

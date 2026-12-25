@@ -1,6 +1,7 @@
 import { ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { ProtocolTag, ProxyAvatar } from '@/components/ui/ProxyAvatar';
+import { Select } from '@/components/ui/Select';
 import { latestNodeDelay, resolveExitChain } from '@/features/overview/overviewHelpers';
 import type { NavSection } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -96,18 +97,19 @@ export function HeroExitStrip({
           <span className="text-xs font-medium text-ink-2 shrink-0">主力出站</span>
           {activeGroup && leafNode ? (
             <>
-              <select
+              <Select
+                variant="compact"
                 value={activeGroupName}
                 onChange={(e) => onPinGroup(e.target.value)}
                 aria-label="选择关注策略组"
-                className="hairline-select max-w-[140px]"
+                className="w-auto max-w-[152px]"
               >
                 {groups.map((g) => (
                   <option key={g.name} value={g.name}>
                     {g.name}
                   </option>
                 ))}
-              </select>
+              </Select>
               <ChevronRight className="w-3.5 h-3.5 text-faint shrink-0" />
               <div className="flex items-center gap-2 min-w-0">
                 <ProxyAvatar name={leafNode.name} nodeType={leafNode.type} size="sm" />
@@ -142,18 +144,20 @@ export function HeroExitStrip({
 
         <div className="flex items-center gap-2.5 shrink-0">
           {canSwitch && activeGroup ? (
-            <select
+            <Select
+              variant="compact"
+              align="right"
               value={activeGroup.now || ''}
               onChange={(e) => onSelectNode(activeGroup.name, e.target.value)}
               aria-label="切换当前节点"
-              className="hairline-select max-w-[170px]"
+              className="w-auto max-w-[184px]"
             >
               {activeGroup.all?.map((member) => (
                 <option key={member} value={member}>
                   {member}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : null}
           <button
             type="button"
@@ -171,13 +175,27 @@ export function HeroExitStrip({
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
             {loadingConnect && probeItems.length === 0 ? (
               <div className="skeleton-bar h-3.5 w-64" />
+            ) : probeItems.length === 0 ? (
+              <span className="text-xs text-quiet">
+                {proxyRunning ? '暂无连通性探测数据，点击右侧「重测」获取' : '代理已关闭，暂停连通性探测'}
+              </span>
             ) : (
               <>
-                <Badge variant="tag" size="xs" tone="info">直连</Badge>
-                {directProbes.map(renderProbe)}
-                <span className="text-faint hidden sm:inline">|</span>
-                <Badge variant="tag" size="xs" tone="ok">代理</Badge>
-                {proxyProbes.map(renderProbe)}
+                {directProbes.length > 0 ? (
+                  <>
+                    <Badge variant="tag" size="xs" tone="info">直连</Badge>
+                    {directProbes.map(renderProbe)}
+                  </>
+                ) : null}
+                {directProbes.length > 0 && proxyProbes.length > 0 ? (
+                  <span className="text-faint hidden sm:inline">|</span>
+                ) : null}
+                {proxyProbes.length > 0 ? (
+                  <>
+                    <Badge variant="tag" size="xs" tone="ok">代理</Badge>
+                    {proxyProbes.map(renderProbe)}
+                  </>
+                ) : null}
               </>
             )}
           </div>

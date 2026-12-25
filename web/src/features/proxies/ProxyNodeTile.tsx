@@ -1,7 +1,15 @@
 import { Check, Loader2, Pencil } from 'lucide-react';
+import { memo } from 'react';
+import { Badge } from '@/components/ui/Badge';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
-import { protocolLabel, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
+import {
+  protocolBadgeTone,
+  protocolLabel,
+  stripLeadingDecorEmoji,
+} from '@/lib/proxyMatcher';
 import type { ProxyNode } from '@/types/mihomo';
+
+const NON_TESTABLE = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE']);
 
 interface ProxyNodeTileProps {
   name: string;
@@ -10,43 +18,52 @@ interface ProxyNodeTileProps {
   selectable: boolean;
   delay?: number;
   testing: boolean;
+  groupTesting?: boolean;
   customized?: boolean;
+  resolvedLeaf?: string;
+  highlighted?: boolean;
   onSelect: () => void;
   onTestDelay: () => void;
   onEdit?: () => void;
 }
 
-function getDelayStyle(testing: boolean, delay?: number, explicitDelay?: number) {
+function getDelayStyle(testing: boolean, effectiveDelay?: number) {
   if (testing) return { cls: 'is-testing', mode: 'testing' as const };
-  if (delay && delay > 0) {
-    if (delay < 150) return { cls: 'is-fast', mode: 'value' as const };
-    if (delay < 260) return { cls: 'is-good', mode: 'value' as const };
-    if (delay < 450) return { cls: 'is-warn', mode: 'value' as const };
+  if (effectiveDelay !== undefined && effectiveDelay > 0) {
+    if (effectiveDelay < 150) return { cls: 'is-fast', mode: 'value' as const };
+    if (effectiveDelay < 260) return { cls: 'is-good', mode: 'value' as const };
+    if (effectiveDelay < 450) return { cls: 'is-warn', mode: 'value' as const };
     return { cls: 'is-err', mode: 'value' as const };
   }
-  if (explicitDelay === 0) return { cls: 'is-err', mode: 'timeout' as const };
+  if (effectiveDelay === 0) return { cls: 'is-err', mode: 'timeout' as const };
   return { cls: 'is-idle', mode: 'idle' as const };
 }
 
-export function ProxyNodeTile({
+export const ProxyNodeTile = memo(function ProxyNodeTile({
   name,
   node,
   selected,
   selectable,
   delay,
   testing,
+  groupTesting,
   customized,
+  resolvedLeaf,
+  highlighted,
   onSelect,
   onTestDelay,
   onEdit,
 }: ProxyNodeTileProps) {
   const lastHistory = node?.history?.[node.history.length - 1]?.delay;
-  const effectiveDelay = delay ?? lastHistory;
-  const delayState = getDelayStyle(testing, effectiveDelay, delay);
+  const effectiveDelay = delay !== undefined ? delay : lastHistory;
+  const isTesting = testing || Boolean(groupTesting && !NON_TESTABLE.has(name));
+  const delayState = getDelayStyle(isTesting, effectiveDelay);
   const displayName = stripLeadingDecorEmoji(name);
+  const leafLabel = resolvedLeaf && resolvedLeaf !== name ? stripLeadingDecorEmoji(resolvedLeaf) : '';
 
   return (
     <div
+      data-node-name={name}
       onClick={selectable ? onSelect : undefined}
       role={selectable ? 'button' : undefined}
       tabIndex={selectable ? 0 : undefined}
@@ -60,9 +77,9 @@ export function ProxyNodeTile({
             }
           : undefined
       }
-      className={`proxy-tile group px-3 py-2.5 flex flex-col justify-between gap-2.5 ${
+      className={`proxy-tile group px-3 py-2.5 flex flex-col justify-between gap-2 ${
         selectable ? 'cursor-pointer' : ''
-      } ${selected ? 'is-selected' : ''}`}
+      } ${selected ? 'is-selected' : ''} ${highlighted ? 'ring-2 ring-brand' : ''}`}
     >
       <div className="flex items-start gap-2 min-w-0">
         <div className="mt-0.5">
@@ -75,6 +92,11 @@ export function ProxyNodeTile({
           >
             {displayName}
           </span>
+          {leafLabel ? (
+            <div className="text-2xs text-quiet truncate mt-0.5" title={`实际落地：${resolvedLeaf}`}>
+              → {leafLabel}
+            </div>
+          ) : null}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {onEdit ? (
@@ -86,7 +108,7 @@ export function ProxyNodeTile({
                 e.stopPropagation();
                 onEdit();
               }}
-              className="w-6 h-6 rounded-xs grid place-items-center text-quiet hover:text-ink hover:bg-well border-0 bg-transparent cursor-pointer opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+              className="w-6 h-6 rounded-xs grid place-items-center text-quiet hover:text-ink hover:bg-well border-0 bg-transparent cursor-pointer opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
             >
               <Pencil className="w-3 h-3" />
             </button>
@@ -102,9 +124,16 @@ export function ProxyNodeTile({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-0.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="text-2xs mono text-quiet truncate">{protocolLabel(node?.type)}</span>
+      <div className="flex items-center justify-between gap-1.5 pt-0.5">
+        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          <Badge variant="tag" size="xs" tone={protocolBadgeTone(node?.type)}>
+            {protocolLabel(node?.type)}
+          </Badge>
+          {node?.udp ? (
+            <Badge variant="tag" size="xs" tone="mute">
+              UDP
+            </Badge>
+          ) : null}
           {customized ? (
             <span
               className="w-1.5 h-1.5 rounded-full bg-st-ai-dot shrink-0"
@@ -143,4 +172,4 @@ export function ProxyNodeTile({
       </div>
     </div>
   );
-}
+});

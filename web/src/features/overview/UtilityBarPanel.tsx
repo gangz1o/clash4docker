@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { mihomoApi } from '@/api/mihomo';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { useToast } from '@/context/ToastContext';
 import { DnsDiagnosticRow } from '@/features/overview/DnsDiagnosticRow';
 import type { DiagnosticsReport } from '@/types/glash';
@@ -39,6 +40,7 @@ export function UtilityBarPanel({
   const { push } = useToast();
   const [busy, setBusy] = useState<BusyOp>(null);
   const [healthOpen, setHealthOpen] = useState(false);
+  const [confirmOp, setConfirmOp] = useState<'closeAll' | 'restart' | null>(null);
 
   const geodataOk =
     diagnostics.geodata.geoipMetadb &&
@@ -85,7 +87,7 @@ export function UtilityBarPanel({
           <button
             type="button"
             disabled={busy !== null || !canQuery}
-            onClick={() => void runOp('closeAll', () => mihomoApi.closeAllConnections(backendId), '已断开全部活跃连接')}
+            onClick={() => setConfirmOp('closeAll')}
             className="ops-strip-btn"
           >
             {busy === 'closeAll' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Unplug className="w-3.5 h-3.5" />}
@@ -113,16 +115,7 @@ export function UtilityBarPanel({
             <button
               type="button"
               disabled={busy !== null || !proxyRunning}
-              onClick={() =>
-                void runOp(
-                  'restart',
-                  async () => {
-                    await glashApi.restartMihomo();
-                    await onRefreshAll();
-                  },
-                  'Mihomo 内核已重启',
-                )
-              }
+              onClick={() => setConfirmOp('restart')}
               className="ops-strip-btn"
             >
               {busy === 'restart' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
@@ -162,6 +155,41 @@ export function UtilityBarPanel({
           </div>
         </div>
       ) : null}
+
+      <ConfirmDialog
+        open={confirmOp === 'closeAll'}
+        title="断开全部活跃连接？"
+        description="将立即中断当前所有正在传输的连接，正在下载或长连接会话会重新建立。"
+        confirmText="确认断开"
+        tone="danger"
+        busy={busy === 'closeAll'}
+        onCancel={() => setConfirmOp(null)}
+        onConfirm={() => {
+          setConfirmOp(null);
+          void runOp('closeAll', () => mihomoApi.closeAllConnections(backendId), '已断开全部活跃连接');
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmOp === 'restart'}
+        title="重启 Mihomo 内核？"
+        description="内核进程将在数秒内重启，期间代理连接会短暂中断。"
+        confirmText="确认重启"
+        tone="danger"
+        busy={busy === 'restart'}
+        onCancel={() => setConfirmOp(null)}
+        onConfirm={() => {
+          setConfirmOp(null);
+          void runOp(
+            'restart',
+            async () => {
+              await glashApi.restartMihomo();
+              await onRefreshAll();
+            },
+            'Mihomo 内核已重启',
+          );
+        }}
+      />
     </section>
   );
 }

@@ -3,10 +3,11 @@ import { glashApi } from '@/api/glash';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Field, Input, Select, Textarea } from '@/components/ui/Field';
+import { Field, Input, PasswordInput } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Switch } from '@/components/ui/Switch';
 import { useAppSession } from '@/context/AppSessionContext';
+import { SetupSourceFields } from '@/features/auth/SetupSourceFields';
 import type { ProfileType } from '@/types/glash';
 
 const PROFILE_TYPE_OPTIONS: { value: ProfileType; label: string }[] = [
@@ -14,16 +15,36 @@ const PROFILE_TYPE_OPTIONS: { value: ProfileType; label: string }[] = [
   { value: 'local', label: '粘贴本地 YAML' },
 ];
 
+function validateSetupPorts(http: number, socks: number, mixed: number): string | null {
+  const entries = [
+    { name: 'HTTP', port: http },
+    { name: 'SOCKS5', port: socks },
+    { name: 'Mixed', port: mixed },
+  ];
+  const seen = new Map<number, string>();
+  for (const item of entries) {
+    if (!Number.isInteger(item.port) || item.port < 1 || item.port > 65535) {
+      return `${item.name} 端口必须在 1 ~ 65535 之间`;
+    }
+    const prev = seen.get(item.port);
+    if (prev) return `${item.name} 端口与 ${prev} 端口冲突（${item.port}）`;
+    seen.set(item.port, item.name);
+  }
+  return null;
+}
+
 export function SetupWizard() {
-  const { refreshAll } = useAppSession();
+  const { auth, refreshAll } = useAppSession();
   const [profileType, setProfileType] = useState<ProfileType>('subscription');
   const [profileName, setProfileName] = useState('默认订阅');
+  const [nameTouched, setNameTouched] = useState(false);
   const [subUrl, setSubUrl] = useState('');
   const [subCron, setSubCron] = useState('0 */6 * * *');
   const [userAgent, setUserAgent] = useState('clash.meta');
   const [externalProxy, setExternalProxy] = useState('');
   const [rawYaml, setRawYaml] = useState('');
   const [secret, setSecret] = useState('');
+  const [setupToken, setSetupToken] = useState('');
   const [allowLan, setAllowLan] = useState(true);
   const [httpPort, setHttpPort] = useState('7890');
   const [socksPort, setSocksPort] = useState('7891');
@@ -31,14 +52,38 @@ export function SetupWizard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const loadYamlFile = async (file: File) => {
+    try {
+      const content = await file.text();
+      setRawYaml(content);
+      if (!nameTouched) {
+        const base = file.name.replace(/\.(ya?ml|txt)$/i, '').trim();
+        if (base) setProfileName(base);
+      }
+      setError('');
+    } catch {
+      setError('读取 YAML 文件失败');
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    const hPort = Number(httpPort);
+    const sPort = Number(socksPort);
+    const mPort = Number(mixedPort);
+    const portErr = validateSetupPorts(hPort, sPort, mPort);
+    if (portErr) {
+      setError(portErr);
+      return;
+    }
+
     setBusy(true);
     try {
       await glashApi.completeSetup({
         secret,
-        profileName,
+        setupToken: setupToken.trim() || undefined,
+        profileName: profileName.trim() || (profileType === 'subscription' ? '默认订阅' : '本地配置'),
         profileType,
         subUrl,
         subCron,
@@ -46,9 +91,9 @@ export function SetupWizard() {
         externalProxy,
         rawYaml,
         allowLan,
-        httpPort: Number(httpPort) || 7890,
-        socksPort: Number(socksPort) || 7891,
-        mixedPort: Number(mixedPort) || 7892,
+        httpPort: hPort,
+        socksPort: sPort,
+        mixedPort: mPort,
       });
       await refreshAll();
     } catch (err) {
@@ -68,7 +113,7 @@ export function SetupWizard() {
               欢迎使用 glash v3
             </h1>
             <p className="text-sm text-ink-2 mt-1 mb-0">
-              无需配置复杂环境变量。在这里填写订阅或粘贴配置，系统将自动校验并启动内置 Mihomo。
+              无需配置复杂环境变量。在这里填写订阅或上传配置，系统将自动校验并启动内置 Mihomo。
             </p>
           </div>
         </div>
@@ -81,69 +126,55 @@ export function SetupWizard() {
               value={profileType}
               onChange={(v) => {
                 setProfileType(v);
-                setProfileName(v === 'subscription' ? '默认订阅' : '本地配置');
+                if (!nameTouched) setProfileName(v === 'subscription' ? '默认订阅' : '本地配置');
               }}
               soft
             />
           </div>
 
           <Field label="配置名称">
-            <Input value={profileName} onChange={(e) => setProfileName(e.target.value)} required />
+            <Input
+              value={profileName}
+              onChange={(e) => {
+                setNameTouched(true);
+                setProfileName(e.target.value);
+              }}
+              required
+            />
           </Field>
 
-          {profileType === 'subscription' ? (
-            <>
-              <Field label="订阅地址（Mihomo / Clash YAML）">
-                <Input
-                  type="url"
-                  value={subUrl}
-                  onChange={(e) => setSubUrl(e.target.value)}
-                  placeholder="https://example.com/api/v1/client/subscribe?token=..."
+          <SetupSourceFields
+            profileType={profileType}
+            subUrl={subUrl}
+            subCron={subCron}
+            userAgent={userAgent}
+            externalProxy={externalProxy}
+            rawYaml={rawYaml}
+            onSubUrlChange={setSubUrl}
+            onSubCronChange={setSubCron}
+            onUserAgentChange={setUserAgent}
+            onExternalProxyChange={setExternalProxy}
+            onRawYamlChange={setRawYaml}
+            onLoadFile={(file) => void loadYamlFile(file)}
+          />
+
+          <div className="pt-2 border-t border-line space-y-3">
+            {auth?.setupTokenRequired ? (
+              <Field label="初始化口令（GLASH_SETUP_TOKEN）" hint="当前实例已启用首次初始化保护">
+                <PasswordInput
+                  value={setupToken}
+                  onChange={(e) => setSetupToken(e.target.value)}
+                  placeholder="输入环境变量 GLASH_SETUP_TOKEN"
                   required
                 />
               </Field>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Field label="自动更新周期">
-                  <Select value={subCron} onChange={(e) => setSubCron(e.target.value)}>
-                    <option value="">不自动更新</option>
-                    <option value="*/30 * * * *">每 30 分钟</option>
-                    <option value="0 */6 * * *">每 6 小时（推荐）</option>
-                    <option value="0 */12 * * *">每 12 小时</option>
-                    <option value="0 4 * * *">每天 04:00</option>
-                  </Select>
-                </Field>
-                <Field label="User-Agent">
-                  <Input value={userAgent} onChange={(e) => setUserAgent(e.target.value)} />
-                </Field>
-              </div>
-              <Field label="首次拉取外部代理（可选）" hint="仅在容器无法直连订阅源时填写">
-                <Input
-                  value={externalProxy}
-                  onChange={(e) => setExternalProxy(e.target.value)}
-                  placeholder="http://192.168.1.2:7890"
-                />
-              </Field>
-            </>
-          ) : (
-            <Field label="Mihomo YAML 配置内容">
-              <Textarea
-                rows={8}
-                className="mono text-xs"
-                value={rawYaml}
-                onChange={(e) => setRawYaml(e.target.value)}
-                placeholder={'mixed-port: 7892\nallow-lan: true\nmode: rule\nproxies: []\nrules:\n  - MATCH,DIRECT'}
-                required
-              />
-            </Field>
-          )}
+            ) : null}
 
-          <div className="pt-2 border-t border-line space-y-3">
             <Field
               label="控制台访问密钥（建议设置）"
               hint="同时用于 Web UI 登录与兼容 Mihomo Bearer API 鉴权；留空则免密访问"
             >
-              <Input
-                type="password"
+              <PasswordInput
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
                 placeholder="输入访问密码（可选）"
@@ -152,13 +183,13 @@ export function SetupWizard() {
 
             <div className="grid grid-cols-3 gap-3">
               <Field label="HTTP 端口">
-                <Input type="number" value={httpPort} onChange={(e) => setHttpPort(e.target.value)} />
+                <Input type="number" min={1} max={65535} value={httpPort} onChange={(e) => setHttpPort(e.target.value)} />
               </Field>
               <Field label="SOCKS5 端口">
-                <Input type="number" value={socksPort} onChange={(e) => setSocksPort(e.target.value)} />
+                <Input type="number" min={1} max={65535} value={socksPort} onChange={(e) => setSocksPort(e.target.value)} />
               </Field>
               <Field label="Mixed 端口">
-                <Input type="number" value={mixedPort} onChange={(e) => setMixedPort(e.target.value)} />
+                <Input type="number" min={1} max={65535} value={mixedPort} onChange={(e) => setMixedPort(e.target.value)} />
               </Field>
             </div>
 

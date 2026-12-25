@@ -12,7 +12,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const DefaultAutoSwitchProbePort = 17899
+const (
+	DefaultAutoSwitchProbePort = 17899
+	DefaultAutoSwitchRiskTopK  = 12
+)
 
 type AutoSwitchMode string
 
@@ -41,6 +44,7 @@ type AutoSwitchPolicy struct {
 	RiskWeight      int            `yaml:"risk_weight" json:"riskWeight"`
 	EnableRiskCheck bool           `yaml:"enable_risk_check" json:"enableRiskCheck"`
 	RiskProvider    RiskProvider   `yaml:"risk_provider" json:"riskProvider"`
+	RiskTopK        int            `yaml:"risk_top_k,omitempty" json:"riskTopK,omitempty"`
 	IntervalMinutes int            `yaml:"interval_minutes" json:"intervalMinutes"`
 	TestURL         string         `yaml:"test_url,omitempty" json:"testUrl"`
 	TimeoutMs       int            `yaml:"timeout_ms" json:"timeoutMs"`
@@ -154,6 +158,12 @@ func NormalizeAndValidateAutoSwitchPolicy(p AutoSwitchPolicy) (AutoSwitchPolicy,
 		return p, fmt.Errorf("不支持的风控数据源: %s", p.RiskProvider)
 	}
 
+	if p.RiskTopK <= 0 {
+		p.RiskTopK = DefaultAutoSwitchRiskTopK
+	}
+	if p.RiskTopK > 50 {
+		p.RiskTopK = 50
+	}
 	if p.IntervalMinutes <= 0 {
 		p.IntervalMinutes = 10
 	}
@@ -203,13 +213,30 @@ func NormalizeAndValidateAutoSwitchPolicy(p AutoSwitchPolicy) (AutoSwitchPolicy,
 }
 
 func (s *Store) LoadAutoSwitch() (AutoSwitchConfig, error) {
+	path := filepath.Join(s.stateDir, "autoswitch.yaml")
+	stamp := statFileStamp(path)
+
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.autoSwitchCached && s.autoSwitchStamp == stamp {
+		cp := cloneAutoSwitchConfig(s.autoSwitchCache)
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if s.autoSwitchCached && s.autoSwitchStamp == stamp {
+		return cloneAutoSwitchConfig(s.autoSwitchCache), nil
+	}
 
 	out := DefaultAutoSwitchConfig()
-	path := filepath.Join(s.stateDir, "autoswitch.yaml")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		s.autoSwitchCache = cloneAutoSwitchConfig(out)
+		s.autoSwitchStamp = fileStamp{exists: false}
+		s.autoSwitchCached = true
 		return out, nil
 	}
 	if err != nil {
@@ -227,6 +254,9 @@ func (s *Store) LoadAutoSwitch() (AutoSwitchConfig, error) {
 	if out.States == nil {
 		out.States = map[string]PolicyRuntimeState{}
 	}
+	s.autoSwitchCache = cloneAutoSwitchConfig(out)
+	s.autoSwitchStamp = statFileStamp(path)
+	s.autoSwitchCached = true
 	return out, nil
 }
 
@@ -245,5 +275,31 @@ func (s *Store) SaveAutoSwitch(cfg AutoSwitchConfig) error {
 	if cfg.States == nil {
 		cfg.States = map[string]PolicyRuntimeState{}
 	}
-	return writeYAMLAtomic(filepath.Join(s.stateDir, "autoswitch.yaml"), cfg, 0o600)
+	path := filepath.Join(s.stateDir, "autoswitch.yaml")
+	if err := writeYAMLAtomic(path, cfg, 0o600); err != nil {
+		return err
+	}
+	s.autoSwitchCache = cloneAutoSwitchConfig(cfg)
+	s.autoSwitchStamp = statFileStamp(path)
+	s.autoSwitchCached = true
+	return nil
+}
+
+func cloneAutoSwitchConfig(src AutoSwitchConfig) AutoSwitchConfig {
+	out := AutoSwitchConfig{
+		ProbePort: src.ProbePort,
+		Policies:  append([]AutoSwitchPolicy{}, src.Policies...),
+		States:    make(map[string]PolicyRuntimeState, len(src.States)),
+	}
+	if out.Policies == nil {
+		out.Policies = []AutoSwitchPolicy{}
+	}
+	for k, st := range src.States {
+		cp := st
+		if len(st.Scores) > 0 {
+			cp.Scores = append([]NodeEvaluation{}, st.Scores...)
+		}
+		out.States[k] = cp
+	}
+	return out
 }

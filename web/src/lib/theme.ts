@@ -16,6 +16,11 @@ export function getInitialTheme(): ThemeMode {
 
 export function applyTheme(theme: ThemeMode): void {
   document.documentElement.setAttribute('data-theme', theme);
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--shell').trim();
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  metas.forEach((meta) => {
+    if (bg) meta.setAttribute('content', bg);
+  });
   try {
     localStorage.setItem(STORAGE_KEY, theme);
   } catch {

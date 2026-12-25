@@ -57,10 +57,16 @@ func (c *Compiler) Compile(
 	if err := applyTUN(root, settings); err != nil {
 		return nil, err
 	}
-	if err := applyIPv6(root, settings.General.IPv6); err != nil {
+	if err := applySniffer(root, settings); err != nil {
+		return nil, err
+	}
+	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
 		return nil, err
 	}
 	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
+		return nil, err
+	}
+	if err := applySmartDefaults(root, settings.Smart); err != nil {
 		return nil, err
 	}
 	if err := ApplyRuleSetBindings(root, overrides.RuleSets); err != nil {
@@ -70,8 +76,17 @@ func (c *Compiler) Compile(
 	rulesToPrepend := formatCustomRules(overrides.PrependRules)
 	prependRules(root, rulesToPrepend)
 
+	yamlParts := make([]string, 0, 1+len(overrides.ExtraYAMLOverrides))
 	if strings.TrimSpace(overrides.YAMLOverride) != "" {
-		_, overrideRoot, err := parseMappingDoc([]byte(overrides.YAMLOverride))
+		yamlParts = append(yamlParts, overrides.YAMLOverride)
+	}
+	for _, extra := range overrides.ExtraYAMLOverrides {
+		if strings.TrimSpace(extra) != "" {
+			yamlParts = append(yamlParts, extra)
+		}
+	}
+	for _, part := range yamlParts {
+		_, overrideRoot, err := parseMappingDoc([]byte(part))
 		if err != nil {
 			return nil, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
 		}
@@ -143,6 +158,16 @@ func applyGeneralAndPorts(root *yaml.Node, s config.Settings, ensureDefaults boo
 	}
 	if s.Ports.MixedPort > 0 {
 		if err := setMapScalar(root, "mixed-port", s.Ports.MixedPort); err != nil {
+			return err
+		}
+	}
+	if s.Ports.RedirPort > 0 {
+		if err := setMapScalar(root, "redir-port", s.Ports.RedirPort); err != nil {
+			return err
+		}
+	}
+	if s.Ports.TProxyPort > 0 {
+		if err := setMapScalar(root, "tproxy-port", s.Ports.TProxyPort); err != nil {
 			return err
 		}
 	}
@@ -253,21 +278,101 @@ func applyTUN(root *yaml.Node, s config.Settings) error {
 		"auto-detect-interface": tun.AutoDetectInterface,
 		"dns-hijack":            []string{"any:53", "tcp://any:53"},
 	}
+	if dev := strings.TrimSpace(tun.Device); dev != "" {
+		m["device"] = dev
+	}
 	if tun.StrictRoute {
 		m["strict-route"] = true
 	}
 	if tun.MTU > 0 {
 		m["mtu"] = tun.MTU
 	}
+	if cleaned := cleanStringList(tun.RouteExcludeAddress); len(cleaned) > 0 {
+		m["route-exclude-address"] = cleaned
+	}
+	if cleaned := cleanStringList(tun.ExcludeInterface); len(cleaned) > 0 {
+		m["exclude-interface"] = cleaned
+	}
 	return setMapScalar(root, "tun", m)
 }
 
-func applyIPv6(root *yaml.Node, ipv6 *bool) error {
+func applySniffer(root *yaml.Node, s config.Settings) error {
+	sn := s.Sniffer
+	if !sn.Override {
+		return nil
+	}
+	if !sn.Enable {
+		return setMapScalar(root, "sniffer", map[string]any{"enable": false})
+	}
+	sniffMap := map[string]any{}
+	if sn.SniffHTTP {
+		sniffMap["HTTP"] = map[string]any{
+			"ports":                []any{80, "8080-8880"},
+			"override-destination": sn.OverrideDestination,
+		}
+	}
+	if sn.SniffTLS {
+		sniffMap["TLS"] = map[string]any{
+			"ports": []any{443, 8443},
+		}
+	}
+	if sn.SniffQUIC {
+		sniffMap["QUIC"] = map[string]any{
+			"ports": []any{443, 8443},
+		}
+	}
+	payload := map[string]any{
+		"enable":               true,
+		"force-dns-mapping":    sn.ForceDNSMapping,
+		"parse-pure-ip":        sn.ParsePureIP,
+		"override-destination": sn.OverrideDestination,
+		"sniff":                sniffMap,
+	}
+	if skip := cleanStringList(sn.SkipDomain); len(skip) > 0 {
+		payload["skip-domain"] = skip
+	}
+	return setMapScalar(root, "sniffer", payload)
+}
+
+func applySmartDefaults(root *yaml.Node, smart config.SmartSettings) error {
+	if !smart.Override {
+		return nil
+	}
+	groupsNode, _ := findMapValue(root, "proxy-groups")
+	if groupsNode == nil || groupsNode.Kind != yaml.SequenceNode {
+		return nil
+	}
+	for _, item := range groupsNode.Content {
+		if item.Kind != yaml.MappingNode {
+			continue
+		}
+		if !strings.EqualFold(readStrKey(item, "type"), "smart") {
+			continue
+		}
+		if err := setMapScalar(item, "uselightgbm", smart.UseLightGBM); err != nil {
+			return err
+		}
+		if err := setMapScalar(item, "collectdata", smart.CollectData); err != nil {
+			return err
+		}
+		if st := strings.TrimSpace(smart.Strategy); st == "sticky-sessions" || st == "round-robin" {
+			if err := setMapScalar(item, "strategy", st); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func applyIPv6(root *yaml.Node, ipv6 *bool, preserveDNSIPv6 bool) error {
 	if ipv6 == nil {
 		return nil
 	}
 	if err := setMapScalar(root, "ipv6", *ipv6); err != nil {
 		return err
+	}
+	if preserveDNSIPv6 {
+		return nil
 	}
 	dnsNode, _ := findMapValue(root, "dns")
 	if dnsNode == nil {
@@ -302,7 +407,25 @@ func formatCustomRules(rules []config.CustomRule) []string {
 		if payload == "" {
 			continue
 		}
-		out = append(out, fmt.Sprintf("%s,%s,%s", typ, payload, target))
+		line := fmt.Sprintf("%s,%s,%s", typ, payload, target)
+		if r.NoResolve && !strings.HasSuffix(strings.ToLower(target), ",no-resolve") {
+			line += ",no-resolve"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+func cleanStringList(items []string) []string {
+	out := make([]string, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		s := strings.TrimSpace(item)
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
 	}
 	return out
 }

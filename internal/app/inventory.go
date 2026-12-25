@@ -10,8 +10,20 @@ import (
 	"github.com/gangz1o/clash4docker/internal/config"
 )
 
+func (s *Service) activeOverrideScope() (profileID string, ov config.Overrides) {
+	profiles, _ := s.store.LoadProfiles()
+	for _, p := range profiles.Items {
+		if p.ID == profiles.ActiveID && p.OverrideMode == "isolated" {
+			pov, _ := s.store.LoadProfileOverrides(p.ID)
+			return p.ID, pov
+		}
+	}
+	gov, _ := s.store.LoadOverrides()
+	return "", gov
+}
+
 func (s *Service) GetInventory() (compiler.Inventory, error) {
-	ov, _ := s.store.LoadOverrides()
+	_, ov := s.activeOverrideScope()
 	raw, err := s.store.ReadRuntimeConfig()
 	if err != nil {
 		return compiler.Inventory{
@@ -25,8 +37,8 @@ func (s *Service) GetInventory() (compiler.Inventory, error) {
 }
 
 func (s *Service) UpsertProxy(ctx context.Context, originalName, rawYAML string, addToGroups []string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 
 	if s.store.IsReadOnly() {
 		return errors.New("只读模式下无法编辑节点")
@@ -36,47 +48,54 @@ func (s *Service) UpsertProxy(ctx context.Context, originalName, rawYAML string,
 		return err
 	}
 
-	prevOv, _ := s.store.LoadOverrides()
-	nextOv := cloneOverrides(prevOv)
+	scopeID, prevOv := s.activeOverrideScope()
+	nextOv := config.CloneOverrides(prevOv)
 
-	// If renaming an existing node, mark original deleted and remove stale patch key.
+	// If renaming an existing node, preserve its strategy group memberships instead of dropping it.
 	orig := strings.TrimSpace(originalName)
 	if orig != "" && orig != name {
 		delete(nextOv.ProxyPatches, orig)
 		nextOv.DeletedProxies = addUniqueString(nextOv.DeletedProxies, orig)
+		replaceMemberAcrossOverrides(&nextOv, orig, name)
+		// For unpatched groups in the current compiled config that contain orig, incrementally add new name.
+		if runtimeRaw, readErr := s.store.ReadRuntimeConfig(); readErr == nil && len(runtimeRaw) > 0 {
+			if inv, invErr := compiler.ExtractInventory(runtimeRaw, prevOv); invErr == nil {
+				for _, g := range inv.Groups {
+					if _, hasPatch := nextOv.GroupPatches[g.Name]; hasPatch {
+						continue
+					}
+					for _, m := range g.Proxies {
+						if m == orig {
+							nextOv.GroupMemberAdds[g.Name] = addUniqueString(nextOv.GroupMemberAdds[g.Name], name)
+							nextOv.GroupMemberRemovals[g.Name] = removeString(nextOv.GroupMemberRemovals[g.Name], name)
+							break
+						}
+					}
+				}
+			}
+		}
 	}
 	nextOv.DeletedProxies = removeString(nextOv.DeletedProxies, name)
 	nextOv.ProxyPatches[name] = normalizedYAML
 
-	// Optionally append this node into selected strategy groups.
+	// Incrementally append this node into selected strategy groups without freezing whole group snapshots.
 	if len(addToGroups) > 0 {
-		runtimeRaw, _ := s.store.ReadRuntimeConfig()
-		inv, _ := compiler.ExtractInventory(runtimeRaw, prevOv)
-		groupByName := make(map[string]string, len(inv.Groups))
-		for _, g := range inv.Groups {
-			groupByName[g.Name] = g.YAML
-		}
 		for _, gName := range addToGroups {
-			gYAML := nextOv.GroupPatches[gName]
-			if gYAML == "" {
-				gYAML = groupByName[gName]
-			}
-			if gYAML == "" {
+			gName = strings.TrimSpace(gName)
+			if gName == "" {
 				continue
 			}
-			updatedGroup, err := compiler.AddMemberToGroupYAML(gYAML, name)
-			if err == nil {
-				nextOv.GroupPatches[gName] = updatedGroup
-			}
+			nextOv.GroupMemberAdds[gName] = addUniqueString(nextOv.GroupMemberAdds[gName], name)
+			nextOv.GroupMemberRemovals[gName] = removeString(nextOv.GroupMemberRemovals[gName], name)
 		}
 	}
 
-	return s.commitOverridesLocked(ctx, prevOv, nextOv, fmt.Sprintf("编辑节点「%s」", name))
+	return s.commitOverridesLocked(ctx, scopeID, prevOv, nextOv, fmt.Sprintf("编辑节点「%s」", name))
 }
 
 func (s *Service) DeleteProxy(ctx context.Context, name string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 
 	if s.store.IsReadOnly() {
 		return errors.New("只读模式下无法删除节点")
@@ -86,32 +105,33 @@ func (s *Service) DeleteProxy(ctx context.Context, name string) error {
 		return errors.New("节点名称不能为空")
 	}
 
-	prevOv, _ := s.store.LoadOverrides()
-	nextOv := cloneOverrides(prevOv)
+	scopeID, prevOv := s.activeOverrideScope()
+	nextOv := config.CloneOverrides(prevOv)
 	delete(nextOv.ProxyPatches, name)
 	nextOv.DeletedProxies = addUniqueString(nextOv.DeletedProxies, name)
+	removeMemberFromIncrementalMaps(&nextOv, name)
 
-	return s.commitOverridesLocked(ctx, prevOv, nextOv, fmt.Sprintf("删除节点「%s」", name))
+	return s.commitOverridesLocked(ctx, scopeID, prevOv, nextOv, fmt.Sprintf("删除节点「%s」", name))
 }
 
 func (s *Service) ResetProxyOverride(ctx context.Context, name string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 
 	if s.store.IsReadOnly() {
 		return errors.New("只读模式下无法恢复覆写")
 	}
-	prevOv, _ := s.store.LoadOverrides()
-	nextOv := cloneOverrides(prevOv)
+	scopeID, prevOv := s.activeOverrideScope()
+	nextOv := config.CloneOverrides(prevOv)
 	delete(nextOv.ProxyPatches, name)
 	nextOv.DeletedProxies = removeString(nextOv.DeletedProxies, name)
 
-	return s.commitOverridesLocked(ctx, prevOv, nextOv, fmt.Sprintf("恢复节点「%s」订阅默认", name))
+	return s.commitOverridesLocked(ctx, scopeID, prevOv, nextOv, fmt.Sprintf("恢复节点「%s」订阅默认", name))
 }
 
 func (s *Service) UpsertGroup(ctx context.Context, originalName, rawYAML string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 
 	if s.store.IsReadOnly() {
 		return errors.New("只读模式下无法编辑策略组")
@@ -121,23 +141,50 @@ func (s *Service) UpsertGroup(ctx context.Context, originalName, rawYAML string)
 		return err
 	}
 
-	prevOv, _ := s.store.LoadOverrides()
-	nextOv := cloneOverrides(prevOv)
+	scopeID, prevOv := s.activeOverrideScope()
+	nextOv := config.CloneOverrides(prevOv)
 
 	orig := strings.TrimSpace(originalName)
 	if orig != "" && orig != name {
 		delete(nextOv.GroupPatches, orig)
 		nextOv.DeletedGroups = addUniqueString(nextOv.DeletedGroups, orig)
+		if adds, ok := nextOv.GroupMemberAdds[orig]; ok {
+			nextOv.GroupMemberAdds[name] = append(nextOv.GroupMemberAdds[name], adds...)
+			delete(nextOv.GroupMemberAdds, orig)
+		}
+		if rems, ok := nextOv.GroupMemberRemovals[orig]; ok {
+			nextOv.GroupMemberRemovals[name] = append(nextOv.GroupMemberRemovals[name], rems...)
+			delete(nextOv.GroupMemberRemovals, orig)
+		}
+		replaceMemberAcrossOverrides(&nextOv, orig, name)
+		// Update PrependRules & RuleSets referencing the renamed group.
+		for i := range nextOv.PrependRules {
+			if nextOv.PrependRules[i].Target == orig {
+				nextOv.PrependRules[i].Target = name
+			}
+		}
+		for i := range nextOv.RuleSets {
+			if nextOv.RuleSets[i].Target == orig {
+				nextOv.RuleSets[i].Target = name
+			}
+		}
 	}
 	nextOv.DeletedGroups = removeString(nextOv.DeletedGroups, name)
 	nextOv.GroupPatches[name] = normalizedYAML
 
-	return s.commitOverridesLocked(ctx, prevOv, nextOv, fmt.Sprintf("编辑策略组「%s」", name))
+	if err := s.commitOverridesLocked(ctx, scopeID, prevOv, nextOv, fmt.Sprintf("编辑策略组「%s」", name)); err != nil {
+		return err
+	}
+	// Sync AutoSwitch policies referencing the renamed group.
+	if orig != "" && orig != name {
+		s.syncAutoSwitchOnGroupChange(orig, name)
+	}
+	return nil
 }
 
 func (s *Service) DeleteGroup(ctx context.Context, name string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 
 	if s.store.IsReadOnly() {
 		return errors.New("只读模式下无法删除策略组")
@@ -147,61 +194,140 @@ func (s *Service) DeleteGroup(ctx context.Context, name string) error {
 		return errors.New("策略组名称不能为空")
 	}
 
-	prevOv, _ := s.store.LoadOverrides()
-	nextOv := cloneOverrides(prevOv)
+	scopeID, prevOv := s.activeOverrideScope()
+	// Guard against breaking custom rules / rule-sets that actively point to this group.
+	for _, r := range prevOv.PrependRules {
+		if r.Enabled && r.Target == name {
+			return fmt.Errorf("策略组「%s」仍被自定义规则（%s,%s）引用，请先修改对应规则后再删除", name, r.Type, r.Payload)
+		}
+	}
+	for _, rs := range prevOv.RuleSets {
+		if rs.Enabled && rs.Target == name {
+			return fmt.Errorf("策略组「%s」仍被规则集「%s」引用，请先修改对应规则集目标后再删除", name, rs.Name)
+		}
+	}
+
+	nextOv := config.CloneOverrides(prevOv)
 	delete(nextOv.GroupPatches, name)
+	delete(nextOv.GroupMemberAdds, name)
+	delete(nextOv.GroupMemberRemovals, name)
+	removeMemberFromIncrementalMaps(&nextOv, name)
 	nextOv.DeletedGroups = addUniqueString(nextOv.DeletedGroups, name)
 
-	return s.commitOverridesLocked(ctx, prevOv, nextOv, fmt.Sprintf("删除策略组「%s」", name))
+	if err := s.commitOverridesLocked(ctx, scopeID, prevOv, nextOv, fmt.Sprintf("删除策略组「%s」", name)); err != nil {
+		return err
+	}
+	s.syncAutoSwitchOnGroupChange(name, "")
+	return nil
 }
 
 func (s *Service) ResetGroupOverride(ctx context.Context, name string) error {
-	s.opMu.Lock()
-	defer s.opMu.Unlock()
+	s.applyMu.Lock()
+	defer s.applyMu.Unlock()
 
 	if s.store.IsReadOnly() {
 		return errors.New("只读模式下无法恢复覆写")
 	}
-	prevOv, _ := s.store.LoadOverrides()
-	nextOv := cloneOverrides(prevOv)
+	scopeID, prevOv := s.activeOverrideScope()
+	nextOv := config.CloneOverrides(prevOv)
 	delete(nextOv.GroupPatches, name)
+	delete(nextOv.GroupMemberAdds, name)
+	delete(nextOv.GroupMemberRemovals, name)
 	nextOv.DeletedGroups = removeString(nextOv.DeletedGroups, name)
 
-	return s.commitOverridesLocked(ctx, prevOv, nextOv, fmt.Sprintf("恢复策略组「%s」订阅默认", name))
+	return s.commitOverridesLocked(ctx, scopeID, prevOv, nextOv, fmt.Sprintf("恢复策略组「%s」订阅默认", name))
 }
 
-func (s *Service) commitOverridesLocked(ctx context.Context, prev, next config.Overrides, reason string) error {
-	if err := s.store.SaveOverrides(next); err != nil {
+func replaceMemberAcrossOverrides(ov *config.Overrides, oldName, newName string) {
+	for gName, gYAML := range ov.GroupPatches {
+		if updated, changed, err := compiler.ReplaceMemberInGroupYAML(gYAML, oldName, newName); err == nil && changed {
+			ov.GroupPatches[gName] = updated
+		}
+	}
+	for gName, members := range ov.GroupMemberAdds {
+		next := make([]string, 0, len(members))
+		for _, m := range members {
+			if m == oldName {
+				m = newName
+			}
+			next = addUniqueString(next, m)
+		}
+		ov.GroupMemberAdds[gName] = next
+	}
+	for gName, members := range ov.GroupMemberRemovals {
+		next := make([]string, 0, len(members))
+		for _, m := range members {
+			if m == oldName {
+				m = newName
+			}
+			next = addUniqueString(next, m)
+		}
+		ov.GroupMemberRemovals[gName] = next
+	}
+}
+
+func removeMemberFromIncrementalMaps(ov *config.Overrides, member string) {
+	for gName, members := range ov.GroupMemberAdds {
+		next := removeString(members, member)
+		if len(next) == 0 {
+			delete(ov.GroupMemberAdds, gName)
+		} else {
+			ov.GroupMemberAdds[gName] = next
+		}
+	}
+	for gName, members := range ov.GroupMemberRemovals {
+		next := removeString(members, member)
+		if len(next) == 0 {
+			delete(ov.GroupMemberRemovals, gName)
+		} else {
+			ov.GroupMemberRemovals[gName] = next
+		}
+	}
+}
+
+func (s *Service) syncAutoSwitchOnGroupChange(oldGroup, newGroup string) {
+	cfg, err := s.store.LoadAutoSwitch()
+	if err != nil {
+		return
+	}
+	changed := false
+	nextPolicies := make([]config.AutoSwitchPolicy, 0, len(cfg.Policies))
+	for _, p := range cfg.Policies {
+		if p.Group == oldGroup {
+			changed = true
+			if newGroup == "" {
+				delete(cfg.States, p.ID)
+				continue
+			}
+			p.Group = newGroup
+		}
+		nextPolicies = append(nextPolicies, p)
+	}
+	if changed {
+		cfg.Policies = nextPolicies
+		_ = s.store.SaveAutoSwitch(cfg)
+	}
+}
+
+func (s *Service) commitOverridesLocked(ctx context.Context, scopeID string, prev, next config.Overrides, reason string) error {
+	saveFn := func(ov config.Overrides) error {
+		if scopeID != "" {
+			return s.store.SaveProfileOverrides(scopeID, ov)
+		}
+		return s.store.SaveOverrides(ov)
+	}
+	if err := saveFn(next); err != nil {
 		return err
 	}
 	profiles, _ := s.store.LoadProfiles()
 	if profiles.ActiveID != "" {
 		if err := s.compileAndApplyActiveLocked(ctx, reason, false); err != nil {
-			_ = s.store.SaveOverrides(prev)
+			_ = saveFn(prev)
 			return err
 		}
 	}
 	s.audit.Info("inventory", reason+"已生效")
 	return nil
-}
-
-func cloneOverrides(src config.Overrides) config.Overrides {
-	out := config.Overrides{
-		PrependRules:   append([]config.CustomRule{}, src.PrependRules...),
-		RuleSets:       append([]config.RuleSetBinding{}, src.RuleSets...),
-		YAMLOverride:   src.YAMLOverride,
-		ProxyPatches:   make(map[string]string, len(src.ProxyPatches)),
-		DeletedProxies: append([]string{}, src.DeletedProxies...),
-		GroupPatches:   make(map[string]string, len(src.GroupPatches)),
-		DeletedGroups:  append([]string{}, src.DeletedGroups...),
-	}
-	for k, v := range src.ProxyPatches {
-		out.ProxyPatches[k] = v
-	}
-	for k, v := range src.GroupPatches {
-		out.GroupPatches[k] = v
-	}
-	return out
 }
 
 func addUniqueString(list []string, target string) []string {

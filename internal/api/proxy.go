@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gangz1o/clash4docker/internal/config"
+	"github.com/gangz1o/clash4docker/internal/netutil"
 )
 
 func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
@@ -17,13 +18,23 @@ func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Expected path: /api/glash/mihomo/{backendId}/{rest...}
-	trimmed := strings.TrimPrefix(r.URL.Path, "/api/glash/mihomo/")
-	slash := strings.IndexByte(trimmed, '/')
-	backendID := trimmed
-	upstreamPath := "/"
+	// Use EscapedPath() so proxy/group names containing `/` (encoded as `%2F`) are preserved verbatim.
+	escapedFull := r.URL.EscapedPath()
+	escapedTrimmed := strings.TrimPrefix(escapedFull, "/api/glash/mihomo/")
+	slash := strings.IndexByte(escapedTrimmed, '/')
+	rawBackendID := escapedTrimmed
+	escapedUpstreamPath := "/"
 	if slash >= 0 {
-		backendID = trimmed[:slash]
-		upstreamPath = trimmed[slash:]
+		rawBackendID = escapedTrimmed[:slash]
+		escapedUpstreamPath = escapedTrimmed[slash:]
+	}
+	backendID, err := url.PathUnescape(rawBackendID)
+	if err != nil {
+		backendID = rawBackendID
+	}
+	upstreamPath, err := url.PathUnescape(escapedUpstreamPath)
+	if err != nil {
+		upstreamPath = escapedUpstreamPath
 	}
 
 	targetURL, targetSecret, err := s.resolveMihomoTarget(backendID)
@@ -46,7 +57,7 @@ func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serveReverseProxy(w, r, targetURL, targetSecret, upstreamPath)
+	serveReverseProxy(w, r, targetURL, targetSecret, upstreamPath, escapedUpstreamPath)
 }
 
 func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +83,7 @@ func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	serveReverseProxy(w, r, targetURL, targetSecret, r.URL.Path)
+	serveReverseProxy(w, r, targetURL, targetSecret, r.URL.Path, r.URL.EscapedPath())
 }
 
 func (s *Server) resolveMihomoTarget(backendID string) (*url.URL, string, error) {
@@ -104,17 +115,17 @@ func (s *Server) resolveMihomoTarget(backendID string) (*url.URL, string, error)
 	return nil, "", fmt.Errorf("未找到已注册的 Mihomo 后端: %s", backendID)
 }
 
-func serveReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, targetSecret, upstreamPath string) {
+// serveReverseProxy reuses the shared DirectTransport pool so repeated controller
+// and delay-probe requests never leak TCP pools or ephemeral goroutines.
+func serveReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, targetSecret, upstreamPath, escapedUpstreamPath string) {
 	proxy := &httputil.ReverseProxy{
-		Transport: &http.Transport{
-			Proxy: nil,
-		},
+		Transport: netutil.DirectTransport(),
 		Director: func(out *http.Request) {
 			out.URL.Scheme = target.Scheme
 			out.URL.Host = target.Host
 			out.Host = target.Host
 			out.URL.Path = upstreamPath
-			out.URL.RawPath = ""
+			out.URL.RawPath = escapedUpstreamPath
 
 			// Strip glash session cookie and token query param before forwarding upstream.
 			out.Header.Del("Cookie")

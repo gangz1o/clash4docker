@@ -5,11 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -17,32 +19,81 @@ import (
 
 const maxSnapshots = 10
 
+type fileStamp struct {
+	exists  bool
+	modTime time.Time
+	size    int64
+}
+
+func statFileStamp(path string) fileStamp {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{exists: false}
+	}
+	return fileStamp{
+		exists:  true,
+		modTime: info.ModTime(),
+		size:    info.Size(),
+	}
+}
+
 type Store struct {
-	mu          sync.RWMutex
-	configDir   string
-	stateDir    string
-	profilesDir string
-	snapDir     string
-	logsDir     string
-	readOnly    bool
+	mu             sync.RWMutex
+	configDir      string
+	stateDir       string
+	profilesDir    string
+	snapDir        string
+	logsDir        string
+	readOnly       bool
+	dirReadOnly    bool
+	configReadOnly bool
+
+	// Write-through in-memory caches validated with lightweight stat(ModTime+Size) checks.
+	settingsCached   bool
+	settingsStamp    fileStamp
+	settingsCache    Settings
+	profilesCached   bool
+	profilesStamp    fileStamp
+	profilesCache    ProfilesState
+	overridesCached  bool
+	overridesStamp   fileStamp
+	overridesCache   Overrides
+	profOvCache      map[string]Overrides
+	profOvStamps     map[string]fileStamp
+	autoSwitchCached bool
+	autoSwitchStamp  fileStamp
+	autoSwitchCache  AutoSwitchConfig
+	iconsCached      bool
+	iconsStamp       fileStamp
+	iconsCache       map[string]string
+	devicesCached    bool
+	devicesStamp     fileStamp
+	devicesCache     []DeviceAlias
+	runtimeCached    bool
+	runtimeStamp     fileStamp
+	runtimeCache     []byte
 }
 
 func NewStore(configDir string) *Store {
 	stateDir := filepath.Join(configDir, "glash")
 	return &Store{
-		configDir:   configDir,
-		stateDir:    stateDir,
-		profilesDir: filepath.Join(stateDir, "profiles"),
-		snapDir:     filepath.Join(stateDir, "snapshots"),
-		logsDir:     filepath.Join(stateDir, "logs"),
+		configDir:    configDir,
+		stateDir:     stateDir,
+		profilesDir:  filepath.Join(stateDir, "profiles"),
+		snapDir:      filepath.Join(stateDir, "snapshots"),
+		logsDir:      filepath.Join(stateDir, "logs"),
+		profOvCache:  map[string]Overrides{},
+		profOvStamps: map[string]fileStamp{},
 	}
 }
 
-func (s *Store) ConfigDir() string  { return s.configDir }
-func (s *Store) ConfigFile() string { return filepath.Join(s.configDir, "config.yaml") }
-func (s *Store) StateDir() string   { return s.stateDir }
-func (s *Store) LogsDir() string    { return s.logsDir }
-func (s *Store) IsReadOnly() bool   { s.mu.RLock(); defer s.mu.RUnlock(); return s.readOnly }
+func (s *Store) ConfigDir() string       { return s.configDir }
+func (s *Store) ConfigFile() string      { return filepath.Join(s.configDir, "config.yaml") }
+func (s *Store) StateDir() string        { return s.stateDir }
+func (s *Store) LogsDir() string         { return s.logsDir }
+func (s *Store) IsReadOnly() bool        { s.mu.RLock(); defer s.mu.RUnlock(); return s.readOnly }
+func (s *Store) IsDirReadOnly() bool     { s.mu.RLock(); defer s.mu.RUnlock(); return s.dirReadOnly }
+func (s *Store) IsConfigReadOnly() bool  { s.mu.RLock(); defer s.mu.RUnlock(); return s.configReadOnly }
 
 // Init probes writability and creates glash state directories when writable.
 func (s *Store) Init() error {
@@ -50,28 +101,35 @@ func (s *Store) Init() error {
 	defer s.mu.Unlock()
 
 	if err := os.MkdirAll(s.configDir, 0o755); err != nil {
+		s.dirReadOnly = true
+		s.configReadOnly = true
 		s.readOnly = true
 		return nil
 	}
 
 	probeFile := filepath.Join(s.configDir, ".glash-write-probe")
 	if err := os.WriteFile(probeFile, []byte("ok"), 0o600); err != nil {
+		s.dirReadOnly = true
+		s.configReadOnly = true
 		s.readOnly = true
 		return nil
 	}
 	_ = os.Remove(probeFile)
+	s.dirReadOnly = false
 
 	// Also check if config.yaml itself is mounted read-only as a single file.
 	cfgPath := filepath.Join(s.configDir, "config.yaml")
 	if info, err := os.Stat(cfgPath); err == nil && !info.IsDir() {
 		f, openErr := os.OpenFile(cfgPath, os.O_WRONLY|os.O_APPEND, 0)
 		if openErr != nil {
+			s.configReadOnly = true
 			s.readOnly = true
 			return nil
 		}
 		_ = f.Close()
 	}
 
+	s.configReadOnly = false
 	s.readOnly = false
 	for _, dir := range []string{s.stateDir, s.profilesDir, s.snapDir, s.logsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -79,6 +137,22 @@ func (s *Store) Init() error {
 		}
 	}
 	return nil
+}
+
+// InvalidateCache clears cached entries (mainly useful in tests or external file mutation).
+func (s *Store) InvalidateCache() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settingsCached = false
+	s.profilesCached = false
+	s.overridesCached = false
+	s.profOvCache = map[string]Overrides{}
+	s.profOvStamps = map[string]fileStamp{}
+	s.autoSwitchCached = false
+	s.iconsCached = false
+	s.devicesCached = false
+	s.runtimeCached = false
+	s.runtimeCache = nil
 }
 
 func (s *Store) HasState() bool {
@@ -91,14 +165,54 @@ func (s *Store) HasRuntimeConfig() bool {
 	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
+// LoadOrCreateSessionKey persists a 32-byte HMAC signing key across restarts so browser sessions survive updates.
+func (s *Store) LoadOrCreateSessionKey() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if !s.readOnly {
+		keyPath := filepath.Join(s.stateDir, ".session-key")
+		if raw, err := os.ReadFile(keyPath); err == nil {
+			if decoded, decErr := hex.DecodeString(strings.TrimSpace(string(raw))); decErr == nil && len(decoded) == 32 {
+				return decoded
+			}
+		}
+		key := make([]byte, 32)
+		_, _ = rand.Read(key)
+		_ = WriteFileAtomic(keyPath, []byte(hex.EncodeToString(key)+"\n"), 0o600)
+		return key
+	}
+
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	return key
+}
+
 func (s *Store) LoadSettings() (Settings, error) {
+	path := filepath.Join(s.stateDir, "settings.yaml")
+	stamp := statFileStamp(path)
+
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.settingsCached && s.settingsStamp == stamp {
+		cp := cloneSettings(s.settingsCache)
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if s.settingsCached && s.settingsStamp == stamp {
+		return cloneSettings(s.settingsCache), nil
+	}
 
 	out := DefaultSettings()
-	path := filepath.Join(s.stateDir, "settings.yaml")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		s.settingsCache = cloneSettings(out)
+		s.settingsStamp = fileStamp{exists: false}
+		s.settingsCached = true
 		return out, nil
 	}
 	if err != nil {
@@ -107,15 +221,10 @@ func (s *Store) LoadSettings() (Settings, error) {
 	if err := yaml.Unmarshal(data, &out); err != nil {
 		return out, fmt.Errorf("parse settings.yaml: %w", err)
 	}
-	if out.DNS.NameserverPolicy == nil {
-		out.DNS.NameserverPolicy = map[string]string{}
-	}
-	if out.Authentication == nil {
-		out.Authentication = []string{}
-	}
-	if out.RemoteBackends == nil {
-		out.RemoteBackends = []RemoteBackend{}
-	}
+	normalizeSettings(&out)
+	s.settingsCache = cloneSettings(out)
+	s.settingsStamp = statFileStamp(path)
+	s.settingsCached = true
 	return out, nil
 }
 
@@ -125,17 +234,42 @@ func (s *Store) SaveSettings(settings Settings) error {
 	if s.readOnly {
 		return errors.New("configuration directory is read-only")
 	}
-	return writeYAMLAtomic(filepath.Join(s.stateDir, "settings.yaml"), settings, 0o600)
+	normalizeSettings(&settings)
+	path := filepath.Join(s.stateDir, "settings.yaml")
+	if err := writeYAMLAtomic(path, settings, 0o600); err != nil {
+		return err
+	}
+	s.settingsCache = cloneSettings(settings)
+	s.settingsStamp = statFileStamp(path)
+	s.settingsCached = true
+	return nil
 }
 
 func (s *Store) LoadProfiles() (ProfilesState, error) {
+	path := filepath.Join(s.stateDir, "profiles.yaml")
+	stamp := statFileStamp(path)
+
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.profilesCached && s.profilesStamp == stamp {
+		cp := cloneProfilesState(s.profilesCache)
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if s.profilesCached && s.profilesStamp == stamp {
+		return cloneProfilesState(s.profilesCache), nil
+	}
 
 	out := ProfilesState{Items: []Profile{}}
-	path := filepath.Join(s.stateDir, "profiles.yaml")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		s.profilesCache = cloneProfilesState(out)
+		s.profilesStamp = fileStamp{exists: false}
+		s.profilesCached = true
 		return out, nil
 	}
 	if err != nil {
@@ -147,6 +281,9 @@ func (s *Store) LoadProfiles() (ProfilesState, error) {
 	if out.Items == nil {
 		out.Items = []Profile{}
 	}
+	s.profilesCache = cloneProfilesState(out)
+	s.profilesStamp = statFileStamp(path)
+	s.profilesCached = true
 	return out, nil
 }
 
@@ -156,7 +293,17 @@ func (s *Store) SaveProfiles(state ProfilesState) error {
 	if s.readOnly {
 		return errors.New("configuration directory is read-only")
 	}
-	return writeYAMLAtomic(filepath.Join(s.stateDir, "profiles.yaml"), state, 0o600)
+	if state.Items == nil {
+		state.Items = []Profile{}
+	}
+	path := filepath.Join(s.stateDir, "profiles.yaml")
+	if err := writeYAMLAtomic(path, state, 0o600); err != nil {
+		return err
+	}
+	s.profilesCache = cloneProfilesState(state)
+	s.profilesStamp = statFileStamp(path)
+	s.profilesCached = true
+	return nil
 }
 
 func (s *Store) ProfileContentPath(id string) (string, error) {
@@ -199,6 +346,9 @@ func (s *Store) DeleteProfileContent(id string) error {
 	if err != nil {
 		return err
 	}
+	_ = os.Remove(filepath.Join(s.profilesDir, id+".overrides.yaml"))
+	delete(s.profOvCache, id)
+	delete(s.profOvStamps, id)
 	err = os.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -207,39 +357,31 @@ func (s *Store) DeleteProfileContent(id string) error {
 }
 
 func (s *Store) LoadOverrides() (Overrides, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	out := DefaultOverrides()
 	path := filepath.Join(s.stateDir, "overrides.yaml")
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return out, nil
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if s.overridesCached && s.overridesStamp == stamp {
+		cp := CloneOverrides(s.overridesCache)
+		s.mu.RUnlock()
+		return cp, nil
 	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if s.overridesCached && s.overridesStamp == stamp {
+		return CloneOverrides(s.overridesCache), nil
+	}
+
+	out, err := readOverridesFile(path)
 	if err != nil {
 		return out, err
 	}
-	if err := yaml.Unmarshal(data, &out); err != nil {
-		return out, fmt.Errorf("parse overrides.yaml: %w", err)
-	}
-	if out.PrependRules == nil {
-		out.PrependRules = []CustomRule{}
-	}
-	if out.RuleSets == nil {
-		out.RuleSets = []RuleSetBinding{}
-	}
-	if out.ProxyPatches == nil {
-		out.ProxyPatches = map[string]string{}
-	}
-	if out.DeletedProxies == nil {
-		out.DeletedProxies = []string{}
-	}
-	if out.GroupPatches == nil {
-		out.GroupPatches = map[string]string{}
-	}
-	if out.DeletedGroups == nil {
-		out.DeletedGroups = []string{}
-	}
+	s.overridesCache = CloneOverrides(out)
+	s.overridesStamp = statFileStamp(path)
+	s.overridesCached = true
 	return out, nil
 }
 
@@ -249,17 +391,91 @@ func (s *Store) SaveOverrides(overrides Overrides) error {
 	if s.readOnly {
 		return errors.New("configuration directory is read-only")
 	}
-	return writeYAMLAtomic(filepath.Join(s.stateDir, "overrides.yaml"), overrides, 0o600)
+	normalizeOverrides(&overrides)
+	path := filepath.Join(s.stateDir, "overrides.yaml")
+	if err := writeYAMLAtomic(path, overrides, 0o600); err != nil {
+		return err
+	}
+	s.overridesCache = CloneOverrides(overrides)
+	s.overridesStamp = statFileStamp(path)
+	s.overridesCached = true
+	return nil
+}
+
+// LoadProfileOverrides reads per-profile isolated overrides stored at glash/profiles/<id>.overrides.yaml.
+func (s *Store) LoadProfileOverrides(profileID string) (Overrides, error) {
+	if !isSafeID(profileID) {
+		return DefaultOverrides(), fmt.Errorf("invalid profile id: %q", profileID)
+	}
+	path := filepath.Join(s.profilesDir, profileID+".overrides.yaml")
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if cached, ok := s.profOvCache[profileID]; ok && s.profOvStamps[profileID] == stamp {
+		s.mu.RUnlock()
+		return CloneOverrides(cached), nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if cached, ok := s.profOvCache[profileID]; ok && s.profOvStamps[profileID] == stamp {
+		return CloneOverrides(cached), nil
+	}
+	out, err := readOverridesFile(path)
+	if err != nil {
+		return out, err
+	}
+	s.profOvCache[profileID] = CloneOverrides(out)
+	s.profOvStamps[profileID] = statFileStamp(path)
+	return out, nil
+}
+
+func (s *Store) SaveProfileOverrides(profileID string, overrides Overrides) error {
+	if !isSafeID(profileID) {
+		return fmt.Errorf("invalid profile id: %q", profileID)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readOnly {
+		return errors.New("configuration directory is read-only")
+	}
+	normalizeOverrides(&overrides)
+	path := filepath.Join(s.profilesDir, profileID+".overrides.yaml")
+	if err := writeYAMLAtomic(path, overrides, 0o600); err != nil {
+		return err
+	}
+	s.profOvCache[profileID] = CloneOverrides(overrides)
+	s.profOvStamps[profileID] = statFileStamp(path)
+	return nil
 }
 
 func (s *Store) LoadProxyIcons() (map[string]string, error) {
+	path := filepath.Join(s.stateDir, "proxy-icons.yaml")
+	stamp := statFileStamp(path)
+
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.iconsCached && s.iconsStamp == stamp {
+		cp := cloneStringMap(s.iconsCache)
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if s.iconsCached && s.iconsStamp == stamp {
+		return cloneStringMap(s.iconsCache), nil
+	}
 
 	out := map[string]string{}
-	path := filepath.Join(s.stateDir, "proxy-icons.yaml")
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
+		s.iconsCache = cloneStringMap(out)
+		s.iconsStamp = fileStamp{exists: false}
+		s.iconsCached = true
 		return out, nil
 	}
 	if err != nil {
@@ -271,6 +487,9 @@ func (s *Store) LoadProxyIcons() (map[string]string, error) {
 	if out == nil {
 		out = map[string]string{}
 	}
+	s.iconsCache = cloneStringMap(out)
+	s.iconsStamp = statFileStamp(path)
+	s.iconsCached = true
 	return out, nil
 }
 
@@ -283,10 +502,83 @@ func (s *Store) SaveProxyIcons(icons map[string]string) error {
 	if icons == nil {
 		icons = map[string]string{}
 	}
-	return writeYAMLAtomic(filepath.Join(s.stateDir, "proxy-icons.yaml"), icons, 0o600)
+	path := filepath.Join(s.stateDir, "proxy-icons.yaml")
+	if err := writeYAMLAtomic(path, icons, 0o600); err != nil {
+		return err
+	}
+	s.iconsCache = cloneStringMap(icons)
+	s.iconsStamp = statFileStamp(path)
+	s.iconsCached = true
+	return nil
+}
+
+func (s *Store) LoadDevices() ([]DeviceAlias, error) {
+	path := filepath.Join(s.stateDir, "devices.yaml")
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if s.devicesCached && s.devicesStamp == stamp {
+		cp := append([]DeviceAlias{}, s.devicesCache...)
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(path)
+	if s.devicesCached && s.devicesStamp == stamp {
+		return append([]DeviceAlias{}, s.devicesCache...), nil
+	}
+
+	var out []DeviceAlias
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		out = []DeviceAlias{}
+		s.devicesCache = []DeviceAlias{}
+		s.devicesStamp = fileStamp{exists: false}
+		s.devicesCached = true
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := yaml.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("parse devices.yaml: %w", err)
+	}
+	if out == nil {
+		out = []DeviceAlias{}
+	}
+	s.devicesCache = append([]DeviceAlias{}, out...)
+	s.devicesStamp = statFileStamp(path)
+	s.devicesCached = true
+	return out, nil
+}
+
+func (s *Store) SaveDevices(devices []DeviceAlias) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readOnly {
+		return errors.New("configuration directory is read-only")
+	}
+	if devices == nil {
+		devices = []DeviceAlias{}
+	}
+	path := filepath.Join(s.stateDir, "devices.yaml")
+	if err := writeYAMLAtomic(path, devices, 0o600); err != nil {
+		return err
+	}
+	s.devicesCache = append([]DeviceAlias{}, devices...)
+	s.devicesStamp = statFileStamp(path)
+	s.devicesCached = true
+	return nil
 }
 
 func (s *Store) SaveSnapshot(reason string, configBytes []byte) (SnapshotMeta, error) {
+	return s.SaveSnapshotWithState(reason, configBytes, nil)
+}
+
+func (s *Store) SaveSnapshotWithState(reason string, configBytes []byte, state *SnapshotState) (SnapshotMeta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.readOnly {
@@ -304,11 +596,34 @@ func (s *Store) SaveSnapshot(reason string, configBytes []byte) (SnapshotMeta, e
 	if err := WriteFileAtomic(filepath.Join(s.snapDir, id+".yaml"), configBytes, 0o600); err != nil {
 		return SnapshotMeta{}, err
 	}
+	if state != nil {
+		_ = writeYAMLAtomic(filepath.Join(s.snapDir, id+".state.yaml"), state, 0o600)
+	}
 	if err := writeYAMLAtomic(filepath.Join(s.snapDir, id+".meta.yaml"), meta, 0o600); err != nil {
 		return SnapshotMeta{}, err
 	}
 	s.pruneSnapshotsLocked()
 	return meta, nil
+}
+
+func (s *Store) ReadSnapshotState(id string) (*SnapshotState, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !isSafeID(id) {
+		return nil, fmt.Errorf("invalid snapshot id: %q", id)
+	}
+	data, err := os.ReadFile(filepath.Join(s.snapDir, id+".state.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var st SnapshotState
+	if err := yaml.Unmarshal(data, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
 }
 
 func (s *Store) ListSnapshots() ([]SnapshotMeta, error) {
@@ -370,6 +685,7 @@ func (s *Store) pruneSnapshotsLocked() {
 	for _, stale := range ids[maxSnapshots:] {
 		_ = os.Remove(filepath.Join(s.snapDir, stale+".yaml"))
 		_ = os.Remove(filepath.Join(s.snapDir, stale+".meta.yaml"))
+		_ = os.Remove(filepath.Join(s.snapDir, stale+".state.yaml"))
 	}
 }
 
@@ -379,13 +695,210 @@ func (s *Store) WriteRuntimeConfig(content []byte) error {
 	if s.readOnly {
 		return errors.New("configuration directory is read-only")
 	}
-	return WriteFileAtomic(s.ConfigFile(), content, 0o600)
+	if err := WriteFileAtomic(s.ConfigFile(), content, 0o600); err != nil {
+		return err
+	}
+	cp := make([]byte, len(content))
+	copy(cp, content)
+	s.runtimeCache = cp
+	s.runtimeStamp = statFileStamp(s.ConfigFile())
+	s.runtimeCached = true
+	return nil
 }
 
 func (s *Store) ReadRuntimeConfig() ([]byte, error) {
+	stamp := statFileStamp(s.ConfigFile())
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return os.ReadFile(s.ConfigFile())
+	if s.runtimeCached && stamp.exists && s.runtimeStamp == stamp {
+		cp := make([]byte, len(s.runtimeCache))
+		copy(cp, s.runtimeCache)
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stamp = statFileStamp(s.ConfigFile())
+	if s.runtimeCached && stamp.exists && s.runtimeStamp == stamp {
+		cp := make([]byte, len(s.runtimeCache))
+		copy(cp, s.runtimeCache)
+		return cp, nil
+	}
+	data, err := os.ReadFile(s.ConfigFile())
+	if err != nil {
+		return nil, err
+	}
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	s.runtimeCache = cp
+	s.runtimeStamp = statFileStamp(s.ConfigFile())
+	s.runtimeCached = true
+	return data, nil
+}
+
+func readOverridesFile(path string) (Overrides, error) {
+	out := DefaultOverrides()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return out, err
+	}
+	if err := yaml.Unmarshal(data, &out); err != nil {
+		return out, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
+	}
+	normalizeOverrides(&out)
+	return out, nil
+}
+
+func normalizeOverrides(out *Overrides) {
+	if out.PrependRules == nil {
+		out.PrependRules = []CustomRule{}
+	}
+	if out.RuleSets == nil {
+		out.RuleSets = []RuleSetBinding{}
+	}
+	if out.ProxyPatches == nil {
+		out.ProxyPatches = map[string]string{}
+	}
+	if out.DeletedProxies == nil {
+		out.DeletedProxies = []string{}
+	}
+	if out.GroupPatches == nil {
+		out.GroupPatches = map[string]string{}
+	}
+	if out.DeletedGroups == nil {
+		out.DeletedGroups = []string{}
+	}
+	if out.GroupMemberAdds == nil {
+		out.GroupMemberAdds = map[string][]string{}
+	}
+	if out.GroupMemberRemovals == nil {
+		out.GroupMemberRemovals = map[string][]string{}
+	}
+}
+
+func normalizeSettings(out *Settings) {
+	if out.DNS.NameserverPolicy == nil {
+		out.DNS.NameserverPolicy = map[string]string{}
+	}
+	if out.DNS.FakeIPFilter == nil {
+		out.DNS.FakeIPFilter = []string{}
+	}
+	if out.DNS.DefaultNameserver == nil {
+		out.DNS.DefaultNameserver = []string{}
+	}
+	if out.DNS.Nameserver == nil {
+		out.DNS.Nameserver = []string{}
+	}
+	if out.DNS.Fallback == nil {
+		out.DNS.Fallback = []string{}
+	}
+	if out.DNS.ProxyServerNameserver == nil {
+		out.DNS.ProxyServerNameserver = []string{}
+	}
+	if out.DNS.FallbackFilterIPCIDR == nil {
+		out.DNS.FallbackFilterIPCIDR = []string{}
+	}
+	if out.TUN.RouteExcludeAddress == nil {
+		out.TUN.RouteExcludeAddress = []string{}
+	}
+	if out.TUN.ExcludeInterface == nil {
+		out.TUN.ExcludeInterface = []string{}
+	}
+	if out.Sniffer.SkipDomain == nil {
+		out.Sniffer.SkipDomain = []string{}
+	}
+	if out.Notify.Channels == nil {
+		out.Notify.Channels = []NotifyChannel{}
+	}
+	if out.Authentication == nil {
+		out.Authentication = []string{}
+	}
+	if out.RemoteBackends == nil {
+		out.RemoteBackends = []RemoteBackend{}
+	}
+}
+
+func cloneSettings(src Settings) Settings {
+	out := src
+	if src.General.AllowLAN != nil {
+		v := *src.General.AllowLAN
+		out.General.AllowLAN = &v
+	}
+	if src.General.IPv6 != nil {
+		v := *src.General.IPv6
+		out.General.IPv6 = &v
+	}
+	out.Authentication = append([]string{}, src.Authentication...)
+	out.RemoteBackends = append([]RemoteBackend{}, src.RemoteBackends...)
+	out.DNS.FakeIPFilter = append([]string{}, src.DNS.FakeIPFilter...)
+	out.DNS.DefaultNameserver = append([]string{}, src.DNS.DefaultNameserver...)
+	out.DNS.Nameserver = append([]string{}, src.DNS.Nameserver...)
+	out.DNS.Fallback = append([]string{}, src.DNS.Fallback...)
+	out.DNS.ProxyServerNameserver = append([]string{}, src.DNS.ProxyServerNameserver...)
+	out.DNS.FallbackFilterIPCIDR = append([]string{}, src.DNS.FallbackFilterIPCIDR...)
+	out.DNS.NameserverPolicy = cloneStringMap(src.DNS.NameserverPolicy)
+	out.TUN.RouteExcludeAddress = append([]string{}, src.TUN.RouteExcludeAddress...)
+	out.TUN.ExcludeInterface = append([]string{}, src.TUN.ExcludeInterface...)
+	out.Sniffer.SkipDomain = append([]string{}, src.Sniffer.SkipDomain...)
+	out.Notify.Channels = append([]NotifyChannel{}, src.Notify.Channels...)
+	normalizeSettings(&out)
+	return out
+}
+
+func cloneProfilesState(src ProfilesState) ProfilesState {
+	items := make([]Profile, len(src.Items))
+	for i, item := range src.Items {
+		cp := item
+		if item.UserInfo != nil {
+			ui := *item.UserInfo
+			cp.UserInfo = &ui
+		}
+		if len(item.SourceIDs) > 0 {
+			cp.SourceIDs = append([]string{}, item.SourceIDs...)
+		}
+		items[i] = cp
+	}
+	return ProfilesState{
+		ActiveID: src.ActiveID,
+		Items:    items,
+	}
+}
+
+func CloneOverrides(src Overrides) Overrides {
+	out := Overrides{
+		PrependRules:        append([]CustomRule{}, src.PrependRules...),
+		RuleSets:            append([]RuleSetBinding{}, src.RuleSets...),
+		YAMLOverride:        src.YAMLOverride,
+		ExtraYAMLOverrides:  append([]string{}, src.ExtraYAMLOverrides...),
+		ProxyPatches:        cloneStringMap(src.ProxyPatches),
+		DeletedProxies:      append([]string{}, src.DeletedProxies...),
+		GroupPatches:        cloneStringMap(src.GroupPatches),
+		DeletedGroups:       append([]string{}, src.DeletedGroups...),
+		GroupMemberAdds:     cloneStringSliceMap(src.GroupMemberAdds),
+		GroupMemberRemovals: cloneStringSliceMap(src.GroupMemberRemovals),
+	}
+	normalizeOverrides(&out)
+	return out
+}
+
+func cloneStringSliceMap(src map[string][]string) map[string][]string {
+	out := make(map[string][]string, len(src))
+	for k, v := range src {
+		out[k] = append([]string{}, v...)
+	}
+	return out
+}
+
+func cloneStringMap(src map[string]string) map[string]string {
+	out := make(map[string]string, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
 }
 
 func WriteFileAtomic(path string, content []byte, perm os.FileMode) error {
@@ -418,10 +931,93 @@ func WriteFileAtomic(path string, content []byte, perm os.FileMode) error {
 		return err
 	}
 	if err := os.Rename(tmpPath, path); err != nil {
+		if errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) {
+			// Fallback for Docker single-file bind mounts where rename over a mount point returns EBUSY/EXDEV.
+			if writeErr := writeInPlace(path, content, perm); writeErr != nil {
+				return writeErr
+			}
+			return nil
+		}
 		return err
 	}
 	cleanup = false
 	return nil
+}
+
+func writeInPlace(path string, content []byte, perm os.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// WriteReaderAtomic streams data from r to a temporary file and atomically replaces path,
+// falling back to in-place streaming copy on EBUSY/EXDEV (e.g. Docker bind-mounted files).
+func WriteReaderAtomic(path string, r io.Reader, perm os.FileMode) (int64, error) {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".glash-tmp-*")
+	if err != nil {
+		return 0, err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return 0, err
+	}
+	n, err := io.Copy(tmp, r)
+	if err != nil {
+		_ = tmp.Close()
+		return n, err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return n, err
+	}
+	if err := tmp.Close(); err != nil {
+		return n, err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		if errors.Is(err, syscall.EBUSY) || errors.Is(err, syscall.EXDEV) {
+			src, openErr := os.Open(tmpPath)
+			if openErr != nil {
+				return n, err
+			}
+			defer src.Close()
+			dst, dstErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+			if dstErr != nil {
+				return n, dstErr
+			}
+			copied, cpErr := io.Copy(dst, src)
+			if cpErr != nil {
+				_ = dst.Close()
+				return copied, cpErr
+			}
+			if syncErr := dst.Sync(); syncErr != nil {
+				_ = dst.Close()
+				return copied, syncErr
+			}
+			return copied, dst.Close()
+		}
+		return n, err
+	}
+	cleanup = false
+	return n, nil
 }
 
 func writeYAMLAtomic(path string, value any, perm os.FileMode) error {

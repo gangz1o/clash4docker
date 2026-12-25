@@ -50,30 +50,33 @@ func (p *Prober) ProbeConnectivity(ctx context.Context, proxyURL string, proxyRu
 	}
 	p.mu.Unlock()
 
-	results := make([]ConnectivityTarget, len(p.connectTargets))
-	var wg sync.WaitGroup
-	for i, target := range p.connectTargets {
-		wg.Add(1)
-		go func(idx int, t ConnectivityTarget) {
-			defer wg.Done()
-			results[idx] = probeSingleTarget(ctx, proxyURL, t)
-		}(i, target)
-	}
-	wg.Wait()
+	sfKey := fmt.Sprintf("connect:%s:%v", proxyURL, force)
+	res := p.sf.Do(sfKey, func() any {
+		results := make([]ConnectivityTarget, len(p.connectTargets))
+		var wg sync.WaitGroup
+		for i, target := range p.connectTargets {
+			wg.Add(1)
+			go func(idx int, t ConnectivityTarget) {
+				defer wg.Done()
+				results[idx] = probeSingleTarget(ctx, proxyURL, t)
+			}(i, target)
+		}
+		wg.Wait()
 
-	report := ConnectivityReport{
-		CheckedAt:    time.Now().UTC(),
-		ProxyRunning: true,
-		Items:        results,
-	}
+		report := ConnectivityReport{
+			CheckedAt:    time.Now().UTC(),
+			ProxyRunning: true,
+			Items:        results,
+		}
 
-	p.mu.Lock()
-	p.connectCache = &report
-	p.connectProxyKey = proxyURL
-	p.connectRunStatus = proxyRunning
-	p.mu.Unlock()
-
-	return report
+		p.mu.Lock()
+		p.connectCache = &report
+		p.connectProxyKey = proxyURL
+		p.connectRunStatus = proxyRunning
+		p.mu.Unlock()
+		return report
+	})
+	return res.(ConnectivityReport)
 }
 
 func probeSingleTarget(ctx context.Context, proxyURL string, target ConnectivityTarget) ConnectivityTarget {

@@ -66,16 +66,16 @@
 
 ## 极速开始（零环境变量）
 
-### 镜像标签选择（官方内核 / Smart 内核）
+### 镜像标签选择（官方内核 / Smart 内核 · Docker Hub & GHCR 双源同步）
 
-| 镜像标签 | 内核来源 | 架构与特性 |
+| 镜像标签（Docker Hub / GHCR） | 内核来源 | 架构与特性 |
 | --- | --- | --- |
-| `gangz1o/glash:latest` / `gangz1o/glash:3.1.0` | 官方 `MetaCubeX/mihomo` | `linux/amd64`（`amd64-compatible`）、`linux/arm64`、`linux/arm/v7` |
-| `gangz1o/glash:smart` / `gangz1o/glash:3.1.0-smart` | `vernesong/mihomo` Smart 内核 + 预置 `Model.bin` | 同上三架构，默认 `amd64-compatible` 兼容无 AVX2 老 CPU；启动自动部署 LightGBM `Model.bin`，支持 `type: smart` 与 Smart 频道在线更新 |
+| `gangz1o/glash:latest` / `ghcr.io/gangz1o/glash:latest` | 官方 `MetaCubeX/mihomo` | `linux/amd64`（`amd64-compatible`）、`linux/arm64`、`linux/arm/v7` |
+| `gangz1o/glash:smart` / `ghcr.io/gangz1o/glash:smart` | `vernesong/mihomo` Smart 内核 + 预置 `Model.bin` | 同上三架构，默认 `amd64-compatible` 兼容无 AVX2 老 CPU；启动自动部署 LightGBM `Model.bin`，支持 `type: smart` 与 Smart 频道在线更新 |
 
-> 如需使用 Smart 内核，只需将 compose 中的 `image:` 改为 `gangz1o/glash:smart` 即可；如需自行构建 `v1`/`v2`/`v3` 指令集镜像，可在构建时指定 `--build-arg MIHOMO_VARIANT=smart --build-arg MIHOMO_AMD64_LEVEL=v3`。
+> 如需使用 Smart 内核，只需将 compose 中的 `image:` 改为 `gangz1o/glash:smart`（或国内拉取更稳的 `ghcr.io/gangz1o/glash:smart`）即可；如需自行构建 `v1`/`v2`/`v3` 指令集镜像，可在构建时指定 `--build-arg MIHOMO_VARIANT=smart --build-arg MIHOMO_AMD64_LEVEL=v3`。
 
-### 方式一：Docker Compose（推荐）
+### 方式一：Docker Compose（推荐 · 全平台零报错首启）
 
 创建 `docker-compose.yml`（仓库内已提供同款 [`docker-compose.yml`](./docker-compose.yml)）：
 
@@ -83,8 +83,10 @@
 services:
   glash:
     image: gangz1o/glash:latest
+    # 国内可切换为：image: ghcr.io/gangz1o/glash:latest
     container_name: glash
     restart: unless-stopped
+    stop_grace_period: 15s
     ports:
       - '7890:7890' # HTTP 代理
       - '7891:7891' # SOCKS5 代理
@@ -94,12 +96,8 @@ services:
       - ./config:/root/.config/mihomo
     environment:
       - TZ=Asia/Shanghai
-    # 默认授予 TUN 所需权限（不在 Web 控制台开启 TUN 时无副作用）
-    # 如群晖 DSM / 无特权 LXC 等宿主机无 /dev/net/tun 导致启动失败，删除 devices 段即可
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
+    # 默认不强绑 /dev/net/tun，确保群晖 DSM / QNAP / 无特权 LXC 零报错开箱启动。
+    # 如需作为 NAS / Linux 旁路由透明网关（TUN + host 网络），请直接使用 docker-compose.gateway.yml。
     logging:
       driver: 'json-file'
       options:
@@ -120,16 +118,34 @@ docker logs -f glash
 docker run -d \
   --name glash \
   --restart unless-stopped \
+  --stop-timeout 15 \
+  --log-opt max-size=10m \
+  --log-opt max-file=3 \
   -p 7890:7890 \
   -p 7891:7891 \
   -p 7892:7892 \
   -p 9090:9090 \
   -v /path/to/config:/root/.config/mihomo \
   -e TZ=Asia/Shanghai \
-  --cap-add NET_ADMIN \
-  --device /dev/net/tun:/dev/net/tun \
   gangz1o/glash:latest
 ```
+
+> 如需在 `docker run` 下启用 TUN，附加 `--cap-add NET_ADMIN --cap-add NET_RAW --device /dev/net/tun:/dev/net/tun`（旁路由透明网关还需改用 `--network host` 并移除 `-p`）。
+
+### 方式三：透明网关 / 旁路由模板（NAS / Linux / OpenWrt）
+
+仓库已内置开箱即用的 [`docker-compose.gateway.yml`](./docker-compose.gateway.yml)（已预设 `network_mode: host`、`cap_add: [NET_ADMIN, NET_RAW]`、`/dev/net/tun` 与 `stop_grace_period: 15s`）：
+
+```bash
+# 1. 在宿主机开启内核 IP 转发（持久化请写入 /etc/sysctl.d/99-glash-gateway.conf）
+sudo sysctl -w net.ipv4.ip_forward=1
+sudo sysctl -w net.ipv6.conf.all.forwarding=1
+
+# 2. 启动旁路由透明网关容器
+docker compose -f docker-compose.gateway.yml up -d
+```
+
+> 若宿主机 53 端口已被 `systemd-resolved` / `dnsmasq` / `AdGuardHome` 占用，请保持 Mihomo DNS 监听在默认 `:1053` 并配合 TUN `dns-hijack`；Web 控制台「概览」页也会自动检测网络模式、IP 转发、nftables、53 端口双栈占用（自动排除 Mihomo 自身）并给出排查提示。
 
 ### 打开 Web 控制台完成初始化
 
@@ -229,7 +245,9 @@ v3 中几乎所有业务选项均已迁入 Web 控制台持久化保存，日常
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `TZ` | `Asia/Shanghai` | 容器时区，决定控制台定时任务（Cron）与日志时间 |
-| `GLASH_LISTEN` | `0.0.0.0:9090` | `glashd` 控制面与 Web UI 监听地址；`host` 模式下如需避开 9090 端口冲突可修改此值 |
+| `GLASH_LISTEN` | `:9090` | `glashd` 控制面与 Web UI 监听地址（默认 IPv4/IPv6 双栈）；`host` 模式下如需避开 9090 端口冲突可修改此值，内置 `HEALTHCHECK` 与 `update_sub.sh` 自动跟随 |
+| `GLASH_START_TIMEOUT` | `25s` | Mihomo 启动探活就绪超时（支持 `30s` 或纯秒数 `30`），低功耗 ARM/机械盘 NAS 加载大规则集时可适当调大 |
+| `GLASH_SETUP_TOKEN` | 空 | 可选的首次零配置初始化一次性保护口令（公网或不可信局域网部署推荐开启） |
 | `SAFE_PATHS` | 空 | 追加传给 Mihomo 的安全路径（多个容器内路径用冒号 `:` 分隔），仅在配置引用了额外挂载目录时需要 |
 | `CONFIG_DIR` / `MIHOMO_CONFIG_DIR` | `/root/.config/mihomo` | 配置文件与 `glash/` 控制面状态目录 |
 | `GLASH_INTERNAL_CTL` | `127.0.0.1:19090` | 内部 Mihomo Controller 隔离监听地址，通常无需修改 |
@@ -252,11 +270,12 @@ v3 中几乎所有业务选项均已迁入 Web 控制台持久化保存，日常
 
 ## TUN 模式与网络边界
 
-默认 [`docker-compose.yml`](./docker-compose.yml) 已授予 `NET_ADMIN` 并挂载 `/dev/net/tun`，打开 Web 控制台后可直接：
+默认 [`docker-compose.yml`](./docker-compose.yml) 为了兼容群晖 DSM / QNAP / 无特权 LXC 做到 100% 零报错首启，默认注释了 `devices: /dev/net/tun`；如需启用 TUN 透明代理或旁路由网关，推荐使用 [`docker-compose.gateway.yml`](./docker-compose.gateway.yml)（或在原 compose 中取消 `cap_add`/`devices` 注释），打开 Web 控制台后即可：
 - 在左侧悬浮栏一键开关 **TUN**；
-- 在 **「设置 → TUN 模式」** 持久化配置 `stack`（`mixed` / `system` / `gvisor`）、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route` 和 `mtu`。
+- 在 **「设置 → TUN 模式」** 持久化配置 `stack`（`mixed` / `system` / `gvisor`）、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route` 和 `mtu`；
+- 在 **「设置 → 基础与端口」** 中也可按需配置透明代理 `redir-port` / `tproxy-port`（常用 `7893` / `7894`）。
 
-控制台会自动探测 `/dev/net/tun` 设备与 `CAP_NET_ADMIN` 能力，权限缺失时会直接给出提示与对应 compose 片段。
+控制台会自动探测 `/dev/net/tun` 设备、`CAP_NET_ADMIN` / `CAP_NET_RAW` 能力、网络模式、宿主机 IPv4/IPv6 转发、nftables 及 53 端口双栈占用并给出针对性建议。
 
 ### Docker 网络边界说明
 
@@ -298,8 +317,8 @@ docker exec glash /app/update_sub.sh
 # 查看控制面持久化文件（纯 YAML/JSON，可直接备份）
 ls -la ./config/glash/
 
-# 使用 Mihomo 原生校验检查当前生效配置
-docker exec glash /app/mihomo -t -d /root/.config/mihomo -f /root/.config/mihomo/config.yaml
+# 使用当前生效的 Mihomo 内核原生校验配置（优先使用在线升级后的 glash/bin/mihomo，回退内置 /app/mihomo）
+docker exec glash sh -c 'BIN=/root/.config/mihomo/glash/bin/mihomo; [ -x "$BIN" ] || BIN=/app/mihomo; "$BIN" -t -d /root/.config/mihomo -f /root/.config/mihomo/config.yaml'
 
 # 兼容接口探活（若设置了访问密钥，请附加 Authorization 请求头）
 curl http://127.0.0.1:9090/version
@@ -314,13 +333,19 @@ curl -H 'Authorization: Bearer your-secret' http://127.0.0.1:9090/version
 ├── geoip.metadb / geosite.dat / country.mmdb
 ├── Model.bin                    # Smart 镜像变体自动部署的 LightGBM 模型文件
 └── glash/                       # v3 控制面专属数据（纯文件，兼容 NFS/SMB 挂载）
-    ├── settings.yaml            # 持久化设置（基础、端口、认证、DNS、TUN、密钥、远端后端）
-    ├── profiles.yaml            # 多订阅与本地配置元信息
-    ├── overrides.yaml           # 节点/策略组覆写、开源规则集绑定、自定义规则、YAML Merge
+    ├── .session-key             # 持久化的控制台会话签名密钥（容器重启不掉登录态）
+    ├── settings.yaml            # 持久化设置（基础、端口含 redir/tproxy、认证、DNS、TUN、Sniffer、通知、密钥、远端后端）
+    ├── profiles.yaml            # 多订阅、复合配置与本地配置元信息
+    ├── overrides.yaml           # 全局节点/策略组覆写、开源规则集绑定、自定义规则、YAML Merge
+    ├── profile-overrides/       # 按单个配置隔离/合并的独立覆写层
     ├── autoswitch.yaml          # 延迟 + IP 风控智能选路策略、评分记录与已选节点持久化
+    ├── proxy-icons.yaml         # 节点/策略组自定义图标映射
+    ├── devices.yaml             # 局域网设备别名与独立分流绑定
     ├── profiles/                # 各订阅/本地配置原始 YAML
     ├── snapshots/               # 最近 10 份历史配置快照
-    ├── bin/mihomo               # 在线升级后的持久化 Mihomo 内核（存在且版本不低于内置时优先使用）
+    ├── bin/
+    │   ├── mihomo               # 在线升级后的持久化 Mihomo 内核（优先于内置旧版本）
+    │   └── meta.json            # 在线升级内核版本、变体与安装时间元信息
     └── logs/events.jsonl        # 控制面与订阅更新审计日志
 ```
 

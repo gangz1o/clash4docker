@@ -1,3 +1,8 @@
+import { wsUrl } from '@/api/http';
+
+const BACKOFF_BASE_MS = 1000;
+const BACKOFF_MAX_MS = 30000;
+
 export function openMihomoStream<T>(
   backendId: string,
   endpoint: string,
@@ -7,14 +12,44 @@ export function openMihomoStream<T>(
   let closed = false;
   let ws: WebSocket | null = null;
   let timer: number | null = null;
+  let attempt = 0;
 
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const url = `${proto}//${window.location.host}/api/glash/mihomo/${encodeURIComponent(
-    backendId || 'local',
-  )}${endpoint}`;
+  const url = wsUrl(
+    `api/glash/mihomo/${encodeURIComponent(backendId || 'local')}${endpoint}`,
+  );
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  const detachAndClose = () => {
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+      ws.close();
+    }
+    ws = null;
+  };
+
+  const scheduleReconnect = () => {
+    if (closed || document.visibilityState === 'hidden') return;
+    clearTimer();
+    const exp = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** attempt);
+    const jitter = Math.round(exp * (0.15 * Math.random()));
+    attempt = Math.min(attempt + 1, 6);
+    timer = window.setTimeout(connect, exp + jitter);
+  };
 
   const connect = () => {
-    if (closed) return;
+    if (closed || document.visibilityState === 'hidden') return;
+    clearTimer();
+    detachAndClose();
     try {
       ws = new WebSocket(url);
     } catch {
@@ -23,36 +58,61 @@ export function openMihomoStream<T>(
       return;
     }
 
-    ws.onopen = () => onStatus?.(true);
-    ws.onmessage = (event) => {
+    const socket = ws;
+    socket.onopen = () => {
+      if (closed || ws !== socket) return;
+      attempt = 0;
+      onStatus?.(true);
+    };
+    socket.onmessage = (event) => {
+      if (closed || ws !== socket) return;
       try {
         onMessage(JSON.parse(event.data) as T);
       } catch {
         // ignore malformed frame
       }
     };
-    ws.onerror = () => {
+    socket.onerror = () => {
+      if (closed || ws !== socket) return;
       onStatus?.(false);
     };
-    ws.onclose = () => {
+    socket.onclose = () => {
+      if (ws === socket) ws = null;
+      if (closed) return;
       onStatus?.(false);
       scheduleReconnect();
     };
   };
 
-  const scheduleReconnect = () => {
+  const handleVisibility = () => {
     if (closed) return;
-    timer = window.setTimeout(connect, 2500);
+    if (document.visibilityState === 'hidden') {
+      clearTimer();
+      return;
+    }
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      attempt = 0;
+      connect();
+    }
   };
 
+  const handleOnline = () => {
+    if (closed || document.visibilityState === 'hidden') return;
+    if (!ws || ws.readyState === WebSocket.CLOSED) {
+      attempt = 0;
+      connect();
+    }
+  };
+
+  document.addEventListener('visibilitychange', handleVisibility);
+  window.addEventListener('online', handleOnline);
   connect();
 
   return () => {
     closed = true;
-    if (timer !== null) window.clearTimeout(timer);
-    if (ws) {
-      ws.onclose = null;
-      ws.close();
-    }
+    document.removeEventListener('visibilitychange', handleVisibility);
+    window.removeEventListener('online', handleOnline);
+    clearTimer();
+    detachAndClose();
   };
 }

@@ -84,12 +84,24 @@ export function GroupMembersPicker({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-ink">添加节点 / 分组</span>
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="筛选..."
-            className="h-7 w-40 text-xs"
-          />
+          <div className="relative w-44">
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="筛选..."
+              className="h-7 pr-7 text-xs"
+            />
+            {search ? (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="清空筛选"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
           {candidates.map((item) => (

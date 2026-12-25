@@ -1,14 +1,13 @@
+import type {
+  NetworkDiagnostics,
+  NotifySettings,
+  SmartSettings,
+  SnifferSettings,
+} from '@/types/ops';
 import type { RuleSetBinding } from '@/types/rulesets';
 
 export type AppMode = 'setup' | 'managed' | 'readonly';
-
-export type NavSection =
-  | 'overview'
-  | 'proxies'
-  | 'profiles'
-  | 'rules'
-  | 'activity'
-  | 'settings';
+export type NavSection = 'overview' | 'proxies' | 'profiles' | 'rules' | 'activity' | 'settings';
 
 export interface AuthStatus {
   authEnabled: boolean;
@@ -17,6 +16,7 @@ export interface AuthStatus {
   mode: AppMode;
   readOnly: boolean;
   version: string;
+  setupTokenRequired?: boolean;
 }
 
 export interface MihomoStatus {
@@ -26,18 +26,27 @@ export interface MihomoStatus {
   variant?: 'official' | 'smart' | string;
   startedAt?: string;
   lastError?: string;
+  restartCount?: number;
+  manualStopped?: boolean;
+  autoRestartPaused?: boolean;
+  recentStderr?: string[];
 }
 
 export interface EffectivePorts {
   http: number;
   socks: number;
   mixed: number;
+  redir?: number;
+  tproxy?: number;
 }
 
 export interface RuntimeSummary {
   dnsEnabled: boolean;
   dnsEnhancedMode?: string;
   proxyAuth: boolean;
+  snifferEnabled?: boolean;
+  redirPort?: number;
+  tproxyPort?: number;
 }
 
 export interface DiagnosticsReport {
@@ -52,6 +61,7 @@ export interface DiagnosticsReport {
     smartModel?: boolean;
   };
   hooksCount: number;
+  network?: NetworkDiagnostics;
 }
 
 export interface BackendSummary {
@@ -68,8 +78,9 @@ export interface SubscriptionUserInfo {
   expire: number;
 }
 
-export type ProfileType = 'subscription' | 'local';
+export type ProfileType = 'subscription' | 'local' | 'composite';
 export type ProxyStrategy = 'auto' | 'direct' | 'local' | 'external';
+export type OverrideMode = 'global' | 'isolated' | 'merged';
 
 export interface Profile {
   id: string;
@@ -80,6 +91,8 @@ export interface Profile {
   userAgent?: string;
   proxyStrategy?: ProxyStrategy;
   externalProxy?: string;
+  sourceIds?: string[];
+  overrideMode?: OverrideMode;
   updatedAt?: string;
   lastStatus?: string;
   lastError?: string;
@@ -116,17 +129,8 @@ export interface RemoteBackend {
 export interface Settings {
   initialized: boolean;
   secret: string;
-  general: {
-    mode: string;
-    allowLan: boolean | null;
-    ipv6: boolean | null;
-    logLevel: string;
-  };
-  ports: {
-    httpPort: number;
-    socksPort: number;
-    mixedPort: number;
-  };
+  general: { mode: string; allowLan: boolean | null; ipv6: boolean | null; logLevel: string };
+  ports: { httpPort: number; socksPort: number; mixedPort: number; redirPort?: number; tproxyPort?: number };
   authentication: string[];
   dns: {
     override: boolean;
@@ -152,16 +156,19 @@ export interface Settings {
     managed: boolean;
     enable: boolean;
     stack: string;
+    device?: string;
     autoRoute: boolean;
     autoRedirect: boolean;
     autoDetectInterface: boolean;
     strictRoute: boolean;
     mtu: number;
+    routeExcludeAddress?: string[];
+    excludeInterface?: string[];
   };
-  geodata: {
-    autoUpdateCron: string;
-    lastUpdatedAt?: string;
-  };
+  sniffer?: SnifferSettings;
+  smart?: SmartSettings;
+  geodata: { autoUpdateCron: string; lastUpdatedAt?: string; githubMirror?: string };
+  notify?: NotifySettings;
   remoteBackends: RemoteBackend[];
   legacyEnvImported: boolean;
   forceUnifiedDelayAndTcpConcurrent: boolean;
@@ -173,6 +180,7 @@ export interface CustomRule {
   type: string;
   payload: string;
   target: string;
+  noResolve?: boolean;
   comment?: string;
 }
 
@@ -226,6 +234,7 @@ export interface AuditEvent {
 
 export interface SetupRequest {
   secret: string;
+  setupToken?: string;
   profileName: string;
   profileType: ProfileType;
   subUrl: string;

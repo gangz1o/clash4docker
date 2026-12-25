@@ -15,10 +15,18 @@ func ensureMinimalScaffold(root *yaml.Node) error {
 			return err
 		}
 	}
+	if _, idx := findMapValue(root, "allow-lan"); idx < 0 {
+		if err := setMapScalar(root, "allow-lan", true); err != nil {
+			return err
+		}
+	}
 	if _, idx := findMapValue(root, "mode"); idx < 0 {
 		if err := setMapScalar(root, "mode", "rule"); err != nil {
 			return err
 		}
+	}
+	if err := ensureDefaultProfilePersistence(root); err != nil {
+		return err
 	}
 
 	proxyNames := extractProxyNames(root)
@@ -104,4 +112,32 @@ func extractProxyNames(root *yaml.Node) []string {
 		names = append(names, name)
 	}
 	return names
+}
+
+func ensureDefaultProfilePersistence(root *yaml.Node) error {
+	profileNode, _ := findMapValue(root, "profile")
+	if profileNode == nil {
+		return setMapScalar(root, "profile", map[string]any{
+			"store-selected": true,
+			"store-fake-ip":  true,
+		})
+	}
+	if profileNode.Kind == yaml.AliasNode && profileNode.Alias != nil {
+		profileNode = cloneNode(profileNode.Alias)
+		setMapValue(root, "profile", profileNode)
+	}
+	if profileNode.Kind != yaml.MappingNode {
+		return nil
+	}
+	if _, idx := findMapValue(profileNode, "store-selected"); idx < 0 {
+		if err := setMapScalar(profileNode, "store-selected", true); err != nil {
+			return err
+		}
+	}
+	if _, idx := findMapValue(profileNode, "store-fake-ip"); idx < 0 {
+		if err := setMapScalar(profileNode, "store-fake-ip", true); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -21,6 +21,7 @@ interface RuleProvidersCardProps {
   isLocalBackend: boolean;
   busyProvider: string;
   updatingAll: boolean;
+  updateProgress?: { done: number; total: number } | null;
   onInspect: (provider: RuleProvider, initialQuery?: string) => void;
   onUpdateProvider: (name: string) => Promise<void>;
   onUpdateAll: () => Promise<void>;
@@ -32,6 +33,7 @@ export function RuleProvidersCard({
   isLocalBackend,
   busyProvider,
   updatingAll,
+  updateProgress,
   onInspect,
   onUpdateProvider,
   onUpdateAll,
@@ -90,7 +92,11 @@ export function RuleProvidersCard({
         actions={
           <Button size="sm" disabled={updatingAll || Boolean(busyProvider)} onClick={() => void onUpdateAll()}>
             <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
-            {updatingAll ? '全部刷新中...' : '全部更新'}
+            {updatingAll
+              ? updateProgress
+                ? `更新中 ${updateProgress.done}/${updateProgress.total}`
+                : '全部刷新中...'
+              : '全部更新'}
           </Button>
         }
       />

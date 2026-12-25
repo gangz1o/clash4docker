@@ -105,6 +105,7 @@ func (l *Logger) loadExisting() {
 	defer f.Close()
 
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		var evt Event
 		if err := json.Unmarshal(scanner.Bytes(), &evt); err == nil && evt.Message != "" {
