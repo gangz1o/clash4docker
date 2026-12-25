@@ -20,7 +20,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/app"
 )
 
-var version = "3.1.0"
+var version = "3.2.0"
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "probe local glashd /healthz endpoint and exit")
