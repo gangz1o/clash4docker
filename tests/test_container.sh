@@ -49,8 +49,15 @@ cleanup() {
         docker rm --force "${cid}" >/dev/null 2>&1 || true
     done
 
-    if [ -n "${TEST_DIR}" ]; then
-        rm -rf "${TEST_DIR}"
+    if [ -n "${TEST_DIR}" ] && [ -d "${TEST_DIR}" ]; then
+        if ! rm -rf "${TEST_DIR}" 2>/dev/null; then
+            # Files written inside bind mounts by the root container process cannot be removed by
+            # non-root CI runners directly; clear them via the already-pulled image first.
+            docker run --rm --entrypoint sh \
+                --mount "type=bind,source=${TEST_DIR},target=/cleanup" \
+                "${IMAGE_TAG}" -c 'rm -rf /cleanup/* /cleanup/.[!.]* /cleanup/..?*' >/dev/null 2>&1 || true
+            rm -rf "${TEST_DIR}" || true
+        fi
     fi
     exit "${status}"
 }
