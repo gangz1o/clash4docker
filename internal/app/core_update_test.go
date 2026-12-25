@@ -52,6 +52,14 @@ func TestResolveInitialMihomoBinPrefersNewerVersion(t *testing.T) {
 	if bin != bundled || ver != "v1.20.0" {
 		t.Fatalf("newer bundled image: got (%s, %s), want (%s, v1.20.0)", bin, ver, bundled)
 	}
+
+	// 4. Container switched to Smart image while managed binary is official -> prefers bundled Smart binary.
+	writeFakeMihomo(t, bundled, "alpha-smart-15d3fbb")
+	writeFakeMihomo(t, managed, "v1.20.1")
+	bin, ver = resolveInitialMihomoBin(bundled, store)
+	if bin != bundled || ver != "alpha-smart-15d3fbb" {
+		t.Fatalf("variant switch to smart: got (%s, %s), want (%s, alpha-smart-15d3fbb)", bin, ver, bundled)
+	}
 }
 
 func TestBuildCoreUpdateInfoDetectsUpdate(t *testing.T) {

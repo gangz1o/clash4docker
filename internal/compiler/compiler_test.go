@@ -237,3 +237,114 @@ rules:
 		t.Fatalf("expected dns.enable=true auto-synthesized for TUN, got %+v", parsed["dns"])
 	}
 }
+
+func TestMixedPortDoesNotAffectRedirPort(t *testing.T) {
+	baseYAML := `
+mixed-port: 7890
+proxies: []
+rules:
+  - MATCH,DIRECT
+`
+	env, err := config.ParseLegacyEnv(func(k string) string {
+		if k == "MIXED_PORT" {
+			return "17892"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("ParseLegacyEnv failed: %v", err)
+	}
+	settings := config.DefaultSettings()
+	if err := env.ApplyToSettings(&settings); err != nil {
+		t.Fatalf("ApplyToSettings failed: %v", err)
+	}
+
+	c := New()
+	out, err := c.Compile(context.Background(), []byte(baseYAML), settings, config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		InternalCtl:    "127.0.0.1:19090",
+		InternalSecret: "tok",
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if parsed["mixed-port"] != 17892 {
+		t.Fatalf("expected mixed-port=17892, got %v", parsed["mixed-port"])
+	}
+	if _, hasRedir := parsed["redir-port"]; hasRedir {
+		t.Fatalf("MIXED_PORT must never set redir-port, got %v", parsed["redir-port"])
+	}
+}
+
+func TestCompileProbeListenerInjectionAndInventoryExclusion(t *testing.T) {
+	baseYAML := `
+mixed-port: 7892
+proxies:
+  - name: "HK-01"
+    type: ss
+    server: 127.0.0.1
+    port: 8388
+    cipher: aes-256-gcm
+    password: pass
+proxy-groups:
+  - name: "PROXY"
+    type: select
+    proxies:
+      - "HK-01"
+listeners:
+  - name: "custom-in"
+    type: mixed
+    listen: 0.0.0.0
+    port: 10808
+rules:
+  - MATCH,PROXY
+`
+	c := New()
+	out, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults:      true,
+		InternalCtl:         "127.0.0.1:19090",
+		InternalSecret:      "tok",
+		SkipMihomoTest:      true,
+		EnableProbeListener: true,
+		ProbePort:           17899,
+	})
+	if err != nil {
+		t.Fatalf("Compile with probe listener failed: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+
+	listeners, ok := parsed["listeners"].([]any)
+	if !ok || len(listeners) != 2 {
+		t.Fatalf("expected custom listener + probe listener, got %+v", parsed["listeners"])
+	}
+	foundProbeListener := false
+	for _, item := range listeners {
+		m := item.(map[string]any)
+		if m["name"] == ProbeListenerName && m["port"] == 17899 && m["proxy"] == ProbeGroupName {
+			foundProbeListener = true
+		}
+	}
+	if !foundProbeListener {
+		t.Fatalf("probe listener missing from compiled YAML: %+v", listeners)
+	}
+
+	inv, err := ExtractInventory(out, config.DefaultOverrides())
+	if err != nil {
+		t.Fatalf("ExtractInventory failed: %v", err)
+	}
+	for _, g := range inv.Groups {
+		if g.Name == ProbeGroupName {
+			t.Fatalf("internal probe group %q must be hidden from user inventory", ProbeGroupName)
+		}
+	}
+}

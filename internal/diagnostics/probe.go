@@ -14,6 +14,7 @@ type GeodataStatus struct {
 	GeoIPMetaDB bool `json:"geoipMetadb"`
 	GeoSiteDat  bool `json:"geositeDat"`
 	CountryMMDB bool `json:"countryMmdb"`
+	SmartModel  bool `json:"smartModel"`
 }
 
 type Report struct {
@@ -32,6 +33,7 @@ func Probe(configDir, hooksDir string, readOnly bool) Report {
 		GeoIPMetaDB: fileExists(filepath.Join(configDir, "geoip.metadb")),
 		GeoSiteDat:  fileExists(filepath.Join(configDir, "geosite.dat")),
 		CountryMMDB: fileExists(filepath.Join(configDir, "country.mmdb")),
+		SmartModel:  fileExists(filepath.Join(configDir, "Model.bin")),
 	}
 	return Report{
 		ConfigDirWritable: !readOnly,

@@ -102,6 +102,12 @@ func (s *Server) handleProtectedAPI(w http.ResponseWriter, r *http.Request) {
 		s.handleNetworkConnectivity(w, r)
 	case p == "/api/glash/network/purity":
 		s.handleNetworkPurity(w, r)
+	case p == "/api/glash/autoswitch":
+		s.handleAutoSwitchStatus(w, r)
+	case p == "/api/glash/autoswitch/policies":
+		s.handleAutoSwitchPoliciesRoot(w, r)
+	case strings.HasPrefix(p, "/api/glash/autoswitch/policies/"):
+		s.handleAutoSwitchPolicyItem(w, r)
 	case p == "/api/glash/maintenance/start":
 		s.handleStartMihomo(w, r)
 	case p == "/api/glash/maintenance/stop":

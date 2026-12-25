@@ -14,7 +14,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/app"
 )
 
-var version = "3.0.0"
+var version = "3.1.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags)

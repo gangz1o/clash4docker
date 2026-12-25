@@ -123,6 +123,8 @@ export interface KernelLogLine {
 }
 
 export interface CoreUpdateInfo {
+  variant?: 'official' | 'smart' | string;
+  smartModelInstalled?: boolean;
   currentVersion: string;
   latestVersion: string;
   updateAvailable: boolean;

@@ -181,4 +181,51 @@ func TestZeroEnvSetupAndAuthFlow(t *testing.T) {
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("expected 405 for GET core update, got %d", rec.Code)
 	}
+
+	// AutoSwitch policy CRUD endpoints require auth and validate input.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/autoswitch", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated autoswitch GET, got %d", rec.Code)
+	}
+
+	policyBody, _ := json.Marshal(map[string]any{
+		"name":            "AI 出口优选",
+		"enabled":         true,
+		"group":           "PROXY",
+		"nodeFilter":      "日本|新加坡",
+		"mode":            "risk_first",
+		"enableRiskCheck": true,
+		"riskProvider":    "auto",
+		"intervalMinutes": 15,
+		"minScoreDelta":   10,
+		"cooldownMinutes": 15,
+	})
+	req = httptest.NewRequest(http.MethodPut, "/api/glash/autoswitch/policies", bytes.NewReader(policyBody))
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on autoswitch PUT, got %d %s", rec.Code, rec.Body.String())
+	}
+	var savedResp struct {
+		Policy struct {
+			ID string `json:"id"`
+		} `json:"policy"`
+		Status struct {
+			ProbeEnabled bool `json:"probeEnabled"`
+		} `json:"status"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &savedResp); err != nil || savedResp.Policy.ID == "" || !savedResp.Status.ProbeEnabled {
+		t.Fatalf("unexpected autoswitch PUT response: %s", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/glash/autoswitch/policies/"+savedResp.Policy.ID, nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"probeEnabled":false`) {
+		t.Fatalf("unexpected autoswitch DELETE response: %d %s", rec.Code, rec.Body.String())
+	}
 }

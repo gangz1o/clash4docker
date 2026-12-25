@@ -21,21 +21,23 @@ import (
 const coreUpdateCacheTTL = 6 * time.Hour
 
 type CoreUpdateInfo struct {
-	CurrentVersion  string    `json:"currentVersion"`
-	LatestVersion   string    `json:"latestVersion"`
-	UpdateAvailable bool      `json:"updateAvailable"`
-	ReleaseURL      string    `json:"releaseUrl,omitempty"`
-	ReleaseNotes    string    `json:"releaseNotes,omitempty"`
-	PublishedAt     time.Time `json:"publishedAt,omitempty"`
-	AssetName       string    `json:"assetName,omitempty"`
-	AssetSize       int64     `json:"assetSize,omitempty"`
-	Platform        string    `json:"platform"`
-	BinaryPath      string    `json:"binaryPath"`
-	Source          string    `json:"source"` // "bundled" | "managed"
-	CanUpgrade      bool      `json:"canUpgrade"`
-	UpgradeBlocked  string    `json:"upgradeBlocked,omitempty"`
-	CheckedAt       time.Time `json:"checkedAt"`
-	CheckSource     string    `json:"checkSource,omitempty"`
+	Variant             string    `json:"variant"` // "official" | "smart"
+	SmartModelInstalled bool      `json:"smartModelInstalled"`
+	CurrentVersion      string    `json:"currentVersion"`
+	LatestVersion       string    `json:"latestVersion"`
+	UpdateAvailable     bool      `json:"updateAvailable"`
+	ReleaseURL          string    `json:"releaseUrl,omitempty"`
+	ReleaseNotes        string    `json:"releaseNotes,omitempty"`
+	PublishedAt         time.Time `json:"publishedAt,omitempty"`
+	AssetName           string    `json:"assetName,omitempty"`
+	AssetSize           int64     `json:"assetSize,omitempty"`
+	Platform            string    `json:"platform"`
+	BinaryPath          string    `json:"binaryPath"`
+	Source              string    `json:"source"` // "bundled" | "managed"
+	CanUpgrade          bool      `json:"canUpgrade"`
+	UpgradeBlocked      string    `json:"upgradeBlocked,omitempty"`
+	CheckedAt           time.Time `json:"checkedAt"`
+	CheckSource         string    `json:"checkSource,omitempty"`
 }
 
 type CoreUpgradeResult struct {
@@ -63,8 +65,26 @@ func resolveInitialMihomoBin(bundledBin string, store *config.Store) (string, st
 	if bundledVer == "" {
 		return managedPath, managedVer
 	}
-	if cmp, ok := mihomo.CompareVersions(managedVer, bundledVer); ok && cmp >= 0 {
-		return managedPath, managedVer
+	// If the container image switched core flavor (official <-> smart), always prefer the image's bundled binary.
+	envHint := os.Getenv("GLASH_CORE_VARIANT")
+	bundledVariant := mihomo.DetectCoreVariant(bundledVer, envHint)
+	managedVariant := mihomo.DetectCoreVariant(managedVer, "")
+	if bundledVariant != managedVariant {
+		return bundledBin, bundledVer
+	}
+	if cmp, ok := mihomo.CompareVersions(managedVer, bundledVer); ok {
+		if cmp >= 0 {
+			return managedPath, managedVer
+		}
+		return bundledBin, bundledVer
+	}
+	// Non-semver builds (e.g. alpha-smart-<hash>): prefer managed when strictly newer on disk.
+	if managedVer != bundledVer {
+		mInfo, err1 := os.Stat(managedPath)
+		bInfo, err2 := os.Stat(bundledBin)
+		if err1 == nil && err2 == nil && mInfo.ModTime().After(bInfo.ModTime()) {
+			return managedPath, managedVer
+		}
 	}
 	return bundledBin, bundledVer
 }
@@ -113,10 +133,23 @@ func (s *Service) coreBinarySource(binPath string) string {
 	return "bundled"
 }
 
+func (s *Service) coreVariant(ctx context.Context) string {
+	return mihomo.DetectCoreVariant(s.currentCoreVersion(ctx), os.Getenv("GLASH_CORE_VARIANT"))
+}
+
+func (s *Service) hasSmartModel() bool {
+	_, err := os.Stat(filepath.Join(s.opts.ConfigDir, "Model.bin"))
+	return err == nil
+}
+
 func (s *Service) buildCoreUpdateInfo(ctx context.Context, rel mihomo.ReleaseInfo, checkedAt time.Time) CoreUpdateInfo {
 	binPath := s.activeMihomoBin()
 	currentVer := s.currentCoreVersion(ctx)
 	latestVer := mihomo.NormalizeVersion(rel.TagName)
+	variant := s.coreVariant(ctx)
+	if rel.Variant != "" {
+		variant = rel.Variant
+	}
 
 	updateAvailable := false
 	if latestVer != "" && currentVer != "" {
@@ -131,34 +164,40 @@ func (s *Service) buildCoreUpdateInfo(ctx context.Context, rel mihomo.ReleaseInf
 
 	canUpgrade := true
 	blocked := ""
+	platformSupported := len(mihomo.AssetCandidates(runtime.GOOS, runtime.GOARCH, rel.TagName)) > 0
+	if variant == mihomo.CoreVariantSmart {
+		platformSupported = len(mihomo.SmartAssetPrefixes(runtime.GOOS, runtime.GOARCH)) > 0
+	}
 	switch {
 	case s.store.IsReadOnly():
 		canUpgrade = false
 		blocked = "只读挂载模式下不可在线替换内核"
-	case len(mihomo.AssetCandidates(runtime.GOOS, runtime.GOARCH, rel.TagName)) == 0:
+	case !platformSupported:
 		canUpgrade = false
 		blocked = fmt.Sprintf("暂不支持当前平台 (%s/%s) 在线更新", runtime.GOOS, runtime.GOARCH)
 	case rel.DownloadURL == "":
 		canUpgrade = false
-		blocked = "未在官方 Release 中找到匹配当前架构的内核包"
+		blocked = "未在对应 Release 中找到匹配当前架构的内核包"
 	}
 
 	return CoreUpdateInfo{
-		CurrentVersion:  currentVer,
-		LatestVersion:   latestVer,
-		UpdateAvailable: updateAvailable,
-		ReleaseURL:      rel.HTMLURL,
-		ReleaseNotes:    rel.Body,
-		PublishedAt:     rel.PublishedAt,
-		AssetName:       rel.AssetName,
-		AssetSize:       rel.AssetSize,
-		Platform:        runtime.GOOS + "/" + runtime.GOARCH,
-		BinaryPath:      binPath,
-		Source:          s.coreBinarySource(binPath),
-		CanUpgrade:      canUpgrade,
-		UpgradeBlocked:  blocked,
-		CheckedAt:       checkedAt,
-		CheckSource:     rel.CheckSource,
+		Variant:             variant,
+		SmartModelInstalled: s.hasSmartModel(),
+		CurrentVersion:      currentVer,
+		LatestVersion:       latestVer,
+		UpdateAvailable:     updateAvailable,
+		ReleaseURL:          rel.HTMLURL,
+		ReleaseNotes:        rel.Body,
+		PublishedAt:         rel.PublishedAt,
+		AssetName:           rel.AssetName,
+		AssetSize:           rel.AssetSize,
+		Platform:            runtime.GOOS + "/" + runtime.GOARCH,
+		BinaryPath:          binPath,
+		Source:              s.coreBinarySource(binPath),
+		CanUpgrade:          canUpgrade,
+		UpgradeBlocked:      blocked,
+		CheckedAt:           checkedAt,
+		CheckSource:         rel.CheckSource,
 	}
 }
 
@@ -208,7 +247,13 @@ func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
 	latestVer := mihomo.NormalizeVersion(rel.TagName)
 
 	if prevVer != "" && latestVer != "" {
-		if cmp, ok := mihomo.CompareVersions(prevVer, latestVer); ok && cmp >= 0 {
+		sameOrNewer := false
+		if cmp, ok := mihomo.CompareVersions(prevVer, latestVer); ok {
+			sameOrNewer = cmp >= 0
+		} else {
+			sameOrNewer = prevVer == latestVer
+		}
+		if sameOrNewer {
 			now := time.Now().UTC()
 			s.coreMu.Lock()
 			relCopy := rel
@@ -333,17 +378,18 @@ func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
 }
 
 func (s *Service) fetchLatestCoreRelease(ctx context.Context, timeout time.Duration) (mihomo.ReleaseInfo, error) {
+	variant := s.coreVariant(ctx)
 	if s.supervisor.Status().Running {
 		if proxyURL := s.localHTTPProxyURL(); proxyURL != "" {
 			if client := newHTTPClient(proxyURL, timeout); client != nil {
-				if rel, err := mihomo.CheckLatestRelease(ctx, client, runtime.GOOS, runtime.GOARCH); err == nil {
+				if rel, err := mihomo.CheckLatestReleaseForVariant(ctx, client, runtime.GOOS, runtime.GOARCH, variant); err == nil {
 					return rel, nil
 				}
 			}
 		}
 	}
 	directClient := newHTTPClient("", timeout)
-	return mihomo.CheckLatestRelease(ctx, directClient, runtime.GOOS, runtime.GOARCH)
+	return mihomo.CheckLatestReleaseForVariant(ctx, directClient, runtime.GOOS, runtime.GOARCH, variant)
 }
 
 func (s *Service) downloadCoreWithFallback(ctx context.Context, dlURL, expectedSHA256, destDir string) (string, error) {

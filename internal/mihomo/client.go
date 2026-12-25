@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -14,6 +16,15 @@ import (
 type VersionInfo struct {
 	Version string `json:"version"`
 	Meta    bool   `json:"meta"`
+}
+
+type ProxyInfo struct {
+	Name   string   `json:"name"`
+	Type   string   `json:"type"`
+	Now    string   `json:"now"`
+	All    []string `json:"all"`
+	Alive  bool     `json:"alive"`
+	Hidden bool     `json:"hidden"`
 }
 
 type Client struct {
@@ -112,6 +123,97 @@ func (c *Client) PatchConfig(ctx context.Context, patch map[string]any) error {
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("PATCH /configs HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
+
+func (c *Client) GetProxies(ctx context.Context) (map[string]ProxyInfo, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, "/proxies", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return nil, fmt.Errorf("GET /proxies HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var payload struct {
+		Proxies map[string]ProxyInfo `json:"proxies"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16*1024*1024)).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if payload.Proxies == nil {
+		payload.Proxies = map[string]ProxyInfo{}
+	}
+	return payload.Proxies, nil
+}
+
+func (c *Client) TestProxyDelay(ctx context.Context, name, testURL string, timeoutMs int) (int, error) {
+	if timeoutMs <= 0 {
+		timeoutMs = 5000
+	}
+	if testURL == "" {
+		testURL = "https://www.gstatic.com/generate_204"
+	}
+	q := url.Values{}
+	q.Set("timeout", strconv.Itoa(timeoutMs))
+	q.Set("url", testURL)
+	endpoint := "/proxies/" + url.PathEscape(name) + "/delay?" + q.Encode()
+
+	req, err := c.newRequest(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return 0, err
+	}
+	clientTimeout := time.Duration(timeoutMs+3000) * time.Millisecond
+	httpCli := &http.Client{
+		Timeout:   clientTimeout,
+		Transport: c.httpClient.Transport,
+	}
+	resp, err := httpCli.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return 0, fmt.Errorf("delay probe HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var payload struct {
+		Delay int `json:"delay"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&payload); err != nil {
+		return 0, err
+	}
+	if payload.Delay <= 0 {
+		return 0, fmt.Errorf("delay probe returned non-positive latency")
+	}
+	return payload.Delay, nil
+}
+
+func (c *Client) SelectProxy(ctx context.Context, group, node string) error {
+	payload, err := json.Marshal(map[string]string{"name": node})
+	if err != nil {
+		return err
+	}
+	endpoint := "/proxies/" + url.PathEscape(group)
+	req, err := c.newRequest(ctx, http.MethodPut, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("PUT %s HTTP %d: %s", endpoint, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return nil
 }

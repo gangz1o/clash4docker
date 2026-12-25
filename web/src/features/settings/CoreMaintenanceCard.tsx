@@ -16,17 +16,21 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
 
   const currentVersion = overview?.mihomo.version || info?.currentVersion || '未检测到';
   const running = Boolean(overview?.mihomo.running);
+  const isSmart = (info?.variant || overview?.mihomo.variant) === 'smart';
+  const modelReady = Boolean(info?.smartModelInstalled ?? overview?.diagnostics.geodata.smartModel);
   const sourceLabel =
     info?.source === 'managed' ? '持久化在线更新' : info?.source === 'bundled' ? '镜像内置' : '--';
 
   return (
     <Card>
       <CardHeader
-        title="Mihomo 内核版本"
+        title={isSmart ? 'Mihomo Smart 内核版本' : 'Mihomo 内核版本'}
         description={
           info?.checkedAt
             ? `上次检测：${formatRelativeTime(info.checkedAt)} · 在线更新会先执行 SHA256 校验与配置试跑，失败自动回滚`
-            : '在线检测 MetaCubeX/mihomo 官方 Release，并支持一键下载校验与无缝切换'
+            : isSmart
+              ? '在线检测 vernesong/mihomo Smart 预发布内核，并配套 LightGBM Model.bin'
+              : '在线检测 MetaCubeX/mihomo 官方 Release，并支持一键下载校验与无缝切换'
         }
         actions={
           <div className="flex items-center gap-2 flex-wrap">
@@ -61,14 +65,15 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
         <div className="rounded-card bg-well p-3 space-y-1">
           <div className="text-xs text-quiet">当前版本</div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className="mono font-semibold text-ink">{currentVersion}</span>
+            {isSmart ? <Badge tone="ai">Smart</Badge> : null}
             <Badge tone={running ? 'ok' : 'err'}>{running ? '运行中' : '未运行'}</Badge>
           </div>
         </div>
 
         <div className="rounded-card bg-well p-3 space-y-1">
-          <div className="text-xs text-quiet">官方最新版本</div>
+          <div className="text-xs text-quiet">{isSmart ? 'Smart 最新版本' : '官方最新版本'}</div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="mono font-semibold text-ink">
               {info?.latestVersion || (checking ? '检测中...' : '--')}
@@ -86,6 +91,11 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="mono font-medium text-ink">{info?.platform || '--'}</span>
             <span className="text-xs text-ink-2">{sourceLabel}</span>
+            {isSmart ? (
+              <Badge tone={modelReady ? 'ok' : 'warn'} size="xs">
+                {modelReady ? 'Model.bin 就绪' : '缺少 Model.bin'}
+              </Badge>
+            ) : null}
           </div>
         </div>
       </div>

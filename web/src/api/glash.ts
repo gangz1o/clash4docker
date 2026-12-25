@@ -12,6 +12,11 @@ import type {
   SetupRequest,
   SnapshotMeta,
 } from '@/types/glash';
+import type {
+  AutoSwitchPolicy,
+  AutoSwitchRunResult,
+  AutoSwitchStatus,
+} from '@/types/autoswitch';
 import type { CoreUpdateInfo, CoreUpgradeResult } from '@/types/mihomo';
 import type {
   ConnectivityReport,
@@ -187,6 +192,22 @@ export const glashApi = {
     const qs = params.toString();
     return apiRequest<PurityReport>(`/api/glash/network/purity${qs ? `?${qs}` : ''}`);
   },
+  getAutoSwitch: () => apiRequest<AutoSwitchStatus>('/api/glash/autoswitch'),
+  saveAutoSwitchPolicy: (policy: Partial<AutoSwitchPolicy>) =>
+    apiRequest<{ policy: AutoSwitchPolicy; status: AutoSwitchStatus }>(
+      '/api/glash/autoswitch/policies',
+      { method: 'PUT', body: JSON.stringify(policy) },
+    ),
+  deleteAutoSwitchPolicy: (id: string) =>
+    apiRequest<AutoSwitchStatus>(
+      `/api/glash/autoswitch/policies/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    ),
+  runAutoSwitchPolicy: (id: string, dryRun = false) =>
+    apiRequest<AutoSwitchRunResult>(
+      `/api/glash/autoswitch/policies/${encodeURIComponent(id)}/run${dryRun ? '?dryRun=1' : ''}`,
+      { method: 'POST' },
+    ),
   exportBackup: () => apiRequest<Record<string, unknown>>('/api/glash/maintenance/backup'),
   importBackup: (bundle: Record<string, unknown>) =>
     apiRequest<Overview>('/api/glash/maintenance/backup', {

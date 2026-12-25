@@ -165,4 +165,42 @@ printf '%s\n' "${ro_overview}" | grep -q '"readOnly":true' || die "expected read
 printf '%s\n' "${ro_overview}" | grep -q '"running":true' || die "expected Mihomo running in readOnly mode"
 printf 'Scenario 3 passed: read-only single file mount verified\n'
 
+# ==================== 场景 4 (仅 Smart 变体): Model.bin 自动安装与 type: smart 验证 ====================
+image_env=$(docker image inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "${IMAGE_TAG}" 2>/dev/null || true)
+if printf '%s\n' "${image_env}" | grep -qx 'GLASH_CORE_VARIANT=smart'; then
+    SMART_DIR="${TEST_DIR}/smart"
+    mkdir -p "${SMART_DIR}"
+    cat <<'EOF' > "${SMART_DIR}/config.yaml"
+mixed-port: 7892
+allow-lan: true
+mode: rule
+proxies:
+  - name: dummy-socks
+    type: socks5
+    server: 127.0.0.1
+    port: 1080
+proxy-groups:
+  - name: SMART-AUTO
+    type: smart
+    uselightgbm: true
+    proxies:
+      - dummy-socks
+rules:
+  - MATCH,SMART-AUTO
+EOF
+    SMART_CID=$(docker create \
+        --network none \
+        --mount "type=bind,source=${SMART_DIR},target=/root/.config/mihomo" \
+        "${IMAGE_TAG}")
+    CONTAINERS+=("${SMART_CID}")
+    docker start "${SMART_CID}" >/dev/null
+    wait_healthy "${SMART_CID}"
+
+    smart_overview=$(docker exec "${SMART_CID}" wget -q -O - http://127.0.0.1:9090/api/glash/overview)
+    printf '%s\n' "${smart_overview}" | grep -q '"running":true' || die "expected Smart Mihomo running: ${smart_overview}"
+    printf '%s\n' "${smart_overview}" | grep -q '"variant":"smart"' || die "expected variant=smart in overview: ${smart_overview}"
+    printf '%s\n' "${smart_overview}" | grep -q '"smartModel":true' || die "expected Model.bin installed in Smart variant: ${smart_overview}"
+    printf 'Scenario 4 passed: Smart core variant (type: smart + Model.bin) verified\n'
+fi
+
 printf 'All container smoke tests passed: %s\n' "${IMAGE_TAG}"

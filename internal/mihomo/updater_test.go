@@ -23,12 +23,23 @@ func TestNormalizeAndCompareVersions(t *testing.T) {
 		{"Meta v1.19.33", "v1.19.33"},
 		{"1.19.34", "v1.19.34"},
 		{"v1.20.0-alpha.1", "v1.20.0-alpha.1"},
-		{"Mihomo Meta alpha-a1b2c3d linux arm64", "alpha-a1b2c3d"},
+		{"Mihomo Meta alpha-a1b2c3d linux arm64 with go1.26.10", "alpha-a1b2c3d"},
+		{"Mihomo Meta alpha-smart-15d3fbb linux arm64 with go1.26.12 Wed Dec 23 04:58:13 UTC 2026", "alpha-smart-15d3fbb"},
 	}
 	for _, tc := range cases {
 		if got := NormalizeVersion(tc.raw); got != tc.want {
 			t.Errorf("NormalizeVersion(%q) = %q, want %q", tc.raw, got, tc.want)
 		}
+	}
+
+	if got := DetectCoreVariant("alpha-smart-15d3fbb", ""); got != CoreVariantSmart {
+		t.Errorf("DetectCoreVariant(smart) = %q, want %q", got, CoreVariantSmart)
+	}
+	if got := DetectCoreVariant("v1.19.33", ""); got != CoreVariantOfficial {
+		t.Errorf("DetectCoreVariant(official) = %q, want %q", got, CoreVariantOfficial)
+	}
+	if got := DetectCoreVariant("", "smart"); got != CoreVariantSmart {
+		t.Errorf("DetectCoreVariant(env hint) = %q, want %q", got, CoreVariantSmart)
 	}
 
 	cmpCases := []struct {
@@ -157,5 +168,45 @@ func TestDownloadAndExtractGzipAndProbeVersion(t *testing.T) {
 	ver := ProbeBinaryVersion(context.Background(), tmpPath)
 	if ver != "v1.19.99" {
 		t.Fatalf("ProbeBinaryVersion() = %q, want v1.19.99", ver)
+	}
+}
+
+func TestCheckSmartReleaseViaAPI(t *testing.T) {
+	origSmart := smartAPITagURL
+	t.Cleanup(func() { smartAPITagURL = origSmart })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"tag_name":     "Prerelease-Alpha",
+			"html_url":     "https://github.com/vernesong/mihomo/releases/tag/Prerelease-Alpha",
+			"body":         "Mihomo Alpha with Smart Group",
+			"published_at": "2026-12-23T05:00:00Z",
+			"assets": []map[string]any{
+				{
+					"name":                 "mihomo-linux-amd64-v3-alpha-smart-99aa11b.gz",
+					"browser_download_url": "https://example.invalid/v3.gz",
+					"size":                 25000000,
+				},
+				{
+					"name":                 "mihomo-linux-amd64-compatible-alpha-smart-99aa11b.gz",
+					"browser_download_url": "https://example.invalid/compat.gz",
+					"size":                 25600000,
+					"digest":               "sha256:cafebabe",
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	smartAPITagURL = srv.URL
+	rel, err := CheckLatestReleaseForVariant(context.Background(), srv.Client(), "linux", "amd64", CoreVariantSmart)
+	if err != nil {
+		t.Fatalf("CheckLatestReleaseForVariant(smart) failed: %v", err)
+	}
+	if rel.Variant != CoreVariantSmart || rel.TagName != "alpha-smart-99aa11b" {
+		t.Fatalf("unexpected smart release: %+v", rel)
+	}
+	if rel.AssetName != "mihomo-linux-amd64-compatible-alpha-smart-99aa11b.gz" || rel.SHA256 != "cafebabe" {
+		t.Fatalf("expected compatible asset to win priority: %+v", rel)
 	}
 }

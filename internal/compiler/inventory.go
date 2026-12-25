@@ -106,7 +106,7 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 				continue
 			}
 			name := readStrKey(item, "name")
-			if name == "" {
+			if name == "" || name == ProbeGroupName {
 				continue
 			}
 			rawItem, _ := encodeMappingNode(item)

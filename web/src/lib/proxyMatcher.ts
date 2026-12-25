@@ -67,7 +67,7 @@ export function stripLeadingDecorEmoji(name: string): string {
 
 function categoryFromType(nodeType?: string): ProxyCategory {
   const t = (nodeType ?? '').toLowerCase();
-  if (t === 'urltest') return 'auto';
+  if (t === 'urltest' || t === 'smart') return 'auto';
   if (t === 'selector') return 'select';
   if (t === 'fallback') return 'fallback';
   if (t === 'loadbalance') return 'balance';
@@ -101,7 +101,7 @@ export function protocolTone(type?: string): ProtocolToneKey {
   if (t.includes('vmess')) return 'vmess';
   if (t.includes('tuic') || t.includes('anytls')) return 'tuic';
   if (t.includes('wireguard') || t === 'wg') return 'wg';
-  if (t === 'urltest') return 'urltest';
+  if (t === 'urltest' || t === 'smart') return 'urltest';
   if (t === 'selector') return 'selector';
   if (t === 'fallback') return 'fallback';
   if (t === 'loadbalance') return 'balance';
@@ -120,6 +120,7 @@ export function protocolLabel(type?: string): string {
     Hysteria2: 'HY2',
     WireGuard: 'WG',
     URLTest: 'URLTest',
+    Smart: 'Smart',
     LoadBalance: 'Balance',
   };
   return map[type] ?? type;

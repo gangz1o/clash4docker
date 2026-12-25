@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useAppSession } from '@/context/AppSessionContext';
 import { AllNodesTable } from '@/features/proxies/AllNodesTable';
+import { AutoSwitchPanel } from '@/features/proxies/AutoSwitchPanel';
 import { GroupEditorDrawer } from '@/features/proxies/GroupEditorDrawer';
 import { NodeEditorDrawer } from '@/features/proxies/NodeEditorDrawer';
 import { ProxyGroupCard } from '@/features/proxies/ProxyGroupCard';
@@ -14,8 +15,13 @@ import { ProxyProvidersPanel } from '@/features/proxies/ProxyProvidersPanel';
 import { useProxiesData } from '@/features/proxies/useProxiesData';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
 
-type ViewMode = 'groups' | 'nodes';
-const VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
+type ViewMode = 'groups' | 'nodes' | 'autoswitch';
+const LOCAL_VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
+  { value: 'groups', label: '策略组视图' },
+  { value: 'nodes', label: '全部节点' },
+  { value: 'autoswitch', label: '智能选路' },
+];
+const REMOTE_VIEW_OPTIONS: { value: ViewMode; label: string }[] = [
   { value: 'groups', label: '策略组视图' },
   { value: 'nodes', label: '全部节点' },
 ];
@@ -34,8 +40,12 @@ export function ProxiesPage() {
     item: null,
   });
 
-  const canEdit = activeBackendId === 'local' && !overview?.readOnly;
+  const isLocal = activeBackendId === 'local';
+  const canEdit = isLocal && !overview?.readOnly;
   const data = useProxiesData(activeBackendId);
+  const selectorGroups = data.groups.filter((g) => g.type === 'Selector').map((g) => g.name);
+  const viewOptions = isLocal ? LOCAL_VIEW_OPTIONS : REMOTE_VIEW_OPTIONS;
+  const effectiveView: ViewMode = !isLocal && view === 'autoswitch' ? 'groups' : view;
 
   return (
     <div className="space-y-4">
@@ -65,31 +75,39 @@ export function ProxiesPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <SegmentedControl options={VIEW_OPTIONS} value={view} onChange={setView} />
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative w-52">
-            <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="搜索节点或服务器..."
-              className="pl-8 h-8 text-xs"
-            />
+        <SegmentedControl options={viewOptions} value={effectiveView} onChange={setView} />
+        {effectiveView !== 'autoswitch' ? (
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative w-52">
+              <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="搜索节点或服务器..."
+                className="pl-8 h-8 text-xs"
+              />
+            </div>
+            {effectiveView === 'groups' ? (
+              <Button
+                size="sm"
+                variant={sortByDelay ? 'primary' : 'secondary'}
+                onClick={() => setSortByDelay((v) => !v)}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5" />
+                按延迟排序
+              </Button>
+            ) : null}
           </div>
-          {view === 'groups' ? (
-            <Button
-              size="sm"
-              variant={sortByDelay ? 'primary' : 'secondary'}
-              onClick={() => setSortByDelay((v) => !v)}
-            >
-              <ArrowUpDown className="w-3.5 h-3.5" />
-              按延迟排序
-            </Button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
 
-      {view === 'nodes' ? (
+      {effectiveView === 'autoswitch' ? (
+        <AutoSwitchPanel
+          selectorGroups={selectorGroups}
+          readOnly={Boolean(overview?.readOnly)}
+          onSwitched={data.loadData}
+        />
+      ) : effectiveView === 'nodes' ? (
         <AllNodesTable
           proxies={data.inventory.proxies}
           deletedProxies={data.inventory.deletedProxies}

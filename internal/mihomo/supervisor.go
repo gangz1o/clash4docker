@@ -16,6 +16,7 @@ type Status struct {
 	Running   bool      `json:"running"`
 	PID       int       `json:"pid"`
 	Version   string    `json:"version"`
+	Variant   string    `json:"variant,omitempty"`
 	StartedAt time.Time `json:"startedAt,omitempty"`
 	LastError string    `json:"lastError,omitempty"`
 }

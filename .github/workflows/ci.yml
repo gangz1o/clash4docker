@@ -123,6 +123,20 @@ jobs:
       - name: Run AMD64 container smoke test
         run: bash tests/test_container.sh clash4docker-ci:amd64
 
+      - name: Build AMD64 Smart variant image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: |
+            MIHOMO_VARIANT=smart
+          tags: clash4docker-ci:amd64-smart
+          load: true
+          push: false
+
+      - name: Run AMD64 Smart variant smoke test
+        run: bash tests/test_container.sh clash4docker-ci:amd64-smart
+
   build:
     name: Build ${{ matrix.platform }}
     needs:

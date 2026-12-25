@@ -38,9 +38,8 @@ function buildGroupYAML(
   if (type !== 'select') {
     lines.push(`url: ${JSON.stringify(url || 'https://www.gstatic.com/generate_204')}`);
     lines.push(`interval: ${interval || 300}`);
-    if (type === 'url-test' && tolerance > 0) {
-      lines.push(`tolerance: ${tolerance}`);
-    }
+    if (type === 'url-test' && tolerance > 0) lines.push(`tolerance: ${tolerance}`);
+    if (type === 'smart') lines.push('uselightgbm: true');
   }
   if (useProviders.length > 0) {
     lines.push('use:');
@@ -216,6 +215,7 @@ export function GroupEditorDrawer({
                   <option value="url-test">url-test（自动测速）</option>
                   <option value="fallback">fallback（故障转移）</option>
                   <option value="load-balance">load-balance（负载均衡）</option>
+                  <option value="smart">smart（Smart 内核智能选路）</option>
                 </Select>
               </Field>
             </div>

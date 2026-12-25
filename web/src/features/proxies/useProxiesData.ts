@@ -5,7 +5,8 @@ import { useToast } from '@/context/ToastContext';
 import type { GroupItemSummary, Inventory, ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode, ProxyProvider } from '@/types/mihomo';
 
-const GROUP_TYPES = new Set(['Selector', 'URLTest', 'Fallback', 'LoadBalance']);
+const GROUP_TYPES = new Set(['Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Smart']);
+const HIDDEN_INTERNAL_GROUPS = new Set(['GLOBAL', '__glash_probe__']);
 
 export function useProxiesData(backendId: string) {
   const { push } = useToast();
@@ -60,7 +61,11 @@ export function useProxiesData(backendId: string) {
 
   const groups = useMemo(() => {
     const all = Object.values(proxies).filter(
-      (p) => GROUP_TYPES.has(p.type) && Array.isArray(p.all) && p.all.length > 0 && p.name !== 'GLOBAL',
+      (p) =>
+        GROUP_TYPES.has(p.type) &&
+        Array.isArray(p.all) &&
+        p.all.length > 0 &&
+        !HIDDEN_INTERNAL_GROUPS.has(p.name),
     );
     const order = new Map<string, number>();
     inventory.groups.forEach((g, idx) => order.set(g.name, idx));

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/gangz1o/clash4docker/internal/audit"
+	"github.com/gangz1o/clash4docker/internal/autoswitch"
 	"github.com/gangz1o/clash4docker/internal/compiler"
 	"github.com/gangz1o/clash4docker/internal/config"
 	"github.com/gangz1o/clash4docker/internal/diagnostics"
@@ -82,10 +83,11 @@ type SetupRequest struct {
 }
 
 type BackupBundle struct {
-	ExportedAt time.Time            `json:"exportedAt"`
-	Settings   config.Settings      `json:"settings"`
-	Profiles   config.ProfilesState `json:"profiles"`
-	Overrides  config.Overrides     `json:"overrides"`
+	ExportedAt time.Time                `json:"exportedAt"`
+	Settings   config.Settings          `json:"settings"`
+	Profiles   config.ProfilesState     `json:"profiles"`
+	Overrides  config.Overrides         `json:"overrides"`
+	AutoSwitch *config.AutoSwitchConfig `json:"autoSwitch,omitempty"`
 }
 
 type Service struct {
@@ -94,6 +96,7 @@ type Service struct {
 	compiler       *compiler.Compiler
 	supervisor     *mihomo.Supervisor
 	scheduler      *scheduler.Scheduler
+	autoSwitch     *autoswitch.Engine
 	ruleBrowser    *rulesets.Browser
 	ruleInspector  *rulesets.ProviderInspector
 	prober         *netprobe.Prober
@@ -177,6 +180,7 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 	if initialCoreVer != "" {
 		svc.supervisor.SetKnownVersion(initialCoreVer)
 	}
+	svc.autoSwitch = autoswitch.NewEngine(store, svc.supervisor, svc.prober, auditLog)
 	return svc, nil
 }
 
@@ -310,6 +314,7 @@ func (s *Service) Bootstrap(ctx context.Context) error {
 	s.appMode = config.AppModeSetup
 	s.audit.Info("bootstrap", "首次零配置启动，等待在浏览器初始化向导中完成配置")
 	s.scheduler.Start()
+	s.autoSwitch.Start()
 	return nil
 }
 
@@ -325,6 +330,7 @@ func (s *Service) bootstrapFromState(ctx context.Context) error {
 	if !settings.Initialized && !s.store.HasRuntimeConfig() && len(profiles.Items) == 0 {
 		s.appMode = config.AppModeSetup
 		s.scheduler.Start()
+		s.autoSwitch.Start()
 		return nil
 	}
 
@@ -332,14 +338,19 @@ func (s *Service) bootstrapFromState(ctx context.Context) error {
 	if s.store.HasRuntimeConfig() {
 		if err := s.supervisor.Start(ctx); err != nil {
 			s.audit.Error("bootstrap", "现有 config.yaml 启动失败: "+err.Error())
+		} else {
+			s.autoSwitch.RestorePersistedSelections(ctx)
 		}
 	} else if profiles.ActiveID != "" {
 		if err := s.compileAndApplyActiveLocked(ctx, "启动恢复编译", false); err != nil {
 			s.audit.Error("bootstrap", "启动编译激活配置失败: "+err.Error())
+		} else {
+			s.autoSwitch.RestorePersistedSelections(ctx)
 		}
 	}
 	s.syncScheduler()
 	s.scheduler.Start()
+	s.autoSwitch.Start()
 	return nil
 }
 
@@ -411,6 +422,7 @@ func (s *Service) bootstrapMigrateV2(ctx context.Context) error {
 
 	s.syncScheduler()
 	s.scheduler.Start()
+	s.autoSwitch.Start()
 	return nil
 }
 
@@ -458,6 +470,7 @@ func (s *Service) bootstrapLegacySubscription(ctx context.Context, profileID str
 }
 
 func (s *Service) Shutdown() {
+	s.autoSwitch.Stop()
 	s.scheduler.Stop()
 	_ = s.supervisor.Stop()
 }
@@ -505,6 +518,9 @@ func (s *Service) GetOverview() Overview {
 		})
 	}
 
+	mihomoStatus := s.supervisor.Status()
+	mihomoStatus.Variant = mihomo.DetectCoreVariant(mihomoStatus.Version, os.Getenv("GLASH_CORE_VARIANT"))
+
 	return Overview{
 		Version:        s.version,
 		Mode:           s.AppMode(),
@@ -512,7 +528,7 @@ func (s *Service) GetOverview() Overview {
 		Initialized:    s.store.IsReadOnly() || settings.Initialized,
 		AuthEnabled:    s.ActiveSecret() != "",
 		ActiveProfile:  active,
-		Mihomo:         s.supervisor.Status(),
+		Mihomo:         mihomoStatus,
 		Ports:          ports,
 		Runtime:        rtSummary,
 		Diagnostics:    diagnostics.Probe(s.opts.ConfigDir, s.opts.HooksDir, s.store.IsReadOnly()),
@@ -998,6 +1014,9 @@ func (s *Service) UpdateGeodata(ctx context.Context) error {
 		"geosite.dat":  "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat",
 		"country.mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb",
 	}
+	if s.coreVariant(ctx) == mihomo.CoreVariantSmart || s.hasSmartModel() {
+		files["Model.bin"] = mihomo.SmartModelDownloadURL
+	}
 
 	transport := &http.Transport{Proxy: nil}
 	if s.supervisor.Status().Running {
@@ -1048,11 +1067,13 @@ func (s *Service) ExportBackup() (BackupBundle, error) {
 	if err != nil {
 		return BackupBundle{}, err
 	}
+	asCfg, _ := s.store.LoadAutoSwitch()
 	return BackupBundle{
 		ExportedAt: time.Now().UTC(),
 		Settings:   settings,
 		Profiles:   profiles,
 		Overrides:  overrides,
+		AutoSwitch: &asCfg,
 	}, nil
 }
 
@@ -1071,6 +1092,11 @@ func (s *Service) ImportBackup(ctx context.Context, bundle BackupBundle) error {
 	}
 	if err := s.store.SaveOverrides(bundle.Overrides); err != nil {
 		return err
+	}
+	if bundle.AutoSwitch != nil {
+		if err := s.store.SaveAutoSwitch(*bundle.AutoSwitch); err != nil {
+			return err
+		}
 	}
 	s.syncScheduler()
 	s.audit.Info("backup", "已导入控制面配置备份")
@@ -1155,15 +1181,25 @@ func (s *Service) compileBytes(ctx context.Context, raw []byte, settings config.
 }
 
 func (s *Service) compilerOptions(runHooks bool) compiler.Options {
+	enableProbe := false
+	probePort := config.DefaultAutoSwitchProbePort
+	if !s.store.IsReadOnly() {
+		if asCfg, err := s.store.LoadAutoSwitch(); err == nil {
+			enableProbe = asCfg.HasEnabledRiskPolicy()
+			probePort = asCfg.EffectiveProbePort()
+		}
+	}
 	return compiler.Options{
-		EnsureDefaults: true,
-		RunHooks:       runHooks,
-		HooksDir:       s.opts.HooksDir,
-		InternalCtl:    s.internalCtl,
-		InternalSecret: s.internalSecret,
-		MihomoBin:      s.activeMihomoBin(),
-		ConfigDir:      s.opts.ConfigDir,
-		SafePaths:      s.legacyEnv.SafePaths,
+		EnsureDefaults:      true,
+		RunHooks:            runHooks,
+		HooksDir:            s.opts.HooksDir,
+		InternalCtl:         s.internalCtl,
+		InternalSecret:      s.internalSecret,
+		MihomoBin:           s.activeMihomoBin(),
+		ConfigDir:           s.opts.ConfigDir,
+		SafePaths:           s.legacyEnv.SafePaths,
+		EnableProbeListener: enableProbe,
+		ProbePort:           probePort,
 	}
 }
 
@@ -1260,6 +1296,52 @@ func (s *Service) RestartMihomo(ctx context.Context) error {
 	s.prober.InvalidateCache()
 	s.audit.Info("mihomo", "已重启 Mihomo 内核")
 	return nil
+}
+
+func (s *Service) GetAutoSwitchStatus() (autoswitch.StatusSnapshot, error) {
+	return s.autoSwitch.Status()
+}
+
+func (s *Service) SaveAutoSwitchPolicy(ctx context.Context, policy config.AutoSwitchPolicy) (config.AutoSwitchPolicy, autoswitch.StatusSnapshot, error) {
+	saved, probeChanged, err := s.autoSwitch.SavePolicy(policy)
+	if err != nil {
+		return config.AutoSwitchPolicy{}, autoswitch.StatusSnapshot{}, err
+	}
+	if probeChanged {
+		s.opMu.Lock()
+		profiles, _ := s.store.LoadProfiles()
+		if profiles.ActiveID != "" {
+			if err := s.compileAndApplyActiveLocked(ctx, "更新智能选路探测通道", false); err != nil {
+				s.opMu.Unlock()
+				return saved, autoswitch.StatusSnapshot{}, fmt.Errorf("策略已保存，但重载探测通道失败: %w", err)
+			}
+		}
+		s.opMu.Unlock()
+	}
+	s.audit.Info("autoswitch", fmt.Sprintf("智能选路策略「%s」已保存（目标组：%s）", saved.Name, saved.Group))
+	st, err := s.autoSwitch.Status()
+	return saved, st, err
+}
+
+func (s *Service) DeleteAutoSwitchPolicy(ctx context.Context, policyID string) (autoswitch.StatusSnapshot, error) {
+	probeChanged, err := s.autoSwitch.DeletePolicy(policyID)
+	if err != nil {
+		return autoswitch.StatusSnapshot{}, err
+	}
+	if probeChanged {
+		s.opMu.Lock()
+		profiles, _ := s.store.LoadProfiles()
+		if profiles.ActiveID != "" {
+			_ = s.compileAndApplyActiveLocked(ctx, "移除智能选路探测通道", false)
+		}
+		s.opMu.Unlock()
+	}
+	s.audit.Info("autoswitch", "已删除智能选路策略 "+policyID)
+	return s.autoSwitch.Status()
+}
+
+func (s *Service) RunAutoSwitchPolicy(ctx context.Context, policyID string, dryRun bool) (autoswitch.RunResult, error) {
+	return s.autoSwitch.RunPolicy(ctx, policyID, dryRun)
 }
 
 func (s *Service) ProbeEgress(ctx context.Context, force bool) netprobe.EgressReport {

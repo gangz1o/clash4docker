@@ -25,7 +25,10 @@ const (
 	maxCoreArchiveBytes = 128 * 1024 * 1024
 	maxCoreBinaryBytes  = 200 * 1024 * 1024
 	maxReleaseNotesLen  = 2000
-	updaterUserAgent    = "glash-core-updater/3.0"
+	updaterUserAgent    = "glash-core-updater/3.1"
+
+	CoreVariantOfficial = "official"
+	CoreVariantSmart    = "smart"
 )
 
 var (
@@ -33,12 +36,18 @@ var (
 	githubWebLatestURL    = "https://github.com/MetaCubeX/mihomo/releases/latest"
 	githubDownloadBaseURL = "https://github.com/MetaCubeX/mihomo/releases/download"
 
-	semverRe = regexp.MustCompile(`v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?`)
-	alphaRe  = regexp.MustCompile(`alpha-[0-9a-fA-F]+`)
+	smartAPITagURL       = "https://api.github.com/repos/vernesong/mihomo/releases/tags/Prerelease-Alpha"
+	SmartModelDownloadURL = "https://github.com/vernesong/mihomo/releases/download/LightGBM-Model/Model.bin"
+
+	goToolchainSuffixRe = regexp.MustCompile(`(?i)\bwith\s+go\d+\.\d+(?:\.\d+)?`)
+	smartAlphaRe        = regexp.MustCompile(`alpha-smart-[0-9a-fA-F]+`)
+	semverRe            = regexp.MustCompile(`v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?`)
+	alphaRe             = regexp.MustCompile(`alpha-[0-9a-fA-F]+`)
 )
 
-// ReleaseInfo describes the latest official MetaCubeX/mihomo release.
+// ReleaseInfo describes the latest official or Smart Mihomo release.
 type ReleaseInfo struct {
+	Variant     string    `json:"variant,omitempty"` // "official" | "smart"
 	TagName     string    `json:"tagName"`
 	HTMLURL     string    `json:"htmlUrl"`
 	Body        string    `json:"body,omitempty"`
@@ -48,6 +57,17 @@ type ReleaseInfo struct {
 	AssetSize   int64     `json:"assetSize,omitempty"`
 	SHA256      string    `json:"sha256,omitempty"`
 	CheckSource string    `json:"checkSource"` // "github-api" | "github-redirect"
+}
+
+// DetectCoreVariant returns "smart" when the version string or environment hint indicates Smart core.
+func DetectCoreVariant(version, envHint string) string {
+	if strings.Contains(strings.ToLower(version), "smart") {
+		return CoreVariantSmart
+	}
+	if strings.EqualFold(strings.TrimSpace(envHint), CoreVariantSmart) {
+		return CoreVariantSmart
+	}
+	return CoreVariantOfficial
 }
 
 type githubReleasePayload struct {
@@ -82,20 +102,25 @@ func ProbeBinaryVersion(ctx context.Context, binaryPath string) string {
 	return NormalizeVersion(string(out))
 }
 
-// NormalizeVersion extracts a canonical version token such as "v1.19.33" or "alpha-abc123".
+// NormalizeVersion extracts a canonical version token such as "v1.19.33", "alpha-smart-15d3fbb", or "alpha-abc123".
 func NormalizeVersion(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
-	if m := semverRe.FindStringSubmatch(trimmed); len(m) >= 4 {
+	// Strip Go toolchain suffix (e.g. "with go1.26.12") so semverRe never mistakes the Go version for Mihomo's version.
+	cleaned := goToolchainSuffixRe.ReplaceAllString(trimmed, "")
+	if m := smartAlphaRe.FindString(cleaned); m != "" {
+		return m
+	}
+	if m := semverRe.FindStringSubmatch(cleaned); len(m) >= 4 {
 		v := fmt.Sprintf("v%s.%s.%s", m[1], m[2], m[3])
 		if len(m) >= 5 && m[4] != "" {
 			v += "-" + m[4]
 		}
 		return v
 	}
-	if m := alphaRe.FindString(trimmed); m != "" {
+	if m := alphaRe.FindString(cleaned); m != "" {
 		return m
 	}
 	return trimmed
@@ -203,6 +228,111 @@ func AssetCandidates(goos, goarch, tag string) []string {
 		}
 	}
 	return nil
+}
+
+// SmartAssetPrefixes returns preferred filename prefixes for vernesong/mihomo Smart prerelease assets.
+func SmartAssetPrefixes(goos, goarch string) []string {
+	switch goos {
+	case "linux":
+		switch goarch {
+		case "amd64":
+			return []string{
+				"mihomo-linux-amd64-compatible-alpha-smart-",
+				"mihomo-linux-amd64-v1-alpha-smart-",
+				"mihomo-linux-amd64-alpha-smart-",
+			}
+		case "arm64":
+			return []string{"mihomo-linux-arm64-alpha-smart-"}
+		case "arm":
+			return []string{"mihomo-linux-armv7-alpha-smart-"}
+		case "386":
+			return []string{"mihomo-linux-386-alpha-smart-"}
+		}
+	case "darwin":
+		switch goarch {
+		case "arm64":
+			return []string{"mihomo-darwin-arm64-alpha-smart-"}
+		case "amd64":
+			return []string{
+				"mihomo-darwin-amd64-compatible-alpha-smart-",
+				"mihomo-darwin-amd64-v1-alpha-smart-",
+				"mihomo-darwin-amd64-alpha-smart-",
+			}
+		}
+	}
+	return nil
+}
+
+// CheckLatestReleaseForVariant checks either the official MetaCubeX release or vernesong Smart prerelease.
+func CheckLatestReleaseForVariant(ctx context.Context, client *http.Client, goos, goarch, variant string) (ReleaseInfo, error) {
+	if strings.EqualFold(strings.TrimSpace(variant), CoreVariantSmart) {
+		return checkSmartReleaseViaAPI(ctx, client, goos, goarch)
+	}
+	info, err := CheckLatestRelease(ctx, client, goos, goarch)
+	if err != nil {
+		return ReleaseInfo{}, err
+	}
+	info.Variant = CoreVariantOfficial
+	return info, nil
+}
+
+func checkSmartReleaseViaAPI(ctx context.Context, client *http.Client, goos, goarch string) (ReleaseInfo, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, smartAPITagURL, nil)
+	if err != nil {
+		return ReleaseInfo{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", updaterUserAgent)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return ReleaseInfo{}, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return ReleaseInfo{}, fmt.Errorf("Smart 内核 GitHub API HTTP %d", resp.StatusCode)
+	}
+
+	var payload githubReleasePayload
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4*1024*1024)).Decode(&payload); err != nil {
+		return ReleaseInfo{}, fmt.Errorf("解析 Smart Release 数据失败: %w", err)
+	}
+
+	info := ReleaseInfo{
+		Variant:     CoreVariantSmart,
+		TagName:     strings.TrimSpace(payload.TagName),
+		HTMLURL:     strings.TrimSpace(payload.HTMLURL),
+		Body:        truncateRunes(strings.TrimSpace(payload.Body), maxReleaseNotesLen),
+		PublishedAt: payload.PublishedAt,
+		CheckSource: "github-api",
+	}
+
+	prefixes := SmartAssetPrefixes(goos, goarch)
+	for _, prefix := range prefixes {
+		for _, asset := range payload.Assets {
+			if !strings.HasPrefix(asset.Name, prefix) || !strings.HasSuffix(asset.Name, ".gz") {
+				continue
+			}
+			if asset.BrowserDownloadURL == "" {
+				continue
+			}
+			info.AssetName = asset.Name
+			info.DownloadURL = asset.BrowserDownloadURL
+			info.AssetSize = asset.Size
+			if ver := smartAlphaRe.FindString(asset.Name); ver != "" {
+				info.TagName = ver
+			}
+			if strings.HasPrefix(strings.ToLower(asset.Digest), "sha256:") {
+				info.SHA256 = strings.ToLower(strings.TrimSpace(asset.Digest[len("sha256:"):]))
+			}
+			return info, nil
+		}
+	}
+	return info, nil
 }
 
 // CheckLatestRelease fetches the latest MetaCubeX/mihomo release via GitHub API,

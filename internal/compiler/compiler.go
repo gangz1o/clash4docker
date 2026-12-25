@@ -11,15 +11,17 @@ import (
 )
 
 type Options struct {
-	EnsureDefaults bool
-	RunHooks       bool
-	HooksDir       string
-	InternalCtl    string
-	InternalSecret string
-	MihomoBin      string
-	ConfigDir      string
-	SafePaths      string
-	SkipMihomoTest bool
+	EnsureDefaults      bool
+	RunHooks            bool
+	HooksDir            string
+	InternalCtl         string
+	InternalSecret      string
+	MihomoBin           string
+	ConfigDir           string
+	SafePaths           string
+	SkipMihomoTest      bool
+	EnableProbeListener bool
+	ProbePort           int
 }
 
 type Compiler struct{}
@@ -74,6 +76,12 @@ func (c *Compiler) Compile(
 			return nil, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
 		}
 		deepMergeMapping(root, overrideRoot)
+	}
+
+	if opts.EnableProbeListener {
+		if err := applyProbeListener(root, opts.ProbePort); err != nil {
+			return nil, fmt.Errorf("注入隔离探测监听器失败: %w", err)
+		}
 	}
 
 	if opts.InternalCtl != "" {

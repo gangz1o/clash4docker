@@ -34,6 +34,7 @@ export function MihomoCorePopover({
 
   const sourceLabel =
     info?.source === 'managed' ? '在线更新' : info?.source === 'bundled' ? '镜像内置' : null;
+  const isSmart = info?.variant === 'smart' || currentVersion.toLowerCase().includes('smart');
 
   return (
     <div
@@ -44,7 +45,12 @@ export function MihomoCorePopover({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-sm font-semibold text-ink">
           <Cpu className="w-4 h-4 text-brand-ink shrink-0" />
-          <span>Mihomo 内核</span>
+          <span>{isSmart ? 'Mihomo Smart' : 'Mihomo 内核'}</span>
+          {isSmart ? (
+            <Badge tone="ai" size="xs">
+              Smart
+            </Badge>
+          ) : null}
           {running && pid ? (
             <span className="text-2xs font-normal text-quiet mono">PID {pid}</span>
           ) : null}

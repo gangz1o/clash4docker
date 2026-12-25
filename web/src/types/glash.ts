@@ -23,6 +23,7 @@ export interface MihomoStatus {
   running: boolean;
   pid: number;
   version: string;
+  variant?: 'official' | 'smart' | string;
   startedAt?: string;
   lastError?: string;
 }
@@ -48,6 +49,7 @@ export interface DiagnosticsReport {
     geoipMetadb: boolean;
     geositeDat: boolean;
     countryMmdb: boolean;
+    smartModel?: boolean;
   };
   hooksCount: number;
 }

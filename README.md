@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./docs/assets/logo.svg" alt="glash Logo" width="96" height="96" />
+  <img src="./web/public/icon-512.png" alt="glash Logo" width="96" height="96" />
   <h1>Clash for Docker（glash v3）</h1>
   <p>面向 Docker / NAS / 居家服务器的 <b>Mihomo 一体化代理控制中心</b><br/>内置 Go 控制面（<code>glashd</code>）· 全新自研极简 Web 控制台 · 官方 <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a> 内核</p>
   <p>
@@ -44,9 +44,10 @@
 | **零环境变量开箱** | 空目录启动不报错、不重启循环；打开 `:9090` 自动进入初始化向导，同源反代免填后端地址与 Secret，彻底消除 HTTPS 下的 Mixed Content 问题。 |
 | **运行概览与网络诊断** | 实时上下行吞吐曲线、流量构成占比、多站连通性并发测试、**代理/直连双栈出口 IP 对比与 IPv6 泄露评估**、**出口 IP 纯净度/机房风险按需检测**、DNS 诊断、快捷代理地址复制与容器权限自检。 |
 | **实时控制与内核升级** | 左侧悬浮栏（支持 `Cmd/Ctrl + B` 展开收起）集成 **代理总开关**（关代理不断控制台）、**TUN 快捷开关**、**Mihomo 内核在线检测与一键升级**（下载校验 + `mihomo -t` 试跑 + 失败自动回滚）、模式切换与浅/深色主题。 |
-| **代理与节点在线编排** | 支持策略组视图与全部节点视图、节点/全组并发测速、按延迟排序、策略组/节点自定义图标；**页面内直接增删改任意节点与策略组**（内置 VLESS/HY2/SS/Trojan/SOCKS5 模板、成员顺序可视化编排），修改以覆写层落盘、订阅更新不丢失，随时一键恢复默认。 |
+| **代理、编排与智能选路** | 支持策略组视图（含 Smart 组）、全部节点视图与 **延迟 + IP 风控智能选路**（均衡/风控优先/延迟优先/自定义权重，支持内置 IP 纯净度与可选 `ping0.cc`，通过独立隔离通道探测零干扰业务组，带滞回阈值、冷却防抖、高风控熔断与重启恢复）；**页面内直接增删改任意节点与策略组**，覆写层持久化落盘、订阅更新不丢失。 |
 | **多订阅与智能补全** | 管理多个远程订阅与本地 YAML 自由切换，自动解析 `Subscription-Userinfo` 流量与到期时间；**原生兼容 Sub-Store 纯节点列表（`proxies:`-only）**，自动补全端口、策略组与国内/局域网基础分流；独立配置 5 段 Cron、下载通道和 User-Agent；自动留存最近 **10 份配置快照** 一键回滚。 |
 | **开源规则库与规则检索** | 内置 **MetaCubeX 官方 `.mrs`（2,300+）**、**blackmatrix7 全量应用库（660+）**、**Loyalsoldier 经典集** 与自定义 URL 引入，支持同步 GitHub 全量索引、引入前在线预览（`.mrs` 自动拉同名 `.list`）、一键绑定策略组；支持**跨全部本地规则集穿透检索**（含二进制 `.mrs` 自动解码）；支持可视化置顶规则（内置 PT 直连模板）与 YAML Merge 深度覆写。 |
+| **Smart 内核镜像变体** | 除标准官方镜像（`:latest`）外，原生提供 **Smart 内核镜像（`:smart` / `:<version>-smart`）**：集成 `vernesong/mihomo` Smart 内核 + 预打包 `LightGBM Model.bin`，默认采用 `amd64-compatible`（兼容 Ivy Bridge 等无 AVX2 CPU）+ `arm64` + `armv7`，支持 `type: smart` 与 Smart 频道在线更新。 |
 | **连接、日志与运维** | WebSocket 实时连接表（搜索、暂停、单条/全部断开、详情抽屉）；双视角日志（Mihomo 内核实时日志 + `glashd` 控制面审计日志）；持久化设置中心（基础/端口/多账号认证/DNS/TUN/密钥/远端 Mihomo 后端）；GeoData 一键/定时更新、控制面配置 JSON 备份与迁移。 |
 | **平滑兼容 v2** | 继续沿用 `/root/.config/mihomo` 挂载路径、支持 `:ro` 只读单文件挂载、首次升级自动导入旧版环境变量、保留 `/app/hooks.d` 与 `/app/update_sub.sh` 兼容入口；支持 `linux/amd64`、`linux/arm64`、`linux/arm/v7`。 |
 
@@ -64,6 +65,15 @@
 ---
 
 ## 极速开始（零环境变量）
+
+### 镜像标签选择（官方内核 / Smart 内核）
+
+| 镜像标签 | 内核来源 | 架构与特性 |
+| --- | --- | --- |
+| `gangz1o/glash:latest` / `gangz1o/glash:3.1.0` | 官方 `MetaCubeX/mihomo` | `linux/amd64`（`amd64-compatible`）、`linux/arm64`、`linux/arm/v7` |
+| `gangz1o/glash:smart` / `gangz1o/glash:3.1.0-smart` | `vernesong/mihomo` Smart 内核 + 预置 `Model.bin` | 同上三架构，默认 `amd64-compatible` 兼容无 AVX2 老 CPU；启动自动部署 LightGBM `Model.bin`，支持 `type: smart` 与 Smart 频道在线更新 |
+
+> 如需使用 Smart 内核，只需将 compose 中的 `image:` 改为 `gangz1o/glash:smart` 即可；如需自行构建 `v1`/`v2`/`v3` 指令集镜像，可在构建时指定 `--build-arg MIHOMO_VARIANT=smart --build-arg MIHOMO_AMD64_LEVEL=v3`。
 
 ### 方式一：Docker Compose（推荐）
 
@@ -302,10 +312,12 @@ curl -H 'Authorization: Bearer your-secret' http://127.0.0.1:9090/version
 /root/.config/mihomo/
 ├── config.yaml                  # 最终编译产物（供 Mihomo 加载）
 ├── geoip.metadb / geosite.dat / country.mmdb
+├── Model.bin                    # Smart 镜像变体自动部署的 LightGBM 模型文件
 └── glash/                       # v3 控制面专属数据（纯文件，兼容 NFS/SMB 挂载）
     ├── settings.yaml            # 持久化设置（基础、端口、认证、DNS、TUN、密钥、远端后端）
     ├── profiles.yaml            # 多订阅与本地配置元信息
     ├── overrides.yaml           # 节点/策略组覆写、开源规则集绑定、自定义规则、YAML Merge
+    ├── autoswitch.yaml          # 延迟 + IP 风控智能选路策略、评分记录与已选节点持久化
     ├── profiles/                # 各订阅/本地配置原始 YAML
     ├── snapshots/               # 最近 10 份历史配置快照
     ├── bin/mihomo               # 在线升级后的持久化 Mihomo 内核（存在且版本不低于内置时优先使用）
@@ -403,7 +415,8 @@ internal/
 ├── api/                    # HTTP/WS 控制面接口、鉴权、本机/远端 Mihomo 反代、静态资源 embed
 ├── app/                    # 启动引导、v2 自动迁移、内核在线升级、事务编排与快照回滚
 ├── audit/                  # 结构化控制面与订阅审计日志
-├── compiler/               # yaml.v3 AST 编译、纯节点自动补全、节点/策略组/规则集覆写、hooks.d 与 mihomo -t 校验
+├── autoswitch/             # 延迟 + 出口 IP 风控综合评分与防抖智能切换引擎
+├── compiler/               # yaml.v3 AST 编译、纯节点自动补全、隔离探测通道、节点/策略组/规则集覆写、hooks.d 与 mihomo -t 校验
 ├── config/                 # 原子化 YAML 持久化存储与 v2 环境变量兼容解析
 ├── diagnostics/            # 容器权限、TUN、只读卷与 GeoData 自检
 ├── mihomo/                 # Mihomo 子进程托管器、内部 Controller 客户端与官方 Release 升级器

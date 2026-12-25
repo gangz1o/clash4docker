@@ -14,6 +14,16 @@ jobs:
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: official
+            tag_suffix: ""
+            rolling_tag: latest
+          - variant: smart
+            tag_suffix: "-smart"
+            rolling_tag: smart
 
     steps:
       - name: Checkout repository
@@ -30,8 +40,6 @@ jobs:
           echo "new_version=$NEW_VERSION" >> $GITHUB_OUTPUT
           echo "new_tag=${{ github.event.release.tag_name }}" >> $GITHUB_OUTPUT
 
-      # 注意：这里删除了原来的 'Create and push new tag' 步骤
-
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -44,17 +52,20 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push Docker image
+      - name: Build and push ${{ matrix.variant }} Docker image
         uses: docker/build-push-action@v5
         with:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
+          build-args: |
+            GLASH_VERSION=${{ steps.version.outputs.new_version }}
+            MIHOMO_VARIANT=${{ matrix.variant }}
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.new_version }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ matrix.rolling_tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.version.outputs.new_version }}${{ matrix.tag_suffix }}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.new_version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.variant }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
