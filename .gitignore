@@ -8,3 +8,14 @@ config.yaml
 .idea/
 .vscode/
 *.swp
+
+# Go build outputs
+/glashd
+*.test
+coverage.out
+
+# Frontend build outputs
+web/node_modules/
+web/dist/
+internal/api/webdist/*
+!internal/api/webdist/index.html

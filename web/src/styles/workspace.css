@@ -1,0 +1,104 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./theme.css";
+@import "./pills.css";
+@import "./shell.css";
+@import "./rail-controls.css";
+@import "./proxies.css";
+@import "./overview.css";
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--shell);
+    color: var(--ink);
+    font-family: var(--ff-sans);
+    font-size: var(--fs-base);
+    line-height: var(--lh-base);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--line);
+  }
+}
+
+@layer components {
+  .surface-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    box-shadow: var(--sh-card);
+  }
+
+  .btn-primary {
+    background: var(--ink);
+    color: var(--canvas);
+    border-color: transparent;
+  }
+  .btn-primary:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+
+  .data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-sm);
+  }
+
+  .data-table th {
+    text-align: left;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    letter-spacing: 0.02em;
+    color: var(--quiet);
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+
+  .data-table td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+    vertical-align: middle;
+  }
+
+  .data-table tbody tr:hover {
+    background: var(--shell);
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mono {
+    font-family: var(--ff-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .inspector-drawer {
+    animation: drawer-in 0.18s var(--ease) both;
+    box-shadow: var(--sh-drawer);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspector-drawer {
+    animation: none !important;
+  }
+}

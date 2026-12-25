@@ -1,0 +1,94 @@
+@layer components {
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-pill);
+    flex-shrink: 0;
+  }
+  .status-dot.is-ok { background: var(--st-ok-dot); }
+  .status-dot.is-warn { background: var(--st-warn-dot); }
+  .status-dot.is-err { background: var(--st-err-dot); }
+  .status-dot.is-info { background: var(--st-info-dot); }
+  .status-dot.is-ai { background: var(--st-ai-dot); }
+  .status-dot.is-mute { background: var(--faint); }
+
+  .instrument-panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    box-shadow: var(--sh-card);
+    overflow: hidden;
+  }
+
+  .egress-hero-band {
+    background: linear-gradient(180deg, var(--hero-wash) 0%, transparent 100%);
+  }
+
+  .hairline-select {
+    height: var(--h-pill-md);
+    padding: 0 8px;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--card);
+    color: var(--ink);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    cursor: pointer;
+    transition: border-color 0.15s var(--ease);
+  }
+  .hairline-select:hover {
+    border-color: var(--ink-2);
+  }
+
+  .ops-strip-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--h-ctrl-sm);
+    padding: 0 10px;
+    border-radius: var(--r-sm);
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background 0.14s var(--ease),
+      color 0.14s var(--ease),
+      border-color 0.14s var(--ease);
+  }
+  .ops-strip-btn:hover:not(:disabled) {
+    background: var(--well);
+    color: var(--ink);
+    border-color: var(--line);
+  }
+  .ops-strip-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .skeleton-bar {
+    border-radius: var(--r-xs);
+    background: linear-gradient(
+      90deg,
+      var(--well) 25%,
+      var(--well-hover) 50%,
+      var(--well) 75%
+    );
+    background-size: 200% 100%;
+    animation: glash-shimmer 1.3s linear infinite;
+  }
+}
+
+@keyframes glash-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar {
+    animation: none !important;
+  }
+}

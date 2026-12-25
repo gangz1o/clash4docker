@@ -1,11 +1,14 @@
-# Clash for Docker（glash）
-
-[![GitHub Stars](https://img.shields.io/github/stars/gangz1o/clash4docker?style=for-the-badge)](https://github.com/gangz1o/clash4docker/stargazers)
-[![GitHub Forks](https://img.shields.io/github/forks/gangz1o/clash4docker?style=for-the-badge)](https://github.com/gangz1o/clash4docker/forks)
-[![GitHub Issues](https://img.shields.io/github/issues/gangz1o/clash4docker?style=for-the-badge)](https://github.com/gangz1o/clash4docker/issues)
-[![Docker Pulls](https://img.shields.io/docker/pulls/gangz1o/glash?style=for-the-badge)](https://hub.docker.com/r/gangz1o/glash)
-
-基于 [Mihomo](https://github.com/MetaCubeX/mihomo) 内核、内置 [MetacubexD](https://github.com/MetaCubeX/metacubexd) Dashboard 的多架构 Docker 镜像。
+<div align="center">
+  <img src="./docs/assets/logo.svg" alt="glash Logo" width="96" height="96" />
+  <h1>Clash for Docker（glash v3）</h1>
+  <p>面向 Docker / NAS / 居家服务器的 <b>Mihomo 一体化代理控制中心</b><br/>内置 Go 控制面（<code>glashd</code>）· 全新自研极简 Web 控制台 · 官方 <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a> 内核</p>
+  <p>
+    <a href="https://github.com/gangz1o/clash4docker/stargazers"><img src="https://img.shields.io/github/stars/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Stars" /></a>
+    <a href="https://github.com/gangz1o/clash4docker/forks"><img src="https://img.shields.io/github/forks/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Forks" /></a>
+    <a href="https://github.com/gangz1o/clash4docker/issues"><img src="https://img.shields.io/github/issues/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Issues" /></a>
+    <a href="https://hub.docker.com/r/gangz1o/glash"><img src="https://img.shields.io/docker/pulls/gangz1o/glash?style=for-the-badge" alt="Docker Pulls" /></a>
+  </p>
+</div>
 
 <!-- DolOffer 赞助广告开始 -->
 <div align="center">
@@ -28,41 +31,43 @@
 </div>
 <!-- DolOffer 赞助广告结束 -->
 
+`glash v3` 将原来的 Shell 启动包装彻底升级为 **Go 控制面（`glashd`）+ 全新自研专属 UI（`glash Console`）+ 官方 Mihomo 内核** 的一体化架构：无需再在 `docker-compose.yml` 中堆叠十几个环境变量，也不再需要外置面板和手动填写后端地址；几乎所有配置都能在 Web 控制台里可视化持久化修改，并在每次变更前自动执行 `mihomo -t` 原生校验、生成历史快照、热加载生效及失败自动回滚。
 
-项目同时支持远程订阅和本地配置。订阅下载后会先在候选文件中完成环境变量覆写、自定义 Hook 和 Mihomo 原生校验；全部成功才替换当前配置。定时更新使用 Controller 热加载，失败时保留或恢复旧配置，不会为了更新订阅主动重启容器。
+快速导航：[核心功能](#核心功能) · [极速开始](#极速开始零环境变量) · [使用代理](#使用代理) · [环境变量](#环境变量) · [TUN 模式](#tun-模式与网络边界) · [从 v2 升级](#从-v2-平滑升级) · [运维命令](#常用运维命令) · [常见问题（Q&A）](#常见问题与故障排查qa) · [开发与构建](#本地开发与验证)
 
-快速导航：[订阅模式](#快速开始订阅模式) · [本地配置](#本地配置模式) · [环境变量](#环境变量) · [订阅更新](#订阅更新机制) · [TUN](#tun-模式) · [自定义 Hook](#订阅后自定义-hook) · [故障排查](#故障排查) · [升级](#升级与版本固定)
+---
 
-## 功能
+## 核心功能
 
-- Mihomo 与 MetacubexD 已打包进镜像
-- 支持 `linux/amd64`、`linux/arm64`、`linux/arm/v7`
-- 支持订阅首次下载、定时更新和手动更新
-- 订阅更新默认通过当前 Mihomo 本地代理完成
-- 下载失败不覆盖当前配置，热加载失败自动恢复旧配置
-- 支持固定代理模式、代理端口、Dashboard 密钥和代理认证
-- 支持持久开启或关闭 TUN，并可关闭不兼容的 `auto-redirect`
-- 支持 DNS 覆写和订阅后自定义 Hook
-- 预置 GeoIP、GeoSite 和 Country.mmdb 数据
-- 内置健康检查、日志轮转示例和 `tini` 进程管理
+| 模块 | 能力一览 |
+| --- | --- |
+| **零环境变量开箱** | 空目录启动不报错、不重启循环；打开 `:9090` 自动进入初始化向导，同源反代免填后端地址与 Secret，彻底消除 HTTPS 下的 Mixed Content 问题。 |
+| **运行概览与网络诊断** | 实时上下行吞吐曲线、流量构成占比、多站连通性并发测试、**代理/直连双栈出口 IP 对比与 IPv6 泄露评估**、**出口 IP 纯净度/机房风险按需检测**、DNS 诊断、快捷代理地址复制与容器权限自检。 |
+| **实时控制与内核升级** | 左侧悬浮栏（支持 `Cmd/Ctrl + B` 展开收起）集成 **代理总开关**（关代理不断控制台）、**TUN 快捷开关**、**Mihomo 内核在线检测与一键升级**（下载校验 + `mihomo -t` 试跑 + 失败自动回滚）、模式切换与浅/深色主题。 |
+| **代理与节点在线编排** | 支持策略组视图与全部节点视图、节点/全组并发测速、按延迟排序、策略组/节点自定义图标；**页面内直接增删改任意节点与策略组**（内置 VLESS/HY2/SS/Trojan/SOCKS5 模板、成员顺序可视化编排），修改以覆写层落盘、订阅更新不丢失，随时一键恢复默认。 |
+| **多订阅与智能补全** | 管理多个远程订阅与本地 YAML 自由切换，自动解析 `Subscription-Userinfo` 流量与到期时间；**原生兼容 Sub-Store 纯节点列表（`proxies:`-only）**，自动补全端口、策略组与国内/局域网基础分流；独立配置 5 段 Cron、下载通道和 User-Agent；自动留存最近 **10 份配置快照** 一键回滚。 |
+| **开源规则库与规则检索** | 内置 **MetaCubeX 官方 `.mrs`（2,300+）**、**blackmatrix7 全量应用库（660+）**、**Loyalsoldier 经典集** 与自定义 URL 引入，支持同步 GitHub 全量索引、引入前在线预览（`.mrs` 自动拉同名 `.list`）、一键绑定策略组；支持**跨全部本地规则集穿透检索**（含二进制 `.mrs` 自动解码）；支持可视化置顶规则（内置 PT 直连模板）与 YAML Merge 深度覆写。 |
+| **连接、日志与运维** | WebSocket 实时连接表（搜索、暂停、单条/全部断开、详情抽屉）；双视角日志（Mihomo 内核实时日志 + `glashd` 控制面审计日志）；持久化设置中心（基础/端口/多账号认证/DNS/TUN/密钥/远端 Mihomo 后端）；GeoData 一键/定时更新、控制面配置 JSON 备份与迁移。 |
+| **平滑兼容 v2** | 继续沿用 `/root/.config/mihomo` 挂载路径、支持 `:ro` 只读单文件挂载、首次升级自动导入旧版环境变量、保留 `/app/hooks.d` 与 `/app/update_sub.sh` 兼容入口；支持 `linux/amd64`、`linux/arm64`、`linux/arm/v7`。 |
 
-## 开始之前
+---
 
-先选择适合自己的模式：
+## 开始之前：选择部署模式
 
-| 使用场景 | 推荐模式 | 配置挂载 | 是否需要 TUN |
+| 使用场景 | 推荐模式 | 卷挂载方式 | 是否需要 `host` 网络 |
 | --- | --- | --- | --- |
-| 使用机场订阅，希望自动更新 | 订阅模式 | 可写配置目录 | 否 |
-| 自己维护完整 `config.yaml` | 本地配置模式 | 单文件可只读挂载 | 否 |
-| 应用主动连接 HTTP/SOCKS5 代理 | 以上任一模式 | 均可 | 否 |
-| 希望透明接管容器网络命名空间内的流量 | TUN 模式 | 可写配置目录 | 是 |
-| 希望将 NAS/服务器作为整个局域网网关 | 高级网络部署 | 取决于平台 | 是，并需额外配置宿主机路由、防火墙和转发 |
+| 绝大多数用户（机场订阅 / Sub-Store / Web 可视化管理） | **v3 托管模式（默认）** | 可写目录 `./config:/root/.config/mihomo` | 否 |
+| 自己全权维护完整 `config.yaml`，不希望容器写任何文件 | **只读单文件模式** | `./config.yaml:/root/.config/mihomo/config.yaml:ro` | 否 |
+| 其他容器或局域网设备手动填写 HTTP / SOCKS5 代理 | 以上任一模式 | 均可 | 否 |
+| 希望作为 NAS / Linux 宿主机或局域网透明代理网关（旁路由） | **TUN + host 网络** | 可写目录 | 是（需 `network_mode: host` + 系统路由/转发） |
 
-> TUN 在 Docker bridge 网络中只修改容器自己的网络命名空间，不会因为开启 `TUN_ENABLED=true` 就自动接管宿主机或整个局域网。大多数用户只需要映射 7890/7891/7892 代理端口，不需要开启 TUN。
+---
 
-## 快速开始：订阅模式
+## 极速开始（零环境变量）
 
-创建 `docker-compose.yml`：
+### 方式一：Docker Compose（推荐）
+
+创建 `docker-compose.yml`（仓库内已提供同款 [`docker-compose.yml`](./docker-compose.yml)）：
 
 ```yaml
 services:
@@ -71,33 +76,35 @@ services:
     container_name: glash
     restart: unless-stopped
     ports:
-      - "7890:7890" # HTTP
-      - "7891:7891" # SOCKS5
-      - "7892:7892" # HTTP + SOCKS5
-      - "9090:9090" # Dashboard 与 API
+      - '7890:7890' # HTTP 代理
+      - '7891:7891' # SOCKS5 代理
+      - '7892:7892' # Mixed 混合代理 (HTTP + SOCKS5)
+      - '9090:9090' # glash Console 控制台 & Mihomo 兼容 API
     volumes:
       - ./config:/root/.config/mihomo
     environment:
-      TZ: Asia/Shanghai
-      SUB_URL: https://your-subscription-url
-      SUB_CRON: "0 */6 * * *"
-      SECRET: change-this-dashboard-secret
-      ALLOW_LAN: "true"
-      HTTP_PORT: "7890"
-      SOCKS_PORT: "7891"
-      MIXED_PORT: "7892"
+      - TZ=Asia/Shanghai
+    # 默认授予 TUN 所需权限（不在 Web 控制台开启 TUN 时无副作用）
+    # 如群晖 DSM / 无特权 LXC 等宿主机无 /dev/net/tun 导致启动失败，删除 devices 段即可
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'
 ```
 
-启动并查看日志：
+启动服务：
 
 ```bash
 docker compose up -d
 docker logs -f glash
 ```
 
-配置目录必须可写。订阅模式不要把 `config.yaml` 单文件挂载为 `:ro`，因为容器需要保存订阅并写入环境变量覆写项。
-
-### Docker Run
+### 方式二：Docker Run
 
 ```bash
 docker run -d \
@@ -108,19 +115,32 @@ docker run -d \
   -p 7892:7892 \
   -p 9090:9090 \
   -v /path/to/config:/root/.config/mihomo \
-  -e SUB_URL=https://your-subscription-url \
-  -e 'SUB_CRON=0 */6 * * *' \
-  -e SECRET=change-this-dashboard-secret \
-  -e ALLOW_LAN=true \
-  -e HTTP_PORT=7890 \
-  -e SOCKS_PORT=7891 \
-  -e MIXED_PORT=7892 \
+  -e TZ=Asia/Shanghai \
+  --cap-add NET_ADMIN \
+  --device /dev/net/tun:/dev/net/tun \
   gangz1o/glash:latest
 ```
 
-## 本地配置模式
+### 打开 Web 控制台完成初始化
 
-本地模式不会下载订阅，适合已经拥有完整 Mihomo 配置的用户：
+在浏览器访问：
+
+```text
+http://<宿主机或 NAS IP>:9090
+```
+
+> 兼容旧版入口 `http://<宿主机或 NAS IP>:9090/ui/`；同源访问**无需手动输入后端地址**。
+
+首次进入将自动显示 **初始化向导**：
+1. 选择 **远程订阅链接**（完整 Mihomo 订阅或 Sub-Store 纯节点列表均可）或 **粘贴本地 YAML**；
+2. 可选设置自动更新周期、访问密钥（Secret）及默认代理端口；
+3. 点击 **「校验配置并启动服务」**，系统自动校验并拉起 Mihomo，直接进入主控制台。
+
+---
+
+## 本地只读配置模式
+
+如果你习惯自己编辑完整的 `config.yaml` 并禁止容器修改该文件，只需单文件只读挂载（完整结构可参考 [`config.example.yaml`](./config.example.yaml)）：
 
 ```yaml
 services:
@@ -129,458 +149,243 @@ services:
     container_name: glash
     restart: unless-stopped
     ports:
-      - "7890:7890"
-      - "7891:7891"
-      - "7892:7892"
-      - "9090:9090"
+      - '7890:7890'
+      - '7891:7891'
+      - '7892:7892'
+      - '9090:9090'
     volumes:
       - ./config.yaml:/root/.config/mihomo/config.yaml:ro
     environment:
-      TZ: Asia/Shanghai
+      - TZ=Asia/Shanghai
 ```
 
-最小配置至少需要一个代理端口、`proxies` 或 `proxy-providers`，以及 Dashboard 所需的 Controller：
+`glashd` 会自动探测到只读挂载：
+- 绝不尝试修改只读文件，自动通过 Mihomo 的 `-ext-ctl` 内部隔离启动内核；
+- 自动读取 `config.yaml` 中的 `secret` 用作控制台登录和 API 鉴权；
+- Web 控制台切换为 **只读观测模式**：节点切换、测速、出口检测、规则检索、实时连接和日志均可正常使用，落盘写操作自动隐藏。
 
-```yaml
-mixed-port: 7892
-allow-lan: true
-mode: rule
-external-controller: 0.0.0.0:9090
-secret: "change-this-dashboard-secret"
-
-proxies:
-  # 你的节点
-
-proxy-groups:
-  # 你的代理组
-
-rules:
-  - MATCH,DIRECT
-```
-
-完整结构可参考 [`config.example.yaml`](./config.example.yaml)。
-
-> 本地单文件使用 `:ro` 时不要设置会修改配置的环境变量，例如 `SECRET`、`MODE`、端口覆写、`TUN_ENABLED` 或 `DNS_OVERRIDE`。需要这些能力时请改为挂载可写目录。
-
-## Dashboard
-
-浏览器访问：
-
-```text
-http://<Docker 宿主机 IP>:9090/ui/
-```
-
-首次进入时填写：
-
-| 项目 | 填写内容 |
-| --- | --- |
-| 后端地址 | `http://<Docker 宿主机 IP>:9090` |
-| 密钥 | 与 `SECRET` 或配置文件中的 `secret` 一致 |
-
-只有浏览器本身运行在 Docker 宿主机上时，才能使用 `http://127.0.0.1:9090`。从另一台电脑或手机访问 NAS 时，`127.0.0.1` 指向的是电脑或手机自己，必须填写 NAS 的实际 IP。
-
-如果使用 HTTPS 域名访问 Dashboard，后端也必须使用 HTTPS，否则浏览器会拦截 HTTP API 请求并提示 Mixed Content。可使用 Nginx、Caddy 等反向代理，让 `/ui/` 和 Mihomo API 使用同一个 HTTPS 域名。
+---
 
 ## 使用代理
 
+在「概览」页可以直接一键复制当前宿主机对应的代理地址和终端导出命令。
+
 ### 宿主机或局域网设备
 
-先设置 `ALLOW_LAN=true`，然后使用 Docker 宿主机 IP：
+在「设置 → 基础与端口」确认 `允许局域网连接 (allow-lan)` 已开启，然后填宿主机 / NAS IP：
 
 ```text
-HTTP:   http://192.168.1.10:7890
-SOCKS5: socks5://192.168.1.10:7891
-Mixed:  192.168.1.10:7892
+HTTP:   http://<宿主机IP>:7890
+SOCKS5: socks5://<宿主机IP>:7891
+Mixed:  <宿主机IP>:7892
 ```
 
-可用 curl 验证：
+使用 `curl` 快速验证：
 
 ```bash
-curl -x http://192.168.1.10:7890 https://www.gstatic.com/generate_204
+curl -x http://192.168.1.10:7892 https://www.gstatic.com/generate_204
 curl --proxy socks5h://192.168.1.10:7891 https://www.gstatic.com/generate_204
 ```
 
 ### 其他 Docker 容器
 
-让两个容器加入同一个用户自定义 Docker 网络后，使用服务名连接，不要使用 `127.0.0.1`：
+将两个容器加入同一个自定义 Docker 网络后，直接通过容器服务名访问（不要填 `127.0.0.1`）：
 
-```text
-HTTP_PROXY=http://glash:7890
-HTTPS_PROXY=http://glash:7890
-ALL_PROXY=socks5h://glash:7891
+```yaml
+environment:
+  HTTP_PROXY: http://glash:7890
+  HTTPS_PROXY: http://glash:7890
+  ALL_PROXY: socks5h://glash:7891
 ```
 
 ### 代理端口认证
 
-`AUTHENTICATION` 会写入 Mihomo 的全局 `authentication`，适用于 HTTP、SOCKS5 和 Mixed 代理端口：
-
-```yaml
-environment:
-  AUTHENTICATION: "alice:password,bob:another-password"
-```
-
-使用带认证的 HTTP 代理：
+在 Web 控制台 **「设置 → 基础与端口 → 代理端口认证」** 中可直接可视化添加多组 `用户名:密码` 并立即热加载生效。
 
 ```bash
-curl -x http://alice:password@192.168.1.10:7890 https://www.gstatic.com/generate_204
+curl -x http://alice:password@192.168.1.10:7892 https://www.gstatic.com/generate_204
 ```
 
-认证不是流量加密。不要只依靠用户名和密码把代理端口直接暴露到互联网，应同时使用防火墙、可信网络或 VPN。
+> 认证不等于传输加密，请勿将代理端口直接暴露到公网。
+
+---
 
 ## 环境变量
 
-未设置的可选覆写项会保留订阅或本地配置中的原值。
+### v3 常规运行环境变量
 
-### 运行环境
-
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `TZ` | `Asia/Shanghai` | 容器时区，也决定 cron 的执行时间 |
-| `SAFE_PATHS` | 空 | 追加传给 Mihomo 的安全路径，多个容器内路径用冒号分隔；仅在配置引用挂载目录时需要 |
-
-### 订阅与更新
+v3 中几乎所有业务选项均已迁入 Web 控制台持久化保存，日常部署通常**只需配置 `TZ`**；以下为可选的容器基础设施级变量：
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `SUB_URL` | 空 | 返回 Mihomo/Clash YAML 配置的 HTTP(S) 订阅地址 |
-| `SUB_CRON` | 空 | 5 段 cron 表达式；为空时不自动更新 |
-| `DOWNLOAD_PROXY` | 空 | 首次下载无法直连、且没有可用本地配置时使用的外部代理 |
-| `SUB_USER_AGENT` | `clash.meta` | 下载订阅使用的 User-Agent |
+| `TZ` | `Asia/Shanghai` | 容器时区，决定控制台定时任务（Cron）与日志时间 |
+| `GLASH_LISTEN` | `0.0.0.0:9090` | `glashd` 控制面与 Web UI 监听地址；`host` 模式下如需避开 9090 端口冲突可修改此值 |
+| `SAFE_PATHS` | 空 | 追加传给 Mihomo 的安全路径（多个容器内路径用冒号 `:` 分隔），仅在配置引用了额外挂载目录时需要 |
+| `CONFIG_DIR` / `MIHOMO_CONFIG_DIR` | `/root/.config/mihomo` | 配置文件与 `glash/` 控制面状态目录 |
+| `GLASH_INTERNAL_CTL` | `127.0.0.1:19090` | 内部 Mihomo Controller 隔离监听地址，通常无需修改 |
+| `HOOK_DIR` | `/app/hooks.d` | 兼容 v2 的订阅后自定义脚本目录 |
 
-常用定时表达式：
+### v2 兼容与首次自动导入环境变量（已移至 Web 控制台）
 
-| 表达式 | 含义 |
+以下旧版环境变量在 **从 v2 首次升级到 v3（尚未生成 `glash/settings.yaml`）** 时仍会被自动识别并导入持久化状态，导入完成后即可改由 Web 控制台接管，不再需要留在 `docker-compose.yml` 中：
+
+| 旧版环境变量 | v3 Web 控制台对应位置 |
 | --- | --- |
-| `0 */6 * * *` | 每 6 小时 |
-| `0 0 * * *` | 每天 00:00 |
-| `0 */12 * * *` | 每 12 小时 |
-| `*/30 * * * *` | 每 30 分钟 |
-| `0 8 * * *` | 每天 08:00 |
+| `SUB_URL` / `SUB_CRON` / `SUB_USER_AGENT` / `DOWNLOAD_PROXY` | **订阅与配置源**（支持多订阅、独立 Cron、下载通道与流量到期展示） |
+| `SECRET` | **设置 → 安全与远端**（控制台登录密码与 Bearer API 密钥） |
+| `MODE` / `ALLOW_LAN` / `IPV6_ENABLED` / `FORCE_UNIFIED_DELAY_AND_TCP_CONCURRENT` | **设置 → 基础与端口** |
+| `HTTP_PORT` / `SOCKS_PORT` / `MIXED_PORT` / `AUTHENTICATION` | **设置 → 基础与端口** |
+| `DNS_OVERRIDE` | **设置 → DNS**（支持可视化编辑完整 DNS 策略） |
+| `TUN_ENABLED` / `TUN_AUTO_REDIRECT` | **设置 → TUN 模式** & 侧边栏 TUN 快捷开关 |
 
-### 持久覆写
+---
 
-这些值会在启动和每次订阅更新时重新写入，避免 Dashboard 临时修改或机场订阅内容在重启后覆盖用户选择。
+## TUN 模式与网络边界
 
-| 变量 | 可选值 | 说明 |
-| --- | --- | --- |
-| `SECRET` | 任意单行字符串 | Dashboard/API 密钥；使用定时更新时应与运行中配置一致 |
-| `ALLOW_LAN` | `true` / `false` | 是否允许局域网访问代理端口 |
-| `IPV6_ENABLED` | `true` / `false` | 同时覆写顶层 `ipv6` 和 `dns.ipv6`；未设置或为空时保留原值，在 `DNS_OVERRIDE` 之后生效 |
-| `MODE` | `rule` / `global` / `direct` | 固定 Mihomo 运行模式 |
-| `HTTP_PORT` | `1`–`65535` | 覆写顶层 `port` |
-| `SOCKS_PORT` | `1`–`65535` | 覆写顶层 `socks-port` |
-| `MIXED_PORT` | `1`–`65535` | 覆写顶层 `mixed-port` |
-| `AUTHENTICATION` | `user:pass[,user:pass]` | HTTP、SOCKS5、Mixed 代理认证 |
-| `DNS_OVERRIDE` | `true` / `false` | 为 `true` 时用项目预设完整覆写顶层 `dns` 配置 |
-| `TUN_ENABLED` | `true` / `false` | 持久开启或关闭顶层 `tun` 配置 |
-| `TUN_AUTO_REDIRECT` | `true` / `false` | `TUN_ENABLED=true` 时控制 `auto-redirect`；未设置时为 `true` |
-| `FORCE_UNIFIED_DELAY_AND_TCP_CONCURRENT` | `true` / `false` | 订阅缺少 `unified-delay`、`tcp-concurrent` 时会补为 `true`；设为 `true` 时也覆写已有值 |
+默认 [`docker-compose.yml`](./docker-compose.yml) 已授予 `NET_ADMIN` 并挂载 `/dev/net/tun`，打开 Web 控制台后可直接：
+- 在左侧悬浮栏一键开关 **TUN**；
+- 在 **「设置 → TUN 模式」** 持久化配置 `stack`（`mixed` / `system` / `gvisor`）、`auto-route`、`auto-redirect`、`auto-detect-interface`、`strict-route` 和 `mtu`。
 
-### 端口映射规则
+控制台会自动探测 `/dev/net/tun` 设备与 `CAP_NET_ADMIN` 能力，权限缺失时会直接给出提示与对应 compose 片段。
 
-Docker 端口格式是 `宿主机端口:容器端口`，右侧必须与 Mihomo 最终配置一致。例如希望外部继续使用 7890，但容器内 HTTP 端口固定为 17890：
+### Docker 网络边界说明
 
-```yaml
-ports:
-  - "7890:17890"
-environment:
-  HTTP_PORT: "17890"
-```
+- **默认 `bridge` + `ports` 模式**：开启 TUN 只接管 `glash` 容器自身网络命名空间（例如其他容器通过 `--network container:glash` 共享其网络），不会自动接管宿主机或整个局域网。
+- **`network_mode: host` 模式**：如需让 NAS / Linux 服务器充当局域网旁路由透明网关，请改用 `network_mode: host` 并删除 `ports`，同时按宿主机系统文档开启内核 IP 转发与相应路由/防火墙策略。
+- **宿主机缺少 `/dev/net/tun`**：部分群晖旧版内核或无特权 LXC 容器未暴露 `/dev/net/tun`，启动时如遇设备不存在报错，直接注释 `docker-compose.yml` 中的 `devices` 段即可正常使用 HTTP/SOCKS5/Mixed 代理。
+- **NAS 报 `auto redirect` / `netlink` 错误**：无需重建容器，直接在控制台 **「设置 → TUN 模式」** 关闭 `自动重定向 (auto-redirect)` 保存即可。
 
-推荐直接把容器内端口固定为项目默认值，这样订阅即使携带其他端口也不会破坏映射：
+---
 
-```yaml
-ports:
-  - "7890:7890"
-  - "7891:7891"
-  - "7892:7892"
-environment:
-  HTTP_PORT: "7890"
-  SOCKS_PORT: "7891"
-  MIXED_PORT: "7892"
-```
+## 从 v2 平滑升级
 
-## 订阅更新机制
-
-### 启动时没有本地配置
-
-1. 尝试直连 `SUB_URL`。
-2. 直连失败且设置了 `DOWNLOAD_PROXY` 时，尝试外部代理。
-3. 下载内容通过基础检查、环境覆写、Hook 和 Mihomo 原生校验后才会安装。
-4. 所有候选配置都不可用时容器退出，不会留下无效配置。
-
-### 启动时已有本地配置
-
-1. 先尝试直连获取新订阅。
-2. 如果直连不可用，使用现有配置启动 Mihomo。
-3. 等待本地代理就绪，再通过当前 HTTP 或 Mixed 代理更新订阅。
-4. 更新失败时继续运行现有配置。
-5. 如果现有配置也无法启动，最后尝试 `DOWNLOAD_PROXY`。
-
-### 定时更新
-
-1. 检查 `http://127.0.0.1:9090/version` 和 `SECRET` 鉴权。
-2. 使用当前配置中的 HTTP 或 Mixed 端口作为本地代理下载订阅。
-3. 在候选文件中执行覆写、Hook、基础校验和 Mihomo 原生校验。
-4. 安装候选配置并调用 Controller 热加载，不终止 Mihomo 进程。
-5. 热加载失败时恢复旧配置并执行补偿加载。
-6. 文件锁会阻止两个更新任务同时修改配置。
-
-专项日志：
-
-```bash
-docker exec glash cat /var/log/subscription.log
-```
-
-### 手动更新
-
-设置 `SUB_URL` 后，即使没有配置 `SUB_CRON`，容器也会生成手动更新命令：
-
-```bash
-docker exec glash /app/update_sub.sh
-```
-
-手动更新与定时更新使用相同的本地代理、校验、Hook、热加载和失败恢复流程。它要求 Mihomo 已经运行，并且 `SECRET` 与运行中的 Controller 配置一致。
-
-## TUN 模式
-
-TUN 需要 Linux TUN 设备和 `NET_ADMIN` 能力：
-
-```yaml
-services:
-  glash:
-    image: gangz1o/glash:latest
-    container_name: glash
-    restart: unless-stopped
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    ports:
-      - "7890:7890"
-      - "7891:7891"
-      - "7892:7892"
-      - "9090:9090"
-    volumes:
-      - ./config:/root/.config/mihomo
-    environment:
-      SUB_URL: https://your-subscription-url
-      TUN_ENABLED: "true"
-```
-
-项目注入的默认 TUN 配置为：
-
-```yaml
-tun:
-  enable: true
-  stack: mixed
-  auto-route: true
-  auto-redirect: true
-  auto-detect-interface: true
-```
-
-如果日志出现以下错误，通常是 NAS 内核、netlink、iptables/nftables 与 `auto-redirect` 不兼容：
-
-```text
-Start TUN listening error: auto redirect ... netlink receive ...
-```
-
-可关闭自动重定向后重建容器：
-
-```yaml
-environment:
-  TUN_ENABLED: "true"
-  TUN_AUTO_REDIRECT: "false"
-```
-
-```bash
-docker compose up -d --force-recreate
-```
-
-### Docker 网络边界
-
-- bridge 模式：TUN 路由位于 glash 容器自己的网络命名空间，只影响该命名空间。
-- 其他容器：通常应显式配置 `HTTP_PROXY`、`HTTPS_PROXY` 或 `ALL_PROXY`，而不是期待 glash 的 TUN 自动接管它们。
-- 宿主机和局域网网关：需要宿主机网络命名空间、IP forwarding、防火墙/NAT 和正确的默认网关设置；不同 NAS 系统限制不同，本项目的一个环境变量无法代替这些系统配置。
-- `network_mode: host` 会直接影响宿主网络，应了解路由和防火墙后再使用；host 模式下不要再配置 `ports`。
-
-不要只用 `ping` 判断代理是否正常。普通 HTTP/SOCKS5 代理不代理 ICMP，部分远端也会丢弃 ICMP；优先使用前文的 `curl` 命令验证。
-
-## 订阅后自定义 Hook
-
-订阅模式可以把可执行脚本挂载到 `/app/hooks.d`。每个脚本收到候选配置路径作为第一个参数，按文件名顺序执行；任一 Hook 失败都会取消本次更新，不覆盖当前配置。
-
-```yaml
-volumes:
-  - ./config:/root/.config/mihomo
-  - ./hooks.d:/app/hooks.d:ro
-```
-
-Hook 只对订阅下载和更新生效，不会修改纯本地模式的配置。
-
-### 示例：让 PT 端口直连
-
-创建 `hooks.d/10-direct-pt-ports.sh`：
-
-```bash
-#!/bin/bash
-set -e
-
-config_file="$1"
-temp_file="${config_file}.hook.$$"
-trap 'rm -f "${temp_file}"' EXIT
-
-awk '
-    function add_rules() {
-        print "  - SRC-PORT,6881,DIRECT"
-        print "  - DST-PORT,6881,DIRECT"
-        print "  - SRC-PORT,51413,DIRECT"
-        print "  - DST-PORT,51413,DIRECT"
-    }
-    !inserted && /^rules:[[:space:]]*$/ {
-        print
-        add_rules()
-        inserted = 1
-        next
-    }
-    !inserted && /^rules:[[:space:]]*\[\][[:space:]]*$/ {
-        print "rules:"
-        add_rules()
-        inserted = 1
-        next
-    }
-    !inserted && /^rules:/ {
-        print "不支持内联 rules，请改为 YAML 列表格式" > "/dev/stderr"
-        exit 2
-    }
-    { print }
-    END {
-        if (!inserted) {
-            print "rules:"
-            add_rules()
-        }
-    }
-' "${config_file}" > "${temp_file}"
-
-mv "${temp_file}" "${config_file}"
-```
-
-赋予执行权限并重建容器：
-
-```bash
-chmod +x hooks.d/10-direct-pt-ports.sh
-docker compose up -d --force-recreate
-docker exec glash /app/update_sub.sh
-```
-
-如果 qBittorrent 或 Transmission 独占一个容器 IP/局域网 IP，使用 `SRC-IP-CIDR,<IP>/32,DIRECT` 通常比端口规则更完整，因为 BitTorrent 会连接大量不同目标端口。
-
-## 运维命令
-
-```bash
-# 容器状态与健康检查
-docker ps --filter name=glash
-docker inspect glash --format '{{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} restart={{.RestartCount}} oom={{.State.OOMKilled}}'
-
-# 主日志
-docker logs --tail=200 glash
-
-# 订阅更新日志
-docker exec glash tail -n 200 /var/log/subscription.log
-
-# 当前生效的关键配置
-docker exec glash sh -c "grep -E '^(port|socks-port|mixed-port|allow-lan|mode|external-controller|secret|authentication|tun|dns):' /root/.config/mihomo/config.yaml"
-
-# Controller 是否可访问；配置 SECRET 时添加 Authorization 请求头
-curl http://127.0.0.1:9090/version
-curl -H 'Authorization: Bearer your-secret' http://127.0.0.1:9090/version
-
-# Mihomo 原生配置校验
-docker exec glash /app/mihomo -t -d /root/.config/mihomo -f /root/.config/mihomo/config.yaml
-
-# 手动更新订阅
-docker exec glash /app/update_sub.sh
-```
-
-## 故障排查
-
-### Dashboard 提示“无法连接后端”
-
-按顺序检查：
-
-1. 从其他电脑或手机访问时，后端地址不能填 `127.0.0.1`，应填 `http://NAS-IP:9090`。
-2. 运行 `docker port glash`，确认 9090 已映射。
-3. 运行 `curl http://NAS-IP:9090/version`；设置密钥时加 Bearer 请求头。
-4. 确认配置包含 `external-controller: 0.0.0.0:9090`。
-5. 确认 Dashboard 中填写的密钥与 `SECRET` 一致。
-6. HTTPS 页面不能连接 HTTP 后端；统一使用 HTTP，或给 UI 和 API 配置同域 HTTPS 反向代理。
-
-### 容器正常，但 7890/7891/7892 无法连接
-
-1. 确认 `ALLOW_LAN=true`。
-2. 查看有效配置中的 `port`、`socks-port`、`mixed-port`。
-3. Docker 映射右侧端口必须等于 Mihomo 容器内端口。
-4. 机场订阅会修改端口时，设置 `HTTP_PORT`、`SOCKS_PORT`、`MIXED_PORT` 固定端口。
-5. 检查宿主机防火墙；不要把代理端口直接暴露到公网。
-
-### Dashboard 修改 Mixed 端口后，重启又变成 0 或原值
-
-Dashboard 的修改是运行态配置，订阅刷新和容器重启可能重新加载磁盘配置。使用环境变量持久设置：
-
-```yaml
-environment:
-  MIXED_PORT: "7892"
-```
-
-HTTP 和 SOCKS5 端口分别使用 `HTTP_PORT`、`SOCKS_PORT`。
-
-### 订阅下载失败、下载到 HTML 或一直使用旧配置
-
-1. 在宿主机运行 `curl -v '订阅地址'` 检查地址和响应。
-2. 某些订阅依赖特定 User-Agent，可设置 `SUB_USER_AGENT`。
-3. 首次启动没有本地配置、且订阅必须走代理时，设置 `DOWNLOAD_PROXY`。
-4. 已有配置时，确认当前 HTTP 或 Mixed 端口能够访问网络。
-5. 查看 `/var/log/subscription.log` 中的基础校验、Mihomo 校验或 Hook 错误。
-6. 新订阅失败不会替换当前可用配置，这是预期的容错行为。
-
-### 手动或定时更新提示 Controller/SECRET 错误
-
-更新前会访问 9090 Controller。确保：
-
-- 有 `external-controller: 0.0.0.0:9090`
-- `SECRET` 与运行中配置的 `secret` 完全相同
-- 9090 没被其他进程占用
-- 本地请求没有被 `HTTP_PROXY` 等宿主环境变量劫持；项目内部请求已主动绕过代理
-
-### 定时更新时出现 `Mihomo shutting down` 或容器重启
-
-旧版本通过终止并重启 Mihomo 应用订阅，可能让 PID 1 退出。该流程从 v2.2.3 起已改为 Controller 热加载。升级并强制重建：
+老用户直接拉取新镜像重建容器即可，挂载卷路径与端口完全一致：
 
 ```bash
 docker compose pull
 docker compose up -d --force-recreate
 ```
 
-随后检查实际镜像和容器启动时间，避免仍在运行旧容器。
+1. **自动迁移**：首次启动检测到现有配置或旧版环境变量时，`glashd` 会自动将其导入到 `/root/.config/mihomo/glash/` 目录，并在原有配置基础上平稳启动。
+2. **精简 Compose**：进入 `http://<宿主机IP>:9090` 确认设置、订阅与节点无误后，可以放心把 `docker-compose.yml` 里原来堆叠的 `SUB_URL`、`MODE`、`DNS_OVERRIDE` 等旧环境变量清理干净，只保留 `TZ`。
+3. **脚本与 Hook 兼容**：原有 `/app/hooks.d` 可执行脚本与 `docker exec glash /app/update_sub.sh` 手动更新命令均保持兼容。
 
-### TUN 开启失败或局域网设备仍无法访问代理
+---
 
-1. 确认存在 `/dev/net/tun`，并已添加 `NET_ADMIN` 和设备映射。
-2. 出现 `auto redirect`、`netlink`、`numerical result out of range` 时设置 `TUN_AUTO_REDIRECT=false`。
-3. bridge 模式中的 TUN 不会自动接管宿主机或局域网流量。
-4. 将 NAS 设为局域网网关还需要系统级 IP 转发、路由、防火墙/NAT；请按 NAS 系统文档检查。
-5. 不要以 `ping` 作为唯一验证，改用 HTTP/SOCKS5 `curl` 测试。
+## 常用运维命令
 
-### qBittorrent、Transmission 或 PT 入站异常
+```bash
+# 查看容器运行与健康检查状态
+docker ps --filter name=glash
+docker inspect glash --format '{{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} restart={{.RestartCount}} oom={{.State.OOMKilled}}'
 
-1. 如果客户端显式设置了代理，确认是否需要为 BT 流量关闭代理。
-2. TUN/透明代理场景可用 `SRC-PORT`、`DST-PORT` 规则直连；订阅模式通过 Hook 持久注入。
-3. 独立容器或独立设备优先按源 IP 设置 `SRC-IP-CIDR,...,DIRECT`。
-4. 入站端口还需要在路由器、宿主机防火墙和 Docker 中正确转发；Mihomo 分流规则不能代替端口映射。
+# 查看主日志（含 glashd 控制面与 Mihomo 内核输出）
+docker logs --tail=200 glash
 
-### 内存持续增长或容器被系统杀掉
+# 手动触发当前激活订阅更新（也可直接在 Web 控制台点击「更新订阅」）
+docker exec glash /app/update_sub.sh
 
-先区分“连接数增长”“内核内存未释放”和“Docker OOM”：
+# 查看控制面持久化文件（纯 YAML/JSON，可直接备份）
+ls -la ./config/glash/
+
+# 使用 Mihomo 原生校验检查当前生效配置
+docker exec glash /app/mihomo -t -d /root/.config/mihomo -f /root/.config/mihomo/config.yaml
+
+# 兼容接口探活（若设置了访问密钥，请附加 Authorization 请求头）
+curl http://127.0.0.1:9090/version
+curl -H 'Authorization: Bearer your-secret' http://127.0.0.1:9090/version
+```
+
+### 持久化目录结构（`/root/.config/mihomo`）
+
+```text
+/root/.config/mihomo/
+├── config.yaml                  # 最终编译产物（供 Mihomo 加载）
+├── geoip.metadb / geosite.dat / country.mmdb
+└── glash/                       # v3 控制面专属数据（纯文件，兼容 NFS/SMB 挂载）
+    ├── settings.yaml            # 持久化设置（基础、端口、认证、DNS、TUN、密钥、远端后端）
+    ├── profiles.yaml            # 多订阅与本地配置元信息
+    ├── overrides.yaml           # 节点/策略组覆写、开源规则集绑定、自定义规则、YAML Merge
+    ├── profiles/                # 各订阅/本地配置原始 YAML
+    ├── snapshots/               # 最近 10 份历史配置快照
+    ├── bin/mihomo               # 在线升级后的持久化 Mihomo 内核（存在且版本不低于内置时优先使用）
+    └── logs/events.jsonl        # 控制面与订阅更新审计日志
+```
+
+---
+
+## 常见问题与故障排查（Q&A）
+
+### 1. 忘记控制台登录密码（`Secret`）怎么办？
+
+无需删库重来。直接在宿主机挂载目录中编辑 `./config/glash/settings.yaml`，找到 `secret:` 这一行改为空字符串 `secret: ""`（或改成新密码），保存后重启容器即可：
+
+```bash
+docker restart glash
+```
+
+若是 `:ro` 只读单文件模式，直接修改挂载的 `config.yaml` 中的 `secret` 字段并重启容器。
+
+### 2. 启动容器报错 `error gathering device information while adding custom device "/dev/net/tun"`
+
+说明宿主机内核未加载 TUN 模块或容器环境（如部分群晖 DSM / 无特权 LXC）没有 `/dev/net/tun` 设备。若只需要常规 HTTP / SOCKS5 / Mixed 代理，删掉 `docker-compose.yml` 中的 `devices:`（以及可选的 `cap_add:`）后重建容器即可。
+
+### 3. 在 Web 控制台修改了 HTTP / SOCKS5 / Mixed 端口，但外部连不上？
+
+1. **Docker `bridge` 端口映射规则**：`ports` 右侧容器端口必须与 Mihomo 实际监听端口一致。例如把 Mixed 端口改成了 `17892`，就需要同步把 `ports` 改为 `'7892:17892'`（或 `'17892:17892'`）并重建容器；`network_mode: host` 模式下修改端口无需改映射。
+2. 检查 **「设置 → 基础与端口」** 中是否已开启 `允许局域网连接 (allow-lan)`。
+3. 检查宿主机防火墙是否放行对应端口。
+
+### 4. 只填了一个 Sub-Store 纯节点列表订阅（不含策略组和规则），为什么也能直接用？
+
+`glash v3` 内置了纯节点列表自动补全能力（`scaffold`）：当检测到订阅仅包含 `proxies:` 而缺少端口、`proxy-groups` 或 `rules` 时，会自动补齐代理端口、4 个基础策略组（`🚀 节点选择` / `♻️ 自动选择` / `🎯 全球直连` / `🐟 漏网之鱼`）以及国内/局域网基础分流规则。如果订阅本身已包含完整策略组和规则，则完全保留原配置不干涉。
+
+### 5. 在页面里修改的节点、策略组或引入的开源规则集，订阅自动更新后会被覆盖吗？
+
+**不会。** 所有在页面里做的节点/策略组增删改、开源规则集绑定、自定义置顶规则以及基础/DNS/TUN 设置都独立保存在 `glash/overrides.yaml` 与 `glash/settings.yaml` 中。每次定时更新订阅时，`glashd` 会先拉取最新原始订阅，再按管线重新叠加你的全部持久化修改、校验通过后热重载。
+
+如果某条节点或策略组想退回订阅原值，打开对应的编辑抽屉点击 **「恢复默认」** 即可。
+
+### 6. 在「开源规则库」同步 GitHub 索引，或在线升级 Mihomo 内核失败怎么办？
+
+同步 GitHub 规则索引与在线下载 Mihomo Release 时，`glashd` 会**优先走当前运行中的本机 Mihomo 代理**，再回退直连。若拉取超时或失败：
+1. 在「概览」页确认本机 Mihomo 正在运行，且代理节点能正常连通 GitHub（可点「刷新探测」查看连通性）；
+2. 若当前节点所在出口 IP 触发了 GitHub API 匿名限流（`HTTP 403`），在「代理」页换一个其他地区的出口节点后重试即可；
+3. 若持久化挂载卷启用了 `noexec` 选项，在线升级内核会自动回退处理并记录在「连接与日志 → 控制面与订阅日志」中。
+
+### 7. qBittorrent / Transmission 等 PT/BT 流量怎么设置直连？
+
+不需要再像 v2 一样手写 `awk` Hook 脚本：
+1. 进入 **「规则与覆写 → 自定义置顶规则」**，可直接点 **「一键加入 PT 直连模板」**（自动置顶 6881 / 51413 端口直连），或直接按源 IP 添加一条 `SRC-IP-CIDR,<qB容器或设备IP>/32,DIRECT` 规则，保存即热重载生效；
+2. 也可以在 **「开源规则库」** 中搜索 `PrivateTracker` 或 `applications` 一键引入并绑定 `DIRECT`。
+3. 注意：PT 入站连接仍依赖路由器与宿主机端口映射，代理分流规则不能代替入站端口转发。
+
+### 8. 点击侧边栏「关闭代理」后，为什么 9090 页面还能访问？
+
+这是 v3 的核心设计优势：`glashd` 控制面与 Mihomo 数据面进程完全解耦。关闭代理会停止 Mihomo 进程（释放 `7890/7891/7892` 端口与 TUN 网卡），但控制面保持在线，你可以安心调整配置、查看日志与快照，随时再一键开启代理。
+
+### 9. 使用 Nginx / Caddy 给控制台套 HTTPS 反向代理时，流量图或实时日志不动？
+
+v3 采用同源架构，套 HTTPS 不会再出现 Mixed Content 报错，但「概览吞吐曲线」「实时连接」「内核日志」依赖 WebSocket，请确保反向代理放行了 WebSocket 升级头（Nginx 示例）：
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:9090;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+### 10. 订阅下载失败、校验不通过会破坏正在运行的代理吗？
+
+不会。所有配置变更与订阅更新都在临时候选文件中完成编译与 `mihomo -t` 原生校验；任意一步失败都会中止本次更新，当前可用配置与运行态不受影响；即便热加载阶段意外失败，也会自动恢复旧配置并执行补偿加载。你也可以随时在「订阅 → 历史快照」中手动一键回滚到最近 10 次任意版本。
+
+### 11. 内存持续增长或容器被 OOM 杀掉如何排查？
+
+先在控制台 **「连接与日志 → 实时连接」** 检查活跃连接数（常见诱因包括 BT/PT 连接泛滥或 TUN 路由回环），并执行以下宿主机命令收集信息：
 
 ```bash
 docker stats --no-stream glash
@@ -588,82 +393,53 @@ docker inspect glash --format 'oom={{.State.OOMKilled}} exit={{.State.ExitCode}}
 docker logs --tail=300 glash
 ```
 
-同时在 Dashboard 查看活跃连接数。如果存在数万连接，先定位产生连接的客户端、BT/PT 程序或可能的 TUN 路由回环；连接数与内存一起增长并不等于已经证明内存泄漏。
+---
 
-若升级到最新镜像后仍可复现，请在 issue 中提供：镜像标签、Mihomo 版本、CPU 架构、NAS/系统、完整 compose（隐去订阅和密码）、是否开启 TUN、问题前后的连接数与内存、`OOMKilled`、订阅更新时间及相关日志。
-
-### 配置文件修改或环境覆写不生效
-
-1. 订阅模式必须挂载可写目录，不能只读挂载单个文件。
-2. 检查实际挂载内容：`docker exec glash head -n 30 /root/.config/mihomo/config.yaml`。
-3. 环境变量修改后需要重建容器：`docker compose up -d --force-recreate`。
-4. Dashboard 修改可能在下一次订阅更新后被环境变量覆写，这是持久覆写的设计行为。
-5. Hook 只在订阅流程执行，纯本地配置模式不会运行 Hook。
-
-## 升级与版本固定
-
-升级 latest：
-
-```bash
-docker compose pull
-docker compose up -d --force-recreate
-```
-
-生产环境建议固定镜像标签，并在验证后主动升级：
-
-```yaml
-image: gangz1o/glash:x.y.z
-```
-
-当前源码构建参数见 [`Dockerfile`](./Dockerfile)：
-
-| 组件 | 当前版本 |
-| --- | --- |
-| Alpine | 3.19 |
-| Mihomo | v1.19.30 |
-| MetacubexD | v1.273.0 |
-
-镜像内页面显示的版本取决于所使用的镜像标签，不一定与 `master` 分支当前值相同。
-
-## 运行时结构
+## 项目结构
 
 ```text
-start.sh                         # 轻量入口
-lib/glash/
-├── app.sh                       # 启动流程编排
-├── common.sh                    # 日志与文件操作
-├── config.sh                    # 配置校验和变换
-├── cron.sh                      # 手动/定时更新任务
-├── environment.sh               # 环境变量规范化与校验
-├── hooks.sh                     # 订阅后 Hook
-├── mihomo.sh                    # Mihomo 进程和热加载
-└── subscription.sh              # 下载、锁和更新事务
+cmd/glashd/                 # Go 控制面进程入口
+internal/
+├── api/                    # HTTP/WS 控制面接口、鉴权、本机/远端 Mihomo 反代、静态资源 embed
+├── app/                    # 启动引导、v2 自动迁移、内核在线升级、事务编排与快照回滚
+├── audit/                  # 结构化控制面与订阅审计日志
+├── compiler/               # yaml.v3 AST 编译、纯节点自动补全、节点/策略组/规则集覆写、hooks.d 与 mihomo -t 校验
+├── config/                 # 原子化 YAML 持久化存储与 v2 环境变量兼容解析
+├── diagnostics/            # 容器权限、TUN、只读卷与 GeoData 自检
+├── mihomo/                 # Mihomo 子进程托管器、内部 Controller 客户端与官方 Release 升级器
+├── netprobe/               # 双栈出口 IP、IPv6 泄露评估、IP 纯净度与多站连通性探测
+├── rulesets/               # 开源规则库索引、在线预览与本地/MRS 规则集穿透检索
+├── scheduler/              # 内置 Cron 定时调度器
+└── subscription/           # 订阅拉取与 Subscription-Userinfo 流量解析
+web/                        # 全新自研工程化前端（React 19 + TypeScript + Vite + Tailwind CSS v4）
+docs/assets/logo.svg        # glash 品牌 Logo
+scripts/update_sub.sh       # 兼容 v2 的手动订阅更新触发脚本
+tests/test_container.sh     # 多场景容器冒烟测试
 ```
+
+---
 
 ## 本地开发与验证
 
 ```bash
-# Shell 语法
-for script in start.sh lib/glash/*.sh tests/*.sh; do bash -n "$script"; done
+# Go 控制面静态检查与单元测试
+go vet ./...
+go test -v ./...
 
-# 回归测试
-bash tests/test_mode.sh
-bash tests/test_reload.sh
-bash tests/test_modules.sh
+# 前端类型检查、工程结构守卫（单文件行数与零跨模块耦合）及生产构建
+pnpm --dir web install
+pnpm --dir web check
 
-# 构建镜像
+# 构建 Docker 镜像并运行三场景容器冒烟测试
 docker build -t clash4docker-local .
-
-# 容器烟雾测试
 bash tests/test_container.sh clash4docker-local
 ```
 
-Pull Request 会运行 Shell 测试、AMD64 容器烟雾测试和多架构构建检查，详情见 [`docs/ci.md`](./docs/ci.md)。
+多架构镜像支持 `linux/amd64`、`linux/arm64`、`linux/arm/v7`（前端与 Go 控制面在 `$BUILDPLATFORM` 原生交叉编译）。CI 门禁细节见 [`docs/ci.md`](./docs/ci.md)。
 
 ## 社区与贡献
 
-有问题或建议可以提交 [Issue](https://github.com/gangz1o/clash4docker/issues)。提交前请先搜索本 README 的故障现象和已有 issue，并附上“内存持续增长”一节列出的环境与日志信息。
-
+欢迎提交 [Issue](https://github.com/gangz1o/clash4docker/issues) 或 Pull Request：
 - 论坛：[linux.do](https://linux.do/)
 - Mihomo 配置文档：[wiki.metacubex.one](https://wiki.metacubex.one/)
 
@@ -673,11 +449,10 @@ Pull Request 会运行 Shell 测试、AMD64 容器烟雾测试和多架构构建
 
 ## 致谢
 
-感谢以下开源项目：
-
 - [Mihomo](https://github.com/MetaCubeX/mihomo)
-- [MetacubexD](https://github.com/MetaCubeX/metacubexd)
-
+- [MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)
+- [blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script)
+- [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)
 
 ## License
 

@@ -1,0 +1,184 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gangz1o/clash4docker/internal/app"
+	"github.com/gangz1o/clash4docker/internal/config"
+)
+
+func TestZeroEnvSetupAndAuthFlow(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+
+	cfgDir := t.TempDir()
+	svc, err := app.NewService(app.Options{
+		ConfigDir: cfgDir,
+		MihomoBin: "/nonexistent-mihomo-for-unit-test",
+	}, "3.0.0-test")
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap failed: %v", err)
+	}
+	defer svc.Shutdown()
+
+	if svc.AppMode() != config.AppModeSetup {
+		t.Fatalf("expected setup mode, got %s", svc.AppMode())
+	}
+
+	srv := NewServer(svc)
+	handler := srv.Handler()
+
+	// 1. Healthcheck /version works in standby mode.
+	req := httptest.NewRequest(http.MethodGet, "/version", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "version") {
+		t.Fatalf("unexpected /version standby response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. /ui/ serves embedded HTML.
+	req = httptest.NewRequest(http.MethodGet, "/ui/", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<html") {
+		t.Fatalf("unexpected /ui/ response: %d", rec.Code)
+	}
+
+	// 3. Save secret in settings and verify auth enforcement.
+	settings := config.DefaultSettings()
+	settings.Secret = "top-secret-v3"
+	settings.Initialized = true
+	if err := svc.Store().SaveSettings(settings); err != nil {
+		t.Fatalf("SaveSettings failed: %v", err)
+	}
+
+	// Unauthenticated call must fail with 401.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/overview", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without credentials, got %d", rec.Code)
+	}
+
+	// Bearer token succeeds.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/overview", nil)
+	req.Header.Set("Authorization", "Bearer top-secret-v3")
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with bearer token, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Session cookie login succeeds and unlocks protected routes.
+	loginBody, _ := json.Marshal(map[string]string{"secret": "top-secret-v3"})
+	req = httptest.NewRequest(http.MethodPost, "/api/glash/auth/login", bytes.NewReader(loginBody))
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("expected session cookie on login")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/settings", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with session cookie, got %d", rec.Code)
+	}
+
+	// Stop endpoint is idempotent when Mihomo is already stopped and requires auth.
+	req = httptest.NewRequest(http.MethodPost, "/api/glash/maintenance/stop", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on idempotent stop, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Connectivity endpoint reports standby cleanly when Mihomo is stopped.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/network/connectivity", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"proxyRunning":false`) {
+		t.Fatalf("unexpected connectivity response when stopped: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Rule provider inspect & cross-provider content search endpoints work with auth.
+	sampleCfg := []byte("mode: rule\nrule-providers:\n  ai_cat:\n    type: inline\n    behavior: domain\n    payload:\n      - '+.openai.com'\n      - 'claude.ai'\nrules:\n  - RULE-SET,ai_cat,DIRECT\n  - MATCH,DIRECT\n")
+	if err := svc.Store().WriteRuntimeConfig(sampleCfg); err != nil {
+		t.Fatalf("WriteRuntimeConfig failed: %v", err)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/rulesets/provider?name=ai_cat&q=openai", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "+.openai.com") {
+		t.Fatalf("unexpected provider inspect response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/rulesets/provider-search?q=claude", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"name":"ai_cat"`) {
+		t.Fatalf("unexpected provider search response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Custom UI icons persist without reloading Mihomo and reject unsafe URLs.
+	iconBody, _ := json.Marshal(map[string]string{"name": "美西直连", "icon": "flag:jp"})
+	req = httptest.NewRequest(http.MethodPut, "/api/glash/ui-icons", bytes.NewReader(iconBody))
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"flag:jp"`) {
+		t.Fatalf("unexpected ui-icons PUT response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	badIconBody, _ := json.Marshal(map[string]string{"name": "美西直连", "icon": "url:javascript:alert(1)"})
+	req = httptest.NewRequest(http.MethodPut, "/api/glash/ui-icons", bytes.NewReader(badIconBody))
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for javascript URL icon, got %d", rec.Code)
+	}
+
+	// Core update endpoints require auth and enforce HTTP methods.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/maintenance/core/check", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated core check, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/glash/maintenance/core/check", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST core check, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/maintenance/core/update", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET core update, got %d", rec.Code)
+	}
+}

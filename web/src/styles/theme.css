@@ -1,0 +1,91 @@
+@theme inline {
+  /* Surface & ink colors */
+  --color-shell: var(--shell);
+  --color-canvas: var(--canvas);
+  --color-card: var(--card);
+  --color-well: var(--well);
+  --color-well-hover: var(--well-hover);
+  --color-scrim: var(--scrim);
+  --color-switch-thumb: var(--switch-thumb);
+
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-quiet: var(--quiet);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  /* Brand colors */
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-wash: var(--brand-wash);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-bd: var(--brand-bd);
+  --color-brand-fg: var(--brand-fg);
+
+  /* Semantic status colors */
+  --color-st-ok-bg: var(--st-ok-bg);
+  --color-st-ok-tx: var(--st-ok-tx);
+  --color-st-ok-bd: var(--st-ok-bd);
+  --color-st-ok-dot: var(--st-ok-dot);
+
+  --color-st-warn-bg: var(--st-warn-bg);
+  --color-st-warn-tx: var(--st-warn-tx);
+  --color-st-warn-bd: var(--st-warn-bd);
+  --color-st-warn-dot: var(--st-warn-dot);
+
+  --color-st-err-bg: var(--st-err-bg);
+  --color-st-err-tx: var(--st-err-tx);
+  --color-st-err-bd: var(--st-err-bd);
+  --color-st-err-dot: var(--st-err-dot);
+
+  --color-st-info-bg: var(--st-info-bg);
+  --color-st-info-tx: var(--st-info-tx);
+  --color-st-info-bd: var(--st-info-bd);
+  --color-st-info-dot: var(--st-info-dot);
+
+  --color-st-ai-bg: var(--st-ai-bg);
+  --color-st-ai-tx: var(--st-ai-tx);
+  --color-st-ai-bd: var(--st-ai-bd);
+  --color-st-ai-dot: var(--st-ai-dot);
+
+  --color-st-mute-bg: var(--st-mute-bg);
+  --color-st-mute-tx: var(--st-mute-tx);
+  --color-st-mute-bd: var(--st-mute-bd);
+  --color-st-mute-dot: var(--st-mute-dot);
+
+  /* Typography */
+  --font-sans: var(--ff-sans);
+  --font-mono: var(--ff-mono);
+
+  --text-2xs: var(--fs-2xs);
+  --text-2xs--line-height: var(--lh-2xs);
+  --text-xs: var(--fs-xs);
+  --text-xs--line-height: var(--lh-xs);
+  --text-sm: var(--fs-sm);
+  --text-sm--line-height: var(--lh-sm);
+  --text-base: var(--fs-base);
+  --text-base--line-height: var(--lh-base);
+  --text-md: var(--fs-md);
+  --text-md--line-height: var(--lh-md);
+  --text-lg: var(--fs-lg);
+  --text-lg--line-height: var(--lh-lg);
+  --text-xl: var(--fs-xl);
+  --text-xl--line-height: var(--lh-xl);
+
+  /* Radii */
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-card: var(--r-card);
+  --radius-panel: var(--r-panel);
+  --radius-pill: var(--r-pill);
+
+  /* Shadows */
+  --shadow-card: var(--sh-card);
+  --shadow-card-hover: var(--sh-card-hover);
+  --shadow-rail: var(--sh-rail);
+  --shadow-popover: var(--sh-popover);
+  --shadow-drawer: var(--sh-drawer);
+  --shadow-thumb: var(--sh-thumb);
+}

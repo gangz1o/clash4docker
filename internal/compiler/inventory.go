@@ -1,0 +1,306 @@
+package compiler
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/gangz1o/clash4docker/internal/config"
+	"gopkg.in/yaml.v3"
+)
+
+type ProxyItemSummary struct {
+	Name       string `json:"name"`
+	Type       string `json:"type"`
+	Server     string `json:"server"`
+	Port       int    `json:"port"`
+	YAML       string `json:"yaml"`
+	Customized bool   `json:"customized"`
+}
+
+type GroupItemSummary struct {
+	Name       string   `json:"name"`
+	Type       string   `json:"type"`
+	Proxies    []string `json:"proxies"`
+	Use        []string `json:"use"`
+	URL        string   `json:"url,omitempty"`
+	Interval   int      `json:"interval,omitempty"`
+	Tolerance  int      `json:"tolerance,omitempty"`
+	YAML       string   `json:"yaml"`
+	Customized bool     `json:"customized"`
+}
+
+type Inventory struct {
+	Proxies        []ProxyItemSummary `json:"proxies"`
+	Groups         []GroupItemSummary `json:"groups"`
+	DeletedProxies []string           `json:"deletedProxies"`
+	DeletedGroups  []string           `json:"deletedGroups"`
+}
+
+// ApplyProxyAndGroupOverrides merges persistent node/group edits and deletions
+// into the YAML AST before validation.
+func ApplyProxyAndGroupOverrides(root *yaml.Node, ov config.Overrides) error {
+	if err := applyNamedSequenceOverrides(root, "proxies", ov.ProxyPatches, ov.DeletedProxies); err != nil {
+		return fmt.Errorf("应用节点覆写失败: %w", err)
+	}
+	if err := applyNamedSequenceOverrides(root, "proxy-groups", ov.GroupPatches, ov.DeletedGroups); err != nil {
+		return fmt.Errorf("应用策略组覆写失败: %w", err)
+	}
+
+	// Clean references to deleted proxies/groups from all remaining groups so mihomo -t won't fail.
+	removed := make(map[string]struct{}, len(ov.DeletedProxies)+len(ov.DeletedGroups))
+	for _, n := range ov.DeletedProxies {
+		removed[n] = struct{}{}
+	}
+	for _, n := range ov.DeletedGroups {
+		removed[n] = struct{}{}
+	}
+	if len(removed) > 0 {
+		pruneGroupMemberReferences(root, removed)
+	}
+	return nil
+}
+
+// ExtractInventory parses ordered proxies and proxy-groups from the compiled YAML.
+func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, error) {
+	inv := Inventory{
+		Proxies:        []ProxyItemSummary{},
+		Groups:         []GroupItemSummary{},
+		DeletedProxies: append([]string{}, ov.DeletedProxies...),
+		DeletedGroups:  append([]string{}, ov.DeletedGroups...),
+	}
+	if len(compiledYAML) == 0 {
+		return inv, nil
+	}
+	_, root, err := parseMappingDoc(compiledYAML)
+	if err != nil {
+		return inv, err
+	}
+
+	if proxiesNode, _ := findMapValue(root, "proxies"); proxiesNode != nil && proxiesNode.Kind == yaml.SequenceNode {
+		for _, item := range proxiesNode.Content {
+			if item.Kind != yaml.MappingNode {
+				continue
+			}
+			name := readStrKey(item, "name")
+			if name == "" {
+				continue
+			}
+			rawItem, _ := encodeMappingNode(item)
+			_, isCustom := ov.ProxyPatches[name]
+			inv.Proxies = append(inv.Proxies, ProxyItemSummary{
+				Name:       name,
+				Type:       readStrKey(item, "type"),
+				Server:     readStrKey(item, "server"),
+				Port:       readIntKey(item, "port"),
+				YAML:       strings.TrimSpace(string(rawItem)),
+				Customized: isCustom,
+			})
+		}
+	}
+
+	if groupsNode, _ := findMapValue(root, "proxy-groups"); groupsNode != nil && groupsNode.Kind == yaml.SequenceNode {
+		for _, item := range groupsNode.Content {
+			if item.Kind != yaml.MappingNode {
+				continue
+			}
+			name := readStrKey(item, "name")
+			if name == "" {
+				continue
+			}
+			rawItem, _ := encodeMappingNode(item)
+			_, isCustom := ov.GroupPatches[name]
+			inv.Groups = append(inv.Groups, GroupItemSummary{
+				Name:       name,
+				Type:       readStrKey(item, "type"),
+				Proxies:    readStrListKey(item, "proxies"),
+				Use:        readStrListKey(item, "use"),
+				URL:        readStrKey(item, "url"),
+				Interval:   readRawIntKey(item, "interval"),
+				Tolerance:  readRawIntKey(item, "tolerance"),
+				YAML:       strings.TrimSpace(string(rawItem)),
+				Customized: isCustom,
+			})
+		}
+	}
+	return inv, nil
+}
+
+// ParseSingleItemYAML parses a single proxy or proxy-group YAML mapping and returns its name and normalized YAML.
+func ParseSingleItemYAML(raw string) (string, string, error) {
+	_, node, err := parseMappingDoc([]byte(raw))
+	if err != nil {
+		return "", "", err
+	}
+	name := strings.TrimSpace(readStrKey(node, "name"))
+	if name == "" {
+		return "", "", fmt.Errorf("YAML 必须包含非空的 name 字段")
+	}
+	typ := strings.TrimSpace(readStrKey(node, "type"))
+	if typ == "" {
+		return "", "", fmt.Errorf("YAML 必须包含非空的 type 字段")
+	}
+	encoded, err := encodeMappingNode(node)
+	if err != nil {
+		return "", "", err
+	}
+	return name, strings.TrimSpace(string(encoded)), nil
+}
+
+// AddMemberToGroupYAML ensures memberName is present in a group YAML mapping's `proxies` list.
+func AddMemberToGroupYAML(groupYAML, memberName string) (string, error) {
+	_, node, err := parseMappingDoc([]byte(groupYAML))
+	if err != nil {
+		return "", err
+	}
+	existing := readStrListKey(node, "proxies")
+	for _, m := range existing {
+		if m == memberName {
+			encoded, _ := encodeMappingNode(node)
+			return strings.TrimSpace(string(encoded)), nil
+		}
+	}
+	existing = append(existing, memberName)
+	if err := setMapScalar(node, "proxies", existing); err != nil {
+		return "", err
+	}
+	encoded, err := encodeMappingNode(node)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(encoded)), nil
+}
+
+func applyNamedSequenceOverrides(root *yaml.Node, seqKey string, patches map[string]string, deleted []string) error {
+	if len(patches) == 0 && len(deleted) == 0 {
+		return nil
+	}
+	deletedSet := make(map[string]struct{}, len(deleted))
+	for _, d := range deleted {
+		deletedSet[d] = struct{}{}
+	}
+
+	seqNode, _ := findMapValue(root, seqKey)
+	if seqNode == nil || seqNode.Kind != yaml.SequenceNode {
+		seqNode = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		setMapValue(root, seqKey, seqNode)
+	}
+	seqNode.Style = 0
+
+	applied := make(map[string]bool, len(patches))
+	nextContent := make([]*yaml.Node, 0, len(seqNode.Content)+len(patches))
+
+	for _, item := range seqNode.Content {
+		if item.Kind != yaml.MappingNode {
+			nextContent = append(nextContent, item)
+			continue
+		}
+		name := readStrKey(item, "name")
+		if _, isDel := deletedSet[name]; isDel {
+			continue
+		}
+		if patchYAML, ok := patches[name]; ok {
+			_, patchNode, err := parseMappingDoc([]byte(patchYAML))
+			if err != nil {
+				return fmt.Errorf("%s 覆写语法错误: %w", name, err)
+			}
+			nextContent = append(nextContent, patchNode)
+			applied[name] = true
+			continue
+		}
+		nextContent = append(nextContent, item)
+	}
+
+	// Append newly created items in deterministic name order.
+	newNames := make([]string, 0)
+	for name := range patches {
+		if applied[name] {
+			continue
+		}
+		if _, isDel := deletedSet[name]; isDel {
+			continue
+		}
+		newNames = append(newNames, name)
+	}
+	sort.Strings(newNames)
+	for _, name := range newNames {
+		_, patchNode, err := parseMappingDoc([]byte(patches[name]))
+		if err != nil {
+			return fmt.Errorf("新增项 %s 语法错误: %w", name, err)
+		}
+		nextContent = append(nextContent, patchNode)
+	}
+
+	seqNode.Content = nextContent
+	return nil
+}
+
+func pruneGroupMemberReferences(root *yaml.Node, removed map[string]struct{}) {
+	groupsNode, _ := findMapValue(root, "proxy-groups")
+	if groupsNode == nil || groupsNode.Kind != yaml.SequenceNode {
+		return
+	}
+	for _, group := range groupsNode.Content {
+		if group.Kind != yaml.MappingNode {
+			continue
+		}
+		membersNode, _ := findMapValue(group, "proxies")
+		if membersNode == nil || membersNode.Kind != yaml.SequenceNode {
+			continue
+		}
+		kept := make([]*yaml.Node, 0, len(membersNode.Content))
+		for _, m := range membersNode.Content {
+			if _, drop := removed[m.Value]; drop {
+				continue
+			}
+			kept = append(kept, m)
+		}
+		if len(kept) == 0 {
+			useNode, _ := findMapValue(group, "use")
+			if useNode == nil || len(useNode.Content) == 0 {
+				kept = append(kept, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "DIRECT"})
+			}
+		}
+		membersNode.Content = kept
+	}
+}
+
+func encodeMappingNode(node *yaml.Node) ([]byte, error) {
+	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{cloneNode(node)}}
+	return encodeDoc(doc)
+}
+
+func readStrKey(mapping *yaml.Node, key string) string {
+	v, _ := findMapValue(mapping, key)
+	if v == nil || v.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return v.Value
+}
+
+func readStrListKey(mapping *yaml.Node, key string) []string {
+	v, _ := findMapValue(mapping, key)
+	if v == nil || v.Kind != yaml.SequenceNode {
+		return []string{}
+	}
+	out := make([]string, 0, len(v.Content))
+	for _, item := range v.Content {
+		if item.Kind == yaml.ScalarNode && item.Value != "" {
+			out = append(out, item.Value)
+		}
+	}
+	return out
+}
+
+func readRawIntKey(mapping *yaml.Node, key string) int {
+	v, _ := findMapValue(mapping, key)
+	if v == nil || v.Kind != yaml.ScalarNode {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v.Value))
+	if err != nil {
+		return 0
+	}
+	return n
+}

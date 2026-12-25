@@ -1,0 +1,191 @@
+:root,
+[data-theme="light"] {
+  /* Surface & elevation */
+  --shell: #f7f8fa;
+  --canvas: #ffffff;
+  --card: #ffffff;
+  --well: #f2f4f7;
+  --well-hover: #e7ebf0;
+  --scrim: rgb(15 23 42 / 0.24);
+  --switch-thumb: #ffffff;
+
+  /* Ink & borders */
+  --ink: #0f172a;
+  --ink-2: #525866;
+  --quiet: #86909c;
+  --faint: #cbd2dc;
+  --line: rgb(15 23 42 / 0.08);
+  --line-strong: rgb(15 23 42 / 0.15);
+
+  /* Brand */
+  --brand: #107c4e;
+  --brand-hover: #0d6841;
+  --brand-wash: #ecfdf5;
+  --brand-ink: #047857;
+  --brand-bd: rgb(16 124 78 / 0.30);
+  --brand-fg: #ffffff;
+  --brand-glow: rgb(16 124 78 / 0.20);
+  --hero-wash: rgb(16 185 129 / 0.045);
+  --logo-shadow: rgb(223 57 121 / 0.24);
+  --logo-shadow-hover: rgb(223 57 121 / 0.34);
+
+  /* 6-hue semantic tokens (bg / tx / bd / dot / glow) */
+  --st-ok-bg: #ecfdf5;
+  --st-ok-tx: #047857;
+  --st-ok-bd: rgb(16 185 129 / 0.28);
+  --st-ok-dot: #10b981;
+  --st-ok-glow: rgb(16 185 129 / 0.22);
+
+  --st-warn-bg: #fffbeb;
+  --st-warn-tx: #b45309;
+  --st-warn-bd: rgb(245 158 11 / 0.30);
+  --st-warn-dot: #f59e0b;
+  --st-warn-glow: rgb(245 158 11 / 0.22);
+
+  --st-err-bg: #fef2f2;
+  --st-err-tx: #b91c1c;
+  --st-err-bd: rgb(239 68 68 / 0.28);
+  --st-err-dot: #ef4444;
+  --st-err-glow: rgb(239 68 68 / 0.22);
+
+  --st-info-bg: #eff6ff;
+  --st-info-tx: #1d4ed8;
+  --st-info-bd: rgb(59 130 246 / 0.26);
+  --st-info-dot: #3b82f6;
+  --st-info-glow: rgb(59 130 246 / 0.22);
+
+  --st-ai-bg: #f5f3ff;
+  --st-ai-tx: #6d28d9;
+  --st-ai-bd: rgb(139 92 246 / 0.26);
+  --st-ai-dot: #8b5cf6;
+  --st-ai-glow: rgb(139 92 246 / 0.22);
+
+  --st-mute-bg: #f3f4f6;
+  --st-mute-tx: #4b5563;
+  --st-mute-bd: rgb(15 23 42 / 0.08);
+  --st-mute-dot: #9ca3af;
+  --st-mute-glow: rgb(15 23 42 / 0.08);
+
+  /* Elevation shadows */
+  --sh-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 1px rgb(15 23 42 / 0.02);
+  --sh-card-hover: 0 8px 20px -10px rgb(15 23 42 / 0.14), 0 2px 6px -2px rgb(15 23 42 / 0.05);
+  --sh-rail: 0 2px 10px -2px rgb(15 23 42 / 0.07), 0 0 0 1px var(--line);
+  --sh-popover: 0 12px 28px -8px rgb(15 23 42 / 0.14), 0 0 0 1px var(--line);
+  --sh-drawer: -12px 0 36px -14px rgb(15 23 42 / 0.16), 0 0 0 1px var(--line);
+  --sh-thumb: 0 1px 2px rgb(15 23 42 / 0.22);
+
+  /* Typography families */
+  --ff-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", sans-serif;
+  --ff-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Type scale (7 integer tiers) */
+  --fs-2xs: 11px;
+  --lh-2xs: 1.35;
+  --fs-xs: 12px;
+  --lh-xs: 1.45;
+  --fs-sm: 13px;
+  --lh-sm: 1.5;
+  --fs-base: 14px;
+  --lh-base: 1.5;
+  --fs-md: 15px;
+  --lh-md: 1.35;
+  --fs-lg: 20px;
+  --lh-lg: 1.2;
+  --fs-xl: 24px;
+  --lh-xl: 1.15;
+
+  /* Font weights (3 tiers) */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* Radii (6 tiers) */
+  --r-xs: 6px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-card: 12px;
+  --r-panel: 16px;
+  --r-pill: 999px;
+
+  /* Control heights */
+  --h-pill-xs: 20px;
+  --h-pill-sm: 22px;
+  --h-pill-md: 28px;
+  --h-ctrl-sm: 32px;
+  --h-ctrl-bar: 34px;
+  --h-ctrl-md: 36px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+[data-theme="dark"] {
+  --shell: #0b0d10;
+  --canvas: #13161b;
+  --card: #13161b;
+  --well: #1a1e25;
+  --well-hover: #222832;
+  --scrim: rgb(0 0 0 / 0.56);
+  --switch-thumb: #f8fafc;
+
+  --ink: #f1f5f9;
+  --ink-2: #94a3b8;
+  --quiet: #64748b;
+  --faint: #334155;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.16);
+
+  --brand: #34d399;
+  --brand-hover: #4ade80;
+  --brand-wash: rgb(52 211 153 / 0.14);
+  --brand-ink: #6ee7b7;
+  --brand-bd: rgb(52 211 153 / 0.38);
+  --brand-fg: #052e1c;
+  --brand-glow: rgb(52 211 153 / 0.24);
+  --hero-wash: rgb(52 211 153 / 0.08);
+  --logo-shadow: rgb(223 57 121 / 0.32);
+  --logo-shadow-hover: rgb(223 57 121 / 0.42);
+
+  --st-ok-bg: rgb(16 185 129 / 0.14);
+  --st-ok-tx: #6ee7b7;
+  --st-ok-bd: rgb(52 211 153 / 0.32);
+  --st-ok-dot: #34d399;
+  --st-ok-glow: rgb(52 211 153 / 0.24);
+
+  --st-warn-bg: rgb(245 158 11 / 0.15);
+  --st-warn-tx: #fcd34d;
+  --st-warn-bd: rgb(251 191 36 / 0.32);
+  --st-warn-dot: #fbbf24;
+  --st-warn-glow: rgb(251 191 36 / 0.24);
+
+  --st-err-bg: rgb(239 68 68 / 0.16);
+  --st-err-tx: #fca5a5;
+  --st-err-bd: rgb(248 113 113 / 0.32);
+  --st-err-dot: #f87171;
+  --st-err-glow: rgb(248 113 113 / 0.24);
+
+  --st-info-bg: rgb(59 130 246 / 0.16);
+  --st-info-tx: #93c5fd;
+  --st-info-bd: rgb(96 165 250 / 0.32);
+  --st-info-dot: #60a5fa;
+  --st-info-glow: rgb(96 165 250 / 0.24);
+
+  --st-ai-bg: rgb(139 92 246 / 0.16);
+  --st-ai-tx: #c4b5fd;
+  --st-ai-bd: rgb(167 139 250 / 0.32);
+  --st-ai-dot: #a78bfa;
+  --st-ai-glow: rgb(167 139 250 / 0.24);
+
+  --st-mute-bg: rgb(148 163 184 / 0.14);
+  --st-mute-tx: #cbd5e1;
+  --st-mute-bd: rgb(255 255 255 / 0.10);
+  --st-mute-dot: #64748b;
+  --st-mute-glow: rgb(0 0 0 / 0.25);
+
+  --sh-card: 0 1px 2px rgb(0 0 0 / 0.35);
+  --sh-card-hover: 0 10px 24px -10px rgb(0 0 0 / 0.55);
+  --sh-rail: 0 4px 16px -4px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
+  --sh-popover: 0 16px 36px -8px rgb(0 0 0 / 0.60), 0 0 0 1px var(--line);
+  --sh-drawer: -16px 0 42px -12px rgb(0 0 0 / 0.65), 0 0 0 1px var(--line);
+  --sh-thumb: 0 1px 2px rgb(0 0 0 / 0.45);
+}

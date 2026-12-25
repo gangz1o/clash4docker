@@ -1,0 +1,8 @@
+.git
+.gitignore
+.DS_Store
+web/node_modules
+web/dist
+config.yaml
+*.log
+.clash4docker-ci.*

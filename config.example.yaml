@@ -1,18 +1,18 @@
-# glash 示例配置文件
-# 基于 Mihomo (Clash Meta) 内核
-# 文档: https://wiki.metacubex.one/
+# glash v3 本地配置示例（Mihomo 内核）
+# 可用于：
+#   1. 首次启动在浏览器初始化向导中「粘贴本地 YAML」导入；
+#   2. 或在 docker-compose.yml 中单文件只读挂载到 /root/.config/mihomo/config.yaml:ro。
+# 托管模式下，端口、模式、DNS、TUN、代理认证、置顶规则和开源规则集均可直接在 Web 控制台持久化配置。
+# Mihomo 完整配置参考: https://wiki.metacubex.one/
 
 # ==================== 基础配置 ====================
 # HTTP 代理端口
-# 订阅模式下可通过 HTTP_PORT 环境变量固定此值。
 port: 7890
 # SOCKS5 代理端口
-# 订阅模式下可通过 SOCKS_PORT 环境变量固定此值。
 socks-port: 7891
 # 混合代理端口 (HTTP + SOCKS5)
-# 订阅模式下可通过 MIXED_PORT 环境变量固定此值。
 mixed-port: 7892
-# 允许局域网连接
+# 允许局域网设备连接代理端口
 allow-lan: true
 # 绑定地址
 bind-address: '*'
@@ -24,18 +24,16 @@ log-level: info
 ipv6: false
 
 # ==================== API 控制器 ====================
-# 外部控制器 (Dashboard 需要此配置)
-# 注意: Docker 中使用 0.0.0.0 以允许外部访问
+# 托管模式下由 glashd 统一接管 9090 端口并通过内部 -ext-ctl 隔离通信；
+# 只读单文件模式下 glashd 会读取下方 secret 用作控制台登录与 Bearer API 鉴权密钥。
 external-controller: 0.0.0.0:9090
-# API 密钥 (建议设置)
 secret: 'your-secret-here'
-# 外部 UI 目录 (Docker 中已内置，无需配置)
-# external-ui: /app/ui
 
 # ==================== DNS 配置 ====================
+# 托管模式下也可在 Web 控制台「设置 → DNS」可视化覆写此段配置。
 dns:
   enable: true
-  listen: 0.0.0.0:53
+  listen: 0.0.0.0:1053
   ipv6: false
   default-nameserver:
     - 223.5.5.5
@@ -60,15 +58,13 @@ dns:
       - 240.0.0.0/4
 
 # ==================== TUN 模式（可选）====================
-# 推荐通过环境变量 TUN_ENABLED=true 启用 TUN 模式，重启后自动恢复。
-# 注意：设置 TUN_ENABLED 后，下方手动配置将被覆盖，以环境变量为准。
-# 启用 TUN 模式还需要：Docker 容器的 NET_ADMIN 权限及 /dev/net/tun 设备。
-# 若通过 Dashboard UI 手动开启 TUN，重启后状态不会保留，建议使用 TUN_ENABLED。
+# 托管模式下推荐直接在 Web 控制台侧边栏或「设置 → TUN 模式」一键开关并持久化保存。
+# 启用 TUN 需要容器具备 NET_ADMIN 权限与 /dev/net/tun 设备（默认 docker-compose.yml 已配置）。
 # tun:
 #   enable: true
 #   stack: mixed          # 可选: system / gvisor / mixed
 #   auto-route: true
-#   auto-redirect: true      # NAS 报 netlink 错误时可设置 TUN_AUTO_REDIRECT=false
+#   auto-redirect: true   # NAS 若报 netlink 错误，可在控制台关闭此项
 #   auto-detect-interface: true
 
 # ==================== 代理节点 ====================
@@ -119,7 +115,7 @@ proxy-groups:
 
   - name: ♻️ 自动选择
     type: url-test
-    url: http://www.gstatic.com/generate_204
+    url: https://www.gstatic.com/generate_204
     interval: 300
     tolerance: 50
     proxies:
@@ -166,8 +162,8 @@ rules:
   - DOMAIN-SUFFIX,telegram.org,🚀 节点选择
 
   # GeoIP 规则
-  - GEOIP,LAN,🎯 全球直连
-  - GEOIP,CN,🎯 全球直连
+  - GEOIP,LAN,🎯 全球直连,no-resolve
+  - GEOIP,CN,🎯 全球直连,no-resolve
 
   # 兜底规则
   - MATCH,🐟 漏网之鱼

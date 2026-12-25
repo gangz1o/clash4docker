@@ -1,0 +1,239 @@
+package compiler
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/gangz1o/clash4docker/internal/config"
+	"gopkg.in/yaml.v3"
+)
+
+func TestCompileFullPipeline(t *testing.T) {
+	baseYAML := "\xef\xbb\xbf" + `
+port: 8888
+mixed-port: 7890
+mode: rule
+ipv6: true
+dns:
+  enable: true
+  ipv6: true
+  nameserver:
+    - 223.5.5.5
+proxies: []
+rules:
+  - MATCH,DIRECT
+`
+	settings := config.DefaultSettings()
+	settings.General.Mode = "global"
+	settings.General.AllowLAN = config.BoolPtr(true)
+	settings.General.IPv6 = config.BoolPtr(false)
+	settings.Ports.HTTPPort = 17890
+	settings.Ports.MixedPort = 17892
+	settings.Authentication = []string{"alice:pass1", "bob:pass2"}
+	settings.DNS.Override = true
+	settings.TUN = config.TUNSettings{
+		Managed:             true,
+		Enable:              true,
+		Stack:               "mixed",
+		AutoRoute:           true,
+		AutoRedirect:        false,
+		AutoDetectInterface: true,
+	}
+
+	overrides := config.Overrides{
+		PrependRules: []config.CustomRule{
+			{ID: "r1", Enabled: true, Type: "DST-PORT", Payload: "6881", Target: "DIRECT"},
+			{ID: "r2", Enabled: false, Type: "DOMAIN", Payload: "disabled.example", Target: "REJECT"},
+		},
+		YAMLOverride: "sniffer:\n  enable: true\n",
+	}
+
+	c := New()
+	out, err := c.Compile(context.Background(), []byte(baseYAML), settings, overrides, Options{
+		EnsureDefaults: true,
+		InternalCtl:    "127.0.0.1:19090",
+		InternalSecret: "internal-tok",
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("Unmarshal compiled yaml failed: %v", err)
+	}
+
+	if parsed["port"] != 17890 || parsed["mixed-port"] != 17892 {
+		t.Fatalf("ports not overridden: port=%v mixed=%v", parsed["port"], parsed["mixed-port"])
+	}
+	if parsed["mode"] != "global" || parsed["allow-lan"] != true {
+		t.Fatalf("mode/allow-lan mismatch: %v %v", parsed["mode"], parsed["allow-lan"])
+	}
+	if parsed["ipv6"] != false {
+		t.Fatalf("expected top-level ipv6=false, got %v", parsed["ipv6"])
+	}
+	dnsMap := parsed["dns"].(map[string]any)
+	if dnsMap["ipv6"] != false || dnsMap["enable"] != true {
+		t.Fatalf("expected dns.ipv6=false after DNS_OVERRIDE + IPv6 override, got %+v", dnsMap)
+	}
+	tunMap := parsed["tun"].(map[string]any)
+	if tunMap["enable"] != true || tunMap["auto-redirect"] != false {
+		t.Fatalf("unexpected tun map: %+v", tunMap)
+	}
+	rules := parsed["rules"].([]any)
+	if len(rules) != 2 || rules[0] != "DST-PORT,6881,DIRECT" || rules[1] != "MATCH,DIRECT" {
+		t.Fatalf("unexpected prepended rules: %+v", rules)
+	}
+	sniffer := parsed["sniffer"].(map[string]any)
+	if sniffer["enable"] != true {
+		t.Fatalf("YAML merge override not applied: %+v", sniffer)
+	}
+	if parsed["external-controller"] != "127.0.0.1:19090" || parsed["secret"] != "internal-tok" {
+		t.Fatalf("internal controller not enforced")
+	}
+}
+
+func TestValidateRejectsHTMLAndMissingFields(t *testing.T) {
+	if err := ValidateBasic([]byte("<!DOCTYPE html><html><body>Login</body></html>")); err == nil {
+		t.Fatal("expected HTML content to fail validation")
+	}
+	if err := ValidateBasic([]byte("proxies: []\n")); err == nil {
+		t.Fatal("expected config without proxy ports to fail validation")
+	}
+	if err := ValidateBasic([]byte("mixed-port: 7892\n")); err == nil {
+		t.Fatal("expected config without proxies or proxy-providers to fail validation")
+	}
+}
+
+func TestHooksExecutionAndFailurePropagation(t *testing.T) {
+	hooksDir := t.TempDir()
+	hookPath := filepath.Join(hooksDir, "10-add-mark.sh")
+	script := "#!/bin/sh\necho 'routing-mark: 6666' >> \"$1\"\n"
+	if err := os.WriteFile(hookPath, []byte(script), 0o755); err != nil {
+		t.Fatalf("write hook failed: %v", err)
+	}
+
+	c := New()
+	out, err := c.Compile(context.Background(), []byte("mixed-port: 7892\nproxies: []\n"), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		RunHooks:       true,
+		HooksDir:       hooksDir,
+		InternalCtl:    "127.0.0.1:19090",
+		InternalSecret: "tok",
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile with hook failed: %v", err)
+	}
+	if !strings.Contains(string(out), "routing-mark: 6666") {
+		t.Fatalf("hook output not reflected in compiled YAML:\n%s", string(out))
+	}
+
+	failHook := filepath.Join(hooksDir, "20-fail.sh")
+	if err := os.WriteFile(failHook, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatalf("write fail hook: %v", err)
+	}
+	if _, err := c.Compile(context.Background(), []byte("mixed-port: 7892\nproxies: []\n"), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		RunHooks:       true,
+		HooksDir:       hooksDir,
+		SkipMihomoTest: true,
+	}); err == nil {
+		t.Fatal("expected failing hook to abort compile")
+	}
+}
+
+func TestCompileProxiesOnlySubStoreCollection(t *testing.T) {
+	subStoreYAML := `
+proxies:
+  - name: "HK-01"
+    type: ss
+    server: 127.0.0.1
+    port: 8388
+    cipher: aes-256-gcm
+    password: pass
+  - name: "JP-01"
+    type: ss
+    server: 127.0.0.1
+    port: 8389
+    cipher: aes-256-gcm
+    password: pass
+`
+	if err := ValidateSource([]byte(subStoreYAML)); err != nil {
+		t.Fatalf("ValidateSource should accept proxies-only collection: %v", err)
+	}
+
+	c := New()
+	out, err := c.Compile(context.Background(), []byte(subStoreYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		InternalCtl:    "127.0.0.1:19090",
+		InternalSecret: "tok",
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile proxies-only collection failed: %v", err)
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if parsed["mixed-port"] != 7892 || parsed["mode"] != "rule" {
+		t.Fatalf("expected scaffolded mixed-port and mode, got %v / %v", parsed["mixed-port"], parsed["mode"])
+	}
+	groups, ok := parsed["proxy-groups"].([]any)
+	if !ok || len(groups) < 2 {
+		t.Fatalf("expected synthesized proxy-groups, got %+v", parsed["proxy-groups"])
+	}
+	rules, ok := parsed["rules"].([]any)
+	if !ok || len(rules) < 2 {
+		t.Fatalf("expected synthesized rules, got %+v", parsed["rules"])
+	}
+}
+
+func TestCompileTUNAutoSynthesizesDNSAndHijack(t *testing.T) {
+	baseYAML := `
+mixed-port: 7892
+proxies:
+  - name: "HK-01"
+    type: ss
+    server: 127.0.0.1
+    port: 8388
+    cipher: aes-256-gcm
+    password: pass
+rules:
+  - MATCH,DIRECT
+`
+	settings := config.DefaultSettings()
+	settings.TUN.Managed = true
+	settings.TUN.Enable = true
+	settings.TUN.Stack = "mixed"
+
+	c := New()
+	out, err := c.Compile(context.Background(), []byte(baseYAML), settings, config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		InternalCtl:    "127.0.0.1:19090",
+		InternalSecret: "tok",
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile with TUN failed: %v", err)
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	tunMap, ok := parsed["tun"].(map[string]any)
+	if !ok || tunMap["enable"] != true {
+		t.Fatalf("expected tun.enable=true, got %+v", parsed["tun"])
+	}
+	hijack, ok := tunMap["dns-hijack"].([]any)
+	if !ok || len(hijack) == 0 {
+		t.Fatalf("expected tun.dns-hijack to be populated, got %+v", tunMap["dns-hijack"])
+	}
+	dnsMap, ok := parsed["dns"].(map[string]any)
+	if !ok || dnsMap["enable"] != true {
+		t.Fatalf("expected dns.enable=true auto-synthesized for TUN, got %+v", parsed["dns"])
+	}
+}

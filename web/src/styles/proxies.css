@@ -1,0 +1,103 @@
+@layer components {
+  .flag-avatar {
+    background: var(--well);
+    box-shadow: 0 0 0 1px var(--line);
+  }
+
+  .proxy-avatar-btn {
+    transition: transform 0.14s var(--ease), box-shadow 0.14s var(--ease);
+  }
+  .proxy-avatar-btn:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--ink) 22%, transparent);
+  }
+  .proxy-avatar-btn:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  .proxy-group-card {
+    transition: border-color 0.16s var(--ease);
+  }
+  .proxy-group-card:hover {
+    border-color: var(--line-strong);
+  }
+
+  .proxy-tile {
+    position: relative;
+    border-radius: var(--r-card);
+    border: 1px solid var(--line);
+    background: var(--card);
+    transition:
+      border-color 0.14s var(--ease),
+      background 0.14s var(--ease),
+      box-shadow 0.14s var(--ease);
+  }
+  .proxy-tile:hover {
+    border-color: var(--line-strong);
+    background: color-mix(in srgb, var(--well) 38%, var(--card));
+  }
+  .proxy-tile.is-selected {
+    border-color: var(--brand-bd);
+    background: color-mix(in srgb, var(--st-ok-bg) 75%, var(--card));
+    box-shadow: 0 2px 10px -4px var(--brand-glow), 0 0 0 1px var(--brand-bd);
+  }
+  .proxy-tile.is-selected:hover {
+    border-color: var(--brand);
+  }
+
+  .delay-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: var(--h-pill-sm);
+    padding: 0 7px;
+    border-radius: var(--r-xs);
+    font-family: var(--ff-mono);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-medium);
+    font-variant-numeric: tabular-nums;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.14s var(--ease), color 0.14s var(--ease);
+  }
+  .delay-pill:hover {
+    background: var(--well);
+  }
+  .delay-pill.is-idle {
+    color: var(--quiet);
+  }
+  .delay-pill.is-idle:hover {
+    color: var(--ink);
+  }
+  .delay-pill.is-testing {
+    color: var(--ink-2);
+  }
+  .delay-pill.is-fast,
+  .delay-pill.is-good {
+    color: var(--st-ok-tx);
+  }
+  .delay-pill.is-warn {
+    color: var(--st-warn-tx);
+  }
+  .delay-pill.is-err {
+    color: var(--st-err-tx);
+  }
+
+  .delay-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-pill);
+    background: currentColor;
+    flex-shrink: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proxy-tile,
+  .delay-pill {
+    transition: none !important;
+  }
+}

@@ -1,0 +1,234 @@
+@layer components {
+  /* Unified display badge (pill & technical tag variants) */
+  .ui-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: var(--h-pill-sm);
+    padding: 0 9px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--badge-bd, var(--st-mute-bd));
+    background: var(--badge-bg, var(--st-mute-bg));
+    color: var(--badge-tx, var(--st-mute-tx));
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    line-height: 1;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ui-badge.is-tag {
+    border-radius: var(--r-xs);
+    padding: 0 7px;
+    font-family: var(--ff-mono);
+  }
+
+  .ui-badge.is-xs {
+    height: var(--h-pill-xs);
+    padding: 0 7px;
+    font-size: var(--fs-2xs);
+  }
+
+  .ui-badge.is-tag.is-xs {
+    padding: 0 6px;
+  }
+
+  .ui-badge.is-interactive {
+    cursor: pointer;
+    transition: opacity 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .ui-badge.is-interactive:hover:not(:disabled) {
+    opacity: 0.88;
+  }
+  .ui-badge.is-interactive:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .ui-badge.tone-ok { --badge-bg: var(--st-ok-bg); --badge-tx: var(--st-ok-tx); --badge-bd: var(--st-ok-bd); --badge-dot: var(--st-ok-dot); }
+  .ui-badge.tone-warn { --badge-bg: var(--st-warn-bg); --badge-tx: var(--st-warn-tx); --badge-bd: var(--st-warn-bd); --badge-dot: var(--st-warn-dot); }
+  .ui-badge.tone-err { --badge-bg: var(--st-err-bg); --badge-tx: var(--st-err-tx); --badge-bd: var(--st-err-bd); --badge-dot: var(--st-err-dot); }
+  .ui-badge.tone-info { --badge-bg: var(--st-info-bg); --badge-tx: var(--st-info-tx); --badge-bd: var(--st-info-bd); --badge-dot: var(--st-info-dot); }
+  .ui-badge.tone-ai { --badge-bg: var(--st-ai-bg); --badge-tx: var(--st-ai-tx); --badge-bd: var(--st-ai-bd); --badge-dot: var(--st-ai-dot); }
+  .ui-badge.tone-mute { --badge-bg: var(--st-mute-bg); --badge-tx: var(--st-mute-tx); --badge-bd: var(--st-mute-bd); --badge-dot: var(--st-mute-dot); }
+
+  .ui-badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-pill);
+    background: var(--badge-dot, currentColor);
+    flex-shrink: 0;
+  }
+
+  /* Interactive filter / selection chip */
+  .pill-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--h-pill-md);
+    padding: 0 11px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: var(--ink-2);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .pill-chip:hover:not(:disabled):not(.is-active) {
+    background: var(--well);
+    color: var(--ink);
+    border-color: var(--line-strong);
+  }
+  .pill-chip.is-ink.is-active {
+    background: var(--ink);
+    color: var(--canvas);
+    border-color: transparent;
+  }
+  .pill-chip.is-brand.is-active {
+    background: var(--brand-wash);
+    color: var(--brand-ink);
+    border-color: var(--brand-bd);
+  }
+
+  /* Segmented control & mode switcher */
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: var(--r-pill);
+    background: var(--well);
+    border: 1px solid var(--line);
+  }
+
+  .seg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: var(--h-pill-md);
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.15s var(--ease), color 0.15s var(--ease), border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+  }
+  .seg-btn:hover:not(:disabled):not([aria-checked="true"]) {
+    color: var(--ink);
+  }
+  .seg-btn:disabled {
+    opacity: 0.55;
+    cursor: wait;
+  }
+  .seg-btn[aria-checked="true"] {
+    background: var(--ink);
+    color: var(--canvas);
+  }
+  .seg-soft .seg-btn[aria-checked="true"] {
+    background: var(--card);
+    color: var(--ink);
+    border-color: var(--line);
+    box-shadow: var(--sh-card);
+  }
+
+  .mode-seg {
+    height: var(--h-ctrl-bar);
+  }
+  .mode-seg .seg-btn {
+    height: 26px;
+    padding: 0 11px;
+  }
+  .mode-seg .seg-btn.is-rule[aria-checked="true"] {
+    background: var(--st-ok-bg);
+    color: var(--st-ok-tx);
+    border-color: var(--st-ok-bd);
+    box-shadow: 0 1px 4px -1px var(--st-ok-glow);
+  }
+  .mode-seg .seg-btn.is-global[aria-checked="true"] {
+    background: var(--st-ai-bg);
+    color: var(--st-ai-tx);
+    border-color: var(--st-ai-bd);
+    box-shadow: 0 1px 4px -1px var(--st-ai-glow);
+  }
+  .mode-seg .seg-btn.is-direct[aria-checked="true"] {
+    background: var(--st-info-bg);
+    color: var(--st-info-tx);
+    border-color: var(--st-info-bd);
+    box-shadow: 0 1px 4px -1px var(--st-info-glow);
+  }
+
+  .mode-seg-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-pill);
+    background: currentColor;
+    flex-shrink: 0;
+  }
+
+  /* Unified topbar toggle pill (Proxy Power & TUN) */
+  .action-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--h-ctrl-bar);
+    padding: 0 9px 0 11px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--line-strong);
+    background: var(--well);
+    color: var(--ink-2);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease);
+  }
+  .action-pill:disabled { opacity: 0.6; cursor: wait; }
+  .action-pill.is-off { background: var(--well); color: var(--ink-2); border-color: var(--line); }
+  .action-pill.is-off:hover:not(:disabled) { background: var(--well-hover); color: var(--ink); border-color: var(--line-strong); }
+  .action-pill.is-warn { background: var(--well); color: var(--ink-2); border-color: var(--line-strong); }
+  .action-pill.is-warn:hover:not(:disabled) { background: var(--well-hover); color: var(--ink); }
+  .action-pill.is-on { background: var(--st-ok-bg); color: var(--st-ok-tx); border-color: var(--st-ok-bd); }
+  .action-pill.is-power.is-on:hover:not(:disabled) { background: var(--st-err-bg); color: var(--st-err-tx); border-color: var(--st-err-bd); }
+  .action-pill.is-power.is-off:hover:not(:disabled) { background: var(--st-ok-bg); color: var(--st-ok-tx); border-color: var(--st-ok-bd); }
+
+  /* Single shared miniature switch track (used in topbar pills & rail rows) */
+  .mini-switch {
+    width: 26px;
+    height: 15px;
+    border-radius: var(--r-pill);
+    padding: 2px;
+    display: inline-flex;
+    align-items: center;
+    background: var(--faint);
+    transition: background 0.16s var(--ease);
+    flex-shrink: 0;
+  }
+  .mini-switch.is-on { background: var(--st-ok-dot); }
+  .mini-switch.is-warn { background: color-mix(in srgb, var(--st-warn-dot) 45%, transparent); }
+  .action-pill.is-power.is-on:hover:not(:disabled) .mini-switch { background: var(--st-err-dot); }
+
+  .mini-switch-thumb {
+    width: 11px;
+    height: 11px;
+    border-radius: var(--r-pill);
+    background: var(--switch-thumb);
+    box-shadow: var(--sh-thumb);
+    transition: transform 0.16s var(--ease);
+  }
+  .mini-switch.is-on .mini-switch-thumb { transform: translateX(11px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-switch,
+  .mini-switch-thumb {
+    transition: none !important;
+  }
+}

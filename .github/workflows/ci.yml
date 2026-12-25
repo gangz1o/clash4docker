@@ -49,8 +49,8 @@ jobs:
               - '!**/*.mdx'
               - '!docs/**'
 
-  shell:
-    name: Shell tests
+  backend:
+    name: Go backend tests
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -59,32 +59,46 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check shell syntax
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Vet and test Go modules
         run: |
-          set -euo pipefail
-          for script in start.sh lib/glash/*.sh tests/*.sh; do
-            bash -n "$script"
-          done
+          go vet ./...
+          go test -v ./...
 
-      - name: Run mode tests
-        run: bash tests/test_mode.sh
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
-      - name: Run mode and IPv6 tests with Alpine BusyBox awk
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@10.33.0 --activate
+
+      - name: Install and check frontend
+        working-directory: web
         run: |
-          docker run --rm -v "$PWD:/src:ro" -w /src alpine:3.19 sh -ec '
-            apk add --no-cache bash sed grep
-            bash tests/test_mode.sh
-          '
-
-      - name: Run reload tests
-        run: bash tests/test_reload.sh
-
-      - name: Run module regression tests
-        run: bash tests/test_modules.sh
+          pnpm install --frozen-lockfile
+          pnpm check
 
   smoke:
     name: AMD64 runtime smoke
-    needs: changes
+    needs:
+      - changes
+      - backend
+      - frontend
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -111,7 +125,10 @@ jobs:
 
   build:
     name: Build ${{ matrix.platform }}
-    needs: changes
+    needs:
+      - changes
+      - backend
+      - frontend
     if: needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -147,7 +164,8 @@ jobs:
     name: CI Gate
     needs:
       - changes
-      - shell
+      - backend
+      - frontend
       - smoke
       - build
     if: always()
@@ -157,7 +175,8 @@ jobs:
       - name: Evaluate validation stages
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-          SHELL_RESULT: ${{ needs.shell.result }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          FRONTEND_RESULT: ${{ needs.frontend.result }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           RUNTIME_CHANGED: ${{ needs.changes.outputs.runtime }}
@@ -179,7 +198,8 @@ jobs:
           }
 
           report_stage "changes" "$CHANGES_RESULT" "success"
-          report_stage "shell" "$SHELL_RESULT" "success"
+          report_stage "backend" "$BACKEND_RESULT" "success"
+          report_stage "frontend" "$FRONTEND_RESULT" "success"
 
           case "$RUNTIME_CHANGED" in
             true)

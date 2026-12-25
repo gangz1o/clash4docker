@@ -1,0 +1,496 @@
+package netprobe
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultUserAgent   = "glash-netprobe/3.0"
+	egressCacheTTL     = 45 * time.Second
+	connectCacheTTL    = 30 * time.Second
+	purityCacheTTL     = 5 * time.Minute
+	singleProbeTimeout = 4500 * time.Millisecond
+)
+
+type geoEndpoint struct {
+	name   string
+	url    string
+	parser string // ipsb | ipip | ipwho | ipinfo | cftrace | ipify
+}
+
+// Prober performs server-side direct & proxy egress, purity, and connectivity probes with TTL caching.
+type Prober struct {
+	directV4Endpoints []geoEndpoint
+	proxyV4Endpoints  []geoEndpoint
+	ipv6Endpoints     []geoEndpoint
+	purityURLTemplate string
+	purityFallbackTpl string
+	connectTargets    []ConnectivityTarget
+
+	mu               sync.Mutex
+	egressCache      *EgressReport
+	egressProxyKey   string
+	egressRunStatus  bool
+	connectCache     *ConnectivityReport
+	connectProxyKey  string
+	connectRunStatus bool
+	purityCache      map[string]PurityReport
+}
+
+// NewProber returns a Prober configured with multi-provider resilient endpoints.
+func NewProber() *Prober {
+	return &Prober{
+		directV4Endpoints: []geoEndpoint{
+			{name: "ipip.net", url: "https://myip.ipip.net/json", parser: "ipip"},
+			{name: "ip.sb", url: "https://api-ipv4.ip.sb/geoip", parser: "ipsb"},
+			{name: "ipwho.is", url: "https://ipwho.is/", parser: "ipwho"},
+			{name: "ipinfo.io", url: "https://ipinfo.io/json", parser: "ipinfo"},
+			{name: "cloudflare", url: "https://1.1.1.1/cdn-cgi/trace", parser: "cftrace"},
+		},
+		proxyV4Endpoints: []geoEndpoint{
+			{name: "ip.sb", url: "https://api-ipv4.ip.sb/geoip", parser: "ipsb"},
+			{name: "ipwho.is", url: "https://ipwho.is/", parser: "ipwho"},
+			{name: "ipinfo.io", url: "https://ipinfo.io/json", parser: "ipinfo"},
+			{name: "cloudflare", url: "https://1.1.1.1/cdn-cgi/trace", parser: "cftrace"},
+		},
+		ipv6Endpoints: []geoEndpoint{
+			{name: "ip.sb", url: "https://api-ipv6.ip.sb/geoip", parser: "ipsb"},
+			{name: "ipify", url: "https://api6.ipify.org?format=json", parser: "ipify"},
+		},
+		purityURLTemplate: "https://api.ipquery.io/%s",
+		purityFallbackTpl: "http://ip-api.com/json/%s?fields=status,country,countryCode,isp,org,as,mobile,proxy,hosting,query",
+		connectTargets:    defaultConnectivityTargets(),
+		purityCache:       make(map[string]PurityReport),
+	}
+}
+
+// InvalidateCache clears cached probe responses (e.g., after proxy start/stop/reload).
+func (p *Prober) InvalidateCache() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.egressCache = nil
+	p.connectCache = nil
+}
+
+// ProbeEgress checks Direct (v4+v6) and Proxy (v4+v6) exits concurrently and evaluates dual-stack posture.
+func (p *Prober) ProbeEgress(ctx context.Context, proxyURL string, proxyRunning bool, force bool) EgressReport {
+	p.mu.Lock()
+	if !force && p.egressCache != nil &&
+		p.egressRunStatus == proxyRunning &&
+		p.egressProxyKey == proxyURL &&
+		time.Since(p.egressCache.CheckedAt) < egressCacheTTL {
+		cp := *p.egressCache
+		cp.Cached = true
+		p.mu.Unlock()
+		return cp
+	}
+	p.mu.Unlock()
+
+	var (
+		wg               sync.WaitGroup
+		directV4, dirV6  *IPProfile
+		proxyV4, proxyV6 *IPProfile
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		directV4 = p.probeChain(ctx, "", "tcp4", "v4", p.directV4Endpoints)
+	}()
+	go func() {
+		defer wg.Done()
+		dirV6 = p.probeChain(ctx, "", "tcp6", "v6", p.ipv6Endpoints)
+	}()
+
+	if proxyRunning && proxyURL != "" {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			proxyV4 = p.probeChain(ctx, proxyURL, "tcp", "v4", p.proxyV4Endpoints)
+		}()
+		go func() {
+			defer wg.Done()
+			proxyV6 = p.probeChain(ctx, proxyURL, "tcp", "v6", p.ipv6Endpoints)
+		}()
+	}
+
+	wg.Wait()
+
+	report := EgressReport{
+		CheckedAt:    time.Now().UTC(),
+		ProxyRunning: proxyRunning,
+		Proxy:        DualStackResult{IPv4: proxyV4, IPv6: proxyV6},
+		Direct:       DualStackResult{IPv4: directV4, IPv6: dirV6},
+	}
+	report.Assessment = AssessDualStack(report.ProxyRunning, report.Proxy, report.Direct)
+
+	p.mu.Lock()
+	p.egressCache = &report
+	p.egressProxyKey = proxyURL
+	p.egressRunStatus = proxyRunning
+	p.mu.Unlock()
+
+	return report
+}
+
+// AssessDualStack evaluates split-routing and IPv6 leak posture from proxy vs direct probe results.
+func AssessDualStack(proxyRunning bool, proxy, direct DualStackResult) DualStackAssessment {
+	if !proxyRunning {
+		return DualStackAssessment{
+			Level:   "info",
+			Code:    "proxy_stopped",
+			Message: "代理服务已关闭，当前仅展示容器宿主机直连出口信息",
+		}
+	}
+	if proxy.IPv4 == nil && proxy.IPv6 == nil {
+		return DualStackAssessment{
+			Level:   "warn",
+			Code:    "proxy_unreachable",
+			Message: "代理出口探测失败，请检查当前节点是否在线或测速是否超时",
+		}
+	}
+	if proxy.IPv4 != nil && direct.IPv4 != nil && proxy.IPv4.IP == direct.IPv4.IP {
+		return DualStackAssessment{
+			Level:   "warn",
+			Code:    "proxy_same_as_direct",
+			Message: "代理 IPv4 出口与直连 IP 相同，当前可能处于直连模式或节点未接管流量",
+		}
+	}
+	if proxy.IPv6 != nil && direct.IPv6 != nil && proxy.IPv6.IP == direct.IPv6.IP {
+		return DualStackAssessment{
+			Level:   "warn",
+			Code:    "ipv6_same_as_direct",
+			Message: "检测到代理 IPv6 与容器直连 IPv6 相同，存在双栈 IPv6 泄漏风险",
+		}
+	}
+	if direct.IPv6 != nil && proxy.IPv6 == nil {
+		return DualStackAssessment{
+			Level:   "info",
+			Code:    "ipv6_direct_only",
+			Message: "宿主机具备 IPv6，但当前节点仅检测到 IPv4 出口，请留意 IPv6 规则分流",
+		}
+	}
+	if proxy.IPv4 != nil && proxy.IPv6 != nil {
+		return DualStackAssessment{
+			Level:   "ok",
+			Code:    "dual_stack_ok",
+			Message: "IPv4 / IPv6 双栈代理出口均已隔离保护",
+		}
+	}
+	return DualStackAssessment{
+		Level:   "ok",
+		Code:    "v4_only",
+		Message: "IPv4 代理出口正常，未检测到 IPv6 泄漏",
+	}
+}
+
+func (p *Prober) probeChain(ctx context.Context, proxyURL, network, wantVersion string, endpoints []geoEndpoint) *IPProfile {
+	timeout := singleProbeTimeout
+	if wantVersion == "v6" {
+		timeout = 3200 * time.Millisecond
+	}
+	client := newProbeHTTPClient(proxyURL, network, timeout)
+	for _, ep := range endpoints {
+		if ctx.Err() != nil {
+			return nil
+		}
+		prof, err := fetchGeoEndpoint(ctx, client, ep, wantVersion)
+		if err == nil && prof != nil && prof.IP != "" {
+			return prof
+		}
+	}
+	return nil
+}
+
+func newProbeHTTPClient(proxyURL, network string, timeout time.Duration) *http.Client {
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: -1}
+	tr := &http.Transport{
+		DisableKeepAlives:     true,
+		TLSHandshakeTimeout:   timeout,
+		ResponseHeaderTimeout: timeout,
+	}
+	if proxyURL != "" {
+		if u, err := url.Parse(proxyURL); err == nil {
+			tr.Proxy = http.ProxyURL(u)
+		}
+		tr.DialContext = dialer.DialContext
+	} else {
+		tr.Proxy = nil
+		tr.DialContext = func(ctx context.Context, _, addr string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, addr)
+		}
+	}
+	return &http.Client{Transport: tr, Timeout: timeout}
+}
+
+func fetchGeoEndpoint(ctx context.Context, client *http.Client, ep geoEndpoint, wantVersion string) (*IPProfile, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, client.Timeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, ep.url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", defaultUserAgent)
+	req.Header.Set("Accept", "application/json, text/plain")
+
+	start := time.Now()
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
+	if err != nil {
+		return nil, err
+	}
+	latency := time.Since(start).Milliseconds()
+
+	prof, err := parseGeoResponse(ep.parser, body)
+	if err != nil {
+		return nil, err
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(prof.IP))
+	if err != nil {
+		return nil, fmt.Errorf("invalid ip %q", prof.IP)
+	}
+	addr = addr.Unmap()
+	isV6 := addr.Is6()
+	if wantVersion == "v4" && isV6 {
+		return nil, fmt.Errorf("expected ipv4, got %s", addr)
+	}
+	if wantVersion == "v6" && !isV6 {
+		return nil, fmt.Errorf("expected ipv6, got %s", addr)
+	}
+
+	prof.IP = addr.String()
+	if isV6 {
+		prof.Version = "v6"
+	} else {
+		prof.Version = "v4"
+	}
+	prof.CountryCode = normalizeCountryCode(prof.CountryCode)
+	prof.Source = ep.name
+	prof.LatencyMs = latency
+	return prof, nil
+}
+
+func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
+	switch parser {
+	case "ipsb":
+		var raw struct {
+			IP          string `json:"ip"`
+			Country     string `json:"country"`
+			CountryCode string `json:"country_code"`
+			Region      string `json:"region"`
+			City        string `json:"city"`
+			ASN         int    `json:"asn"`
+			ASNOrg      string `json:"asn_organization"`
+			ISP         string `json:"isp"`
+			Org         string `json:"organization"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			return nil, err
+		}
+		asn := ""
+		if raw.ASN > 0 {
+			asn = fmt.Sprintf("AS%d", raw.ASN)
+		}
+		org := firstNonEmpty(raw.ASNOrg, raw.ISP, raw.Org)
+		return &IPProfile{
+			IP:          raw.IP,
+			Country:     raw.Country,
+			CountryCode: raw.CountryCode,
+			Region:      raw.Region,
+			City:        raw.City,
+			ASN:         asn,
+			Org:         org,
+		}, nil
+
+	case "ipip":
+		var raw struct {
+			Ret  string `json:"ret"`
+			Data struct {
+				IP       string   `json:"ip"`
+				Location []string `json:"location"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil || raw.Ret != "ok" {
+			return nil, fmt.Errorf("invalid ipip response")
+		}
+		loc := raw.Data.Location
+		get := func(i int) string {
+			if i < len(loc) {
+				return strings.TrimSpace(loc[i])
+			}
+			return ""
+		}
+		country := get(0)
+		code := inferCountryCodeFromCN(country)
+		org := get(4)
+		if org == "" && len(loc) > 3 {
+			org = get(3)
+		}
+		return &IPProfile{
+			IP:          raw.Data.IP,
+			Country:     country,
+			CountryCode: code,
+			Region:      get(1),
+			City:        get(2),
+			Org:         org,
+		}, nil
+
+	case "ipwho":
+		var raw struct {
+			Success     bool   `json:"success"`
+			IP          string `json:"ip"`
+			Country     string `json:"country"`
+			CountryCode string `json:"country_code"`
+			Region      string `json:"region"`
+			City        string `json:"city"`
+			Connection  struct {
+				ASN int    `json:"asn"`
+				Org string `json:"org"`
+				ISP string `json:"isp"`
+			} `json:"connection"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil || !raw.Success {
+			return nil, fmt.Errorf("invalid ipwho response")
+		}
+		asn := ""
+		if raw.Connection.ASN > 0 {
+			asn = fmt.Sprintf("AS%d", raw.Connection.ASN)
+		}
+		return &IPProfile{
+			IP:          raw.IP,
+			Country:     raw.Country,
+			CountryCode: raw.CountryCode,
+			Region:      raw.Region,
+			City:        raw.City,
+			ASN:         asn,
+			Org:         firstNonEmpty(raw.Connection.ISP, raw.Connection.Org),
+		}, nil
+
+	case "ipinfo":
+		var raw struct {
+			IP      string `json:"ip"`
+			Country string `json:"country"`
+			Region  string `json:"region"`
+			City    string `json:"city"`
+			Org     string `json:"org"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			return nil, err
+		}
+		asn, org := splitASNOrg(raw.Org)
+		return &IPProfile{
+			IP:          raw.IP,
+			Country:     raw.Country,
+			CountryCode: raw.Country,
+			Region:      raw.Region,
+			City:        raw.City,
+			ASN:         asn,
+			Org:         org,
+		}, nil
+
+	case "cftrace":
+		prof := &IPProfile{}
+		for _, line := range strings.Split(string(body), "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+			if !ok {
+				continue
+			}
+			switch k {
+			case "ip":
+				prof.IP = strings.TrimSpace(v)
+			case "loc":
+				prof.CountryCode = strings.TrimSpace(v)
+				prof.Country = strings.TrimSpace(v)
+			}
+		}
+		if prof.IP == "" {
+			return nil, fmt.Errorf("missing ip in cf trace")
+		}
+		return prof, nil
+
+	case "ipify":
+		var raw struct {
+			IP string `json:"ip"`
+		}
+		if err := json.Unmarshal(body, &raw); err != nil {
+			return nil, err
+		}
+		return &IPProfile{IP: raw.IP}, nil
+
+	default:
+		return nil, fmt.Errorf("unknown parser %s", parser)
+	}
+}
+
+func splitASNOrg(s string) (asn, org string) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "AS") {
+		if idx := strings.IndexByte(s, ' '); idx > 2 {
+			return s[:idx], strings.TrimSpace(s[idx+1:])
+		}
+		return s, ""
+	}
+	return "", s
+}
+
+func normalizeCountryCode(code string) string {
+	c := strings.ToUpper(strings.TrimSpace(code))
+	if len(c) == 2 && c[0] >= 'A' && c[0] <= 'Z' && c[1] >= 'A' && c[1] <= 'Z' {
+		return c
+	}
+	return ""
+}
+
+func inferCountryCodeFromCN(country string) string {
+	switch strings.TrimSpace(country) {
+	case "中国", "中国大陆", "China":
+		return "CN"
+	case "香港", "中国香港", "Hong Kong":
+		return "HK"
+	case "台湾", "中国台湾", "Taiwan":
+		return "TW"
+	case "澳门", "中国澳门", "Macao":
+		return "MO"
+	case "日本", "Japan":
+		return "JP"
+	case "新加坡", "Singapore":
+		return "SG"
+	case "美国", "United States":
+		return "US"
+	case "韩国", "South Korea":
+		return "KR"
+	case "英国", "United Kingdom":
+		return "GB"
+	case "德国", "Germany":
+		return "DE"
+	default:
+		return ""
+	}
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if s := strings.TrimSpace(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}

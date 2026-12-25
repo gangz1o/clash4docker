@@ -1,0 +1,103 @@
+package api
+
+import (
+	"net/http"
+
+	"github.com/gangz1o/clash4docker/internal/config"
+)
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		settings, err := s.svc.Store().LoadSettings()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, settings)
+	case http.MethodPut:
+		var next config.Settings
+		if err := decodeJSON(r, &next); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := s.svc.UpdateSettings(r.Context(), next); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if next.Secret != "" {
+			s.auth.setSessionCookie(w, r, next.Secret)
+		} else {
+			s.auth.clearSessionCookie(w)
+		}
+		saved, _ := s.svc.Store().LoadSettings()
+		writeJSON(w, http.StatusOK, saved)
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleOverrides(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		ov, err := s.svc.Store().LoadOverrides()
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, ov)
+	case http.MethodPut:
+		var next config.Overrides
+		if err := decodeJSON(r, &next); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := s.svc.UpdateOverrides(r.Context(), next); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		saved, _ := s.svc.Store().LoadOverrides()
+		writeJSON(w, http.StatusOK, saved)
+	default:
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) handleOverridesPreview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Overrides config.Overrides `json:"overrides"`
+		Validate  bool             `json:"validate"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	rendered, err := s.svc.PreviewOverrides(r.Context(), req.Overrides, req.Validate)
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"yaml":  string(rendered),
+		"valid": true,
+	})
+}
+
+func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	raw, err := s.svc.Store().ReadRuntimeConfig()
+	if err != nil {
+		writeJSONError(w, http.StatusNotFound, "尚未生成运行配置")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"yaml": string(raw),
+	})
+}

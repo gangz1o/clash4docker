@@ -1,88 +1,94 @@
-# glash - Clash Docker 镜像
-# 基于最新 Mihomo 内核 + MetacubexD Dashboard
+# glash v3 - Mihomo 一体化 Docker 控制中心
+# Go 控制面 (glashd) + 全新自研专属 UI + 官方 Mihomo 内核
 # 作者: gangz1o
 
-FROM --platform=$BUILDPLATFORM alpine:3.19 AS builder
+# ==================== 1. 前端构建（与目标架构无关） ====================
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
 
-# 设置版本变量
+WORKDIR /src/web
+RUN corepack enable && corepack prepare pnpm@10.33.0 --activate
+
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+
+COPY web ./
+RUN pnpm check
+
+# ==================== 2. Go 控制面交叉编译（零 QEMU 模拟） ====================
+FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS go-builder
+
+ARG TARGETARCH
+ARG GLASH_VERSION=3.0.0
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+COPY --from=web-builder /src/web/dist ./internal/api/webdist
+
+RUN case "${TARGETARCH}" in \
+        "amd64") GOARCH=amd64 GOARM="" ;; \
+        "arm64") GOARCH=arm64 GOARM="" ;; \
+        "arm")   GOARCH=arm   GOARM=7 ;; \
+        *) echo "Unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
+    esac && \
+    CGO_ENABLED=0 GOOS=linux GOARCH="${GOARCH}" GOARM="${GOARM}" \
+        go build -trimpath -ldflags="-s -w -X main.version=${GLASH_VERSION}" \
+        -o /build/glashd ./cmd/glashd
+
+# ==================== 3. 下载官方 Mihomo 内核与 GeoData ====================
+FROM --platform=$BUILDPLATFORM alpine:3.21 AS assets-builder
+
 ARG MIHOMO_VERSION=v1.19.33
-ARG METACUBEXD_VERSION=v1.274.6
-ARG TARGETPLATFORM
 ARG TARGETARCH
 
-# 安装构建依赖
-RUN apk add --no-cache curl unzip ca-certificates
-
+RUN apk add --no-cache curl ca-certificates
 WORKDIR /build
 
-# 根据目标架构下载对应的 mihomo 二进制
 RUN case "${TARGETARCH}" in \
         "amd64") ARCH="amd64-compatible" ;; \
         "arm64") ARCH="arm64" ;; \
-        "arm") ARCH="armv7" ;; \
+        "arm")   ARCH="armv7" ;; \
         *) echo "Unsupported architecture: ${TARGETARCH}" && exit 1 ;; \
     esac && \
-    echo "Downloading mihomo for ${ARCH}..." && \
+    echo "Downloading mihomo ${MIHOMO_VERSION} for ${ARCH}..." && \
     curl -fsSL "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-${ARCH}-${MIHOMO_VERSION}.gz" -o mihomo.gz && \
     gunzip mihomo.gz && \
     chmod +x mihomo
 
-# 下载 MetacubexD Dashboard (前端资源与架构无关)
-RUN curl -fsSL "https://github.com/MetaCubeX/metacubexd/releases/download/${METACUBEXD_VERSION}/compressed-dist.tgz" -o dashboard.tgz && \
-    mkdir -p /build/ui && \
-    tar -xzf dashboard.tgz -C /build/ui
-
-# 下载 GeoIP 和 GeoSite 数据库（预打包，避免运行时下载问题）
 RUN mkdir -p /build/geodata && \
-    echo "Downloading GeoIP database..." && \
     curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb" -o /build/geodata/geoip.metadb && \
-    echo "Downloading GeoSite database..." && \
     curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" -o /build/geodata/geosite.dat && \
-    echo "Downloading Country.mmdb..." && \
     curl -fsSL "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb" -o /build/geodata/country.mmdb
 
-# 最终镜像
-FROM alpine:3.19
+# ==================== 4. 最终精简运行时镜像 ====================
+FROM alpine:3.21
 
 LABEL maintainer="gangz1o"
-LABEL version="1.2.0"
-LABEL description="Clash Docker with Mihomo Core and MetacubexD Dashboard - Subscription Support"
+LABEL version="3.0.0"
+LABEL description="glash v3 - All-in-One Mihomo Control Plane & Custom Web Console for Docker"
 
-# 安装运行时依赖
-# curl: 用于下载订阅配置
-# sed/grep: 用于处理配置文件
-RUN apk add --no-cache ca-certificates tzdata bash tini curl sed grep flock && \
-    mkdir -p /root/.config/mihomo /app/ui /app/geodata /var/log
+RUN apk add --no-cache ca-certificates tzdata bash tini curl && \
+    mkdir -p /root/.config/mihomo /app/geodata /app/hooks.d /var/run
 
-# 从构建阶段复制文件
-COPY --from=builder /build/mihomo /app/mihomo
-COPY --from=builder /build/ui /app/ui
-# Geodata 放在 /app/geodata，启动时复制到配置目录
-COPY --from=builder /build/geodata /app/geodata
+COPY --from=go-builder /build/glashd /app/glashd
+COPY --from=assets-builder /build/mihomo /app/mihomo
+COPY --from=assets-builder /build/geodata /app/geodata
+COPY scripts/update_sub.sh /app/update_sub.sh
+RUN chmod +x /app/glashd /app/mihomo /app/update_sub.sh
 
-# 复制启动脚本
-COPY start.sh /app/start.sh
-COPY lib /app/lib
-RUN chmod +x /app/start.sh /app/lib/glash/*.sh
-
-# 设置环境变量
 ENV TZ=Asia/Shanghai
 ENV MIHOMO_CONFIG_DIR=/root/.config/mihomo
 
-# 暴露端口
-# 7890: HTTP 代理
-# 7891: SOCKS5 代理  
-# 7892: 混合代理 (HTTP + SOCKS5)
-# 9090: API 控制器
+# 7890: HTTP 代理 | 7891: SOCKS5 代理 | 7892: Mixed 混合代理 | 9090: glash Console & Mihomo API
 EXPOSE 7890 7891 7892 9090
 
-# 挂载配置目录
 VOLUME ["/root/.config/mihomo"]
 
-# 健康检查
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD /bin/sh -c "if [ -n \"$SECRET\" ]; then wget -q --header=\"Authorization: Bearer $SECRET\" -O /dev/null http://127.0.0.1:9090/version; else wget -q -O /dev/null http://127.0.0.1:9090/version; fi || exit 1"
+    CMD wget -q -O /dev/null http://127.0.0.1:9090/api/glash/auth/status || exit 1
 
-# 使用 tini 作为 init 进程
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["/app/start.sh"]
+CMD ["/app/glashd"]

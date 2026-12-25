@@ -1,0 +1,142 @@
+@layer components {
+  .rail-bottom-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .rail-divider {
+    height: 1px;
+    margin: 2px 8px;
+    background: var(--line);
+  }
+
+  .rail-icon-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .rail-icon-dot {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    width: 7px;
+    height: 7px;
+    border-radius: var(--r-pill);
+    box-shadow: 0 0 0 2px var(--canvas);
+    transition: opacity 0.16s var(--ease);
+  }
+  .rail-icon-dot.is-ok { background: var(--st-ok-dot); }
+  .rail-icon-dot.is-warn { background: var(--st-warn-dot); }
+  .rail-icon-dot.is-err { background: var(--st-err-dot); }
+  .rail-icon-dot.is-info { background: var(--st-info-dot); }
+
+  .is-rail-expanded .rail-icon-dot {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .rail-control-btn {
+    position: relative;
+  }
+  .rail-control-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+  }
+
+  /* Collapsed rail: show semantic tint directly on the circular icon button */
+  .rail-control-btn.is-on {
+    background: var(--st-ok-bg);
+    color: var(--st-ok-tx);
+  }
+  .rail-control-btn.is-on:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--st-ok-bg) 82%, var(--st-ok-tx) 12%);
+    color: var(--st-ok-tx);
+  }
+  .rail-control-btn.is-warn {
+    background: var(--st-warn-bg);
+    color: var(--st-warn-tx);
+  }
+  .rail-control-btn.is-warn:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--st-warn-bg) 84%, var(--st-warn-tx) 12%);
+    color: var(--st-warn-tx);
+  }
+  .rail-control-btn.is-err {
+    background: var(--st-err-bg);
+    color: var(--st-err-tx);
+  }
+  .rail-control-btn.is-err:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--st-err-bg) 84%, var(--st-err-tx) 12%);
+    color: var(--st-err-tx);
+  }
+  .rail-control-btn.is-update {
+    background: var(--st-info-bg);
+    color: var(--st-info-tx);
+  }
+  .rail-control-btn.is-update:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--st-info-bg) 84%, var(--st-info-tx) 12%);
+    color: var(--st-info-tx);
+  }
+
+  /* Expanded rail: calm neutral rows with crisp semantic icon + trailing control */
+  .is-rail-expanded .rail-control-btn.is-on,
+  .is-rail-expanded .rail-control-btn.is-warn,
+  .is-rail-expanded .rail-control-btn.is-err,
+  .is-rail-expanded .rail-control-btn.is-update {
+    background: transparent;
+    color: var(--ink);
+  }
+  .is-rail-expanded .rail-control-btn:hover:not(:disabled) {
+    background: var(--well);
+    color: var(--ink);
+  }
+
+  .is-rail-expanded .rail-control-btn.is-on .rail-icon-wrap { color: var(--st-ok-tx); }
+  .is-rail-expanded .rail-control-btn.is-warn .rail-icon-wrap { color: var(--st-warn-tx); }
+  .is-rail-expanded .rail-control-btn.is-err .rail-icon-wrap { color: var(--st-err-tx); }
+  .is-rail-expanded .rail-control-btn.is-update .rail-icon-wrap { color: var(--st-info-tx); }
+
+  .rail-core-btn {
+    transition:
+      background 0.15s var(--ease),
+      color 0.15s var(--ease),
+      border-radius 0.2s var(--ease),
+      height 0.18s var(--ease);
+  }
+  .is-rail-expanded .rail-core-btn {
+    height: 44px;
+  }
+
+  .rail-trailing {
+    margin-left: auto;
+    flex-shrink: 0;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+  }
+  .is-rail-expanded .rail-trailing {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .rail-popover {
+    position: absolute;
+    left: calc(100% + 14px);
+    bottom: -4px;
+    z-index: 50;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-icon-dot,
+  .rail-core-btn,
+  .rail-trailing {
+    transition: none !important;
+  }
+}

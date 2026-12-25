@@ -1,0 +1,190 @@
+@layer components {
+  .admin-shell {
+    min-height: 100dvh;
+    background: var(--shell);
+    padding: 10px 12px 76px;
+  }
+
+  .icon-rail {
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .admin-shell {
+      display: grid;
+      grid-template-columns: 68px minmax(0, 1fr);
+      padding: 12px 18px 20px 12px;
+      gap: 14px;
+      align-items: start;
+      transition: grid-template-columns 0.2s var(--ease);
+    }
+
+    .admin-shell.is-rail-expanded {
+      grid-template-columns: 212px minmax(0, 1fr);
+    }
+
+    .icon-rail {
+      position: sticky;
+      top: 12px;
+      z-index: 30;
+      height: calc(100dvh - 24px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: stretch;
+      padding: 2px 8px;
+      min-width: 0;
+    }
+  }
+
+  .rail-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: var(--r-panel);
+    background: transparent;
+    cursor: pointer;
+    text-align: left;
+    overflow: hidden;
+  }
+
+  .rail-brand-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-card);
+    filter: drop-shadow(0 2px 6px var(--logo-shadow));
+    transition: transform 0.18s var(--ease), filter 0.18s var(--ease);
+  }
+
+  .rail-brand:hover .rail-brand-badge {
+    transform: translateY(-1px) scale(1.03);
+    filter: drop-shadow(0 5px 12px var(--logo-shadow-hover));
+  }
+
+  .rail-pill {
+    width: 100%;
+    background: var(--canvas);
+    border-radius: var(--r-pill);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    box-shadow: var(--sh-rail);
+    transition: border-radius 0.2s var(--ease);
+  }
+
+  .is-rail-expanded .rail-pill {
+    border-radius: var(--r-panel);
+  }
+
+  .rail-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-pill);
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s var(--ease), color 0.15s var(--ease), border-radius 0.2s var(--ease);
+  }
+
+  .icon-rail .rail-btn {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 0 11px;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .is-rail-expanded .icon-rail .rail-btn {
+    border-radius: var(--r-card);
+  }
+
+  .rail-label,
+  .rail-brand-meta {
+    white-space: nowrap;
+    overflow: hidden;
+    opacity: 0;
+    transform: translateX(-4px);
+    transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+  }
+
+  .rail-label {
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    line-height: 1;
+    text-overflow: ellipsis;
+  }
+
+  .is-rail-expanded .rail-label,
+  .is-rail-expanded .rail-brand-meta {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .rail-btn:hover {
+    background: var(--well);
+    color: var(--ink);
+  }
+
+  .rail-btn.is-active {
+    background: var(--brand-wash);
+    color: var(--brand-ink);
+  }
+
+  .rail-brand:focus-visible,
+  .rail-btn:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+
+  .workspace-topbar {
+    position: sticky;
+    top: 10px;
+    z-index: 20;
+    background: color-mix(in srgb, var(--canvas) 95%, transparent);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    box-shadow: var(--sh-card);
+    backdrop-filter: blur(6px);
+  }
+
+  .mobile-tabbar {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    z-index: 30;
+    background: color-mix(in srgb, var(--canvas) 96%, transparent);
+    border: 1px solid var(--line);
+    border-radius: var(--r-panel);
+    box-shadow: var(--sh-rail);
+    backdrop-filter: blur(8px);
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: 4px;
+  }
+
+  @media (min-width: 1024px) {
+    .mobile-tabbar {
+      display: none;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-shell,
+  .rail-brand-badge,
+  .rail-pill,
+  .rail-btn,
+  .rail-label,
+  .rail-brand-meta {
+    transition: none !important;
+  }
+}
