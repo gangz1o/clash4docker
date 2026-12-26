@@ -29,6 +29,28 @@ export function beaconColor(role: RadarBeacon['role'], p: GlobePalette): RGB {
   return p.direct;
 }
 
+function roundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 export function drawLabelPill(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -49,8 +71,7 @@ export function drawLabelPill(
   ctx.fillStyle = rgba(p.canvasBg, p.isDark ? 0.88 : 0.94);
   ctx.strokeStyle = rgba(dotColor, p.isDark ? 0.48 : 0.36);
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(bx, by, w, h, 5);
+  roundedRectPath(ctx, bx, by, w, h, 5);
   ctx.fill();
   ctx.stroke();
 

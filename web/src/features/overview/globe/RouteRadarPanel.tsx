@@ -1,10 +1,10 @@
 import { ArrowRight, ChevronDown, ChevronUp, Compass, Globe } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { Suspense, lazy, memo, useCallback, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
+import { Skeleton } from '@/components/ui/Skeleton';
 import type { GeoCoord } from '@/features/overview/globe/geoCatalog';
-import { RouteRadarCanvas } from '@/features/overview/globe/RouteRadarCanvas';
 import { RouteRadarSidebar } from '@/features/overview/globe/RouteRadarSidebar';
 import { readManualOrigin, saveManualOrigin } from '@/features/overview/globe/routeOriginHelpers';
 import type { LiveRouteRow, RadarViewMode } from '@/features/overview/globe/routeTypes';
@@ -13,6 +13,12 @@ import type { ConnectionsState } from '@/hooks/useMihomoConnections';
 import { formatSpeed } from '@/lib/format';
 import type { ProxyNode } from '@/types/mihomo';
 import type { ConnectivityReport, EgressReport } from '@/types/network';
+
+const RouteRadarCanvas = lazy(() =>
+  import('@/features/overview/globe/RouteRadarCanvas').then((m) => ({
+    default: m.RouteRadarCanvas,
+  })),
+);
 
 const VIEW_MODE_KEY = 'glash:radar-mode';
 const COLLAPSED_KEY = 'glash:radar-collapsed';
@@ -48,7 +54,7 @@ export interface RouteRadarPanelProps {
   activeGroupName: string;
 }
 
-export function RouteRadarPanel({
+export const RouteRadarPanel = memo(function RouteRadarPanel({
   isLocal,
   proxyRunning,
   egress,
@@ -215,13 +221,21 @@ export function RouteRadarPanel({
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_324px]">
-          <RouteRadarCanvas
-            mode={viewMode}
-            model={model}
-            activeRouteId={hoverRouteId}
-            focusTarget={focusTarget}
-            onHoverRouteId={setHoverRouteId}
-          />
+          <Suspense
+            fallback={
+              <div className="h-[270px] sm:h-[330px] lg:h-[352px] radar-stage-bg grid place-items-center p-6">
+                <Skeleton className="h-44 w-44 rounded-pill" />
+              </div>
+            }
+          >
+            <RouteRadarCanvas
+              mode={viewMode}
+              model={model}
+              activeRouteId={hoverRouteId}
+              focusTarget={focusTarget}
+              onHoverRouteId={setHoverRouteId}
+            />
+          </Suspense>
           <RouteRadarSidebar
             model={model}
             activeRouteId={hoverRouteId}
@@ -234,4 +248,4 @@ export function RouteRadarPanel({
       )}
     </section>
   );
-}
+});

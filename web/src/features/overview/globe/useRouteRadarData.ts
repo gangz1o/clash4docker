@@ -8,6 +8,22 @@ import type { ConnectionsState } from '@/hooks/useMihomoConnections';
 import type { ProxyNode } from '@/types/mihomo';
 import type { ConnectivityReport, EgressReport, GeoPoint } from '@/types/network';
 
+const MAX_GEO_CACHE = 500;
+
+function trimGeoMap(
+  prev: Record<string, GeoPoint>,
+  incoming: Record<string, GeoPoint>,
+): Record<string, GeoPoint> {
+  const merged = { ...prev, ...incoming };
+  const keys = Object.keys(merged);
+  if (keys.length <= MAX_GEO_CACHE) return merged;
+  const trimmed: Record<string, GeoPoint> = {};
+  for (const k of keys.slice(keys.length - MAX_GEO_CACHE)) {
+    trimmed[k] = merged[k];
+  }
+  return trimmed;
+}
+
 export interface UseRouteRadarDataParams {
   isLocal: boolean;
   proxyRunning: boolean;
@@ -32,6 +48,14 @@ export function useRouteRadarData({
   const [geoMap, setGeoMap] = useState<Record<string, GeoPoint>>({});
   const queriedRef = useRef<Set<string>>(new Set());
   const inflightRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLocal || conn.connections.length === 0) return;
@@ -45,14 +69,23 @@ export function useRouteRadarData({
     if (missing.length === 0 || inflightRef.current) return;
 
     const timer = window.setTimeout(() => {
-      if (inflightRef.current) return;
+      if (!mountedRef.current || inflightRef.current) return;
       inflightRef.current = true;
-      for (const ip of missing) queriedRef.current.add(ip);
+      const q = queriedRef.current;
+      for (const ip of missing) q.add(ip);
+      if (q.size > MAX_GEO_CACHE) {
+        const drop = q.size - MAX_GEO_CACHE;
+        let n = 0;
+        for (const old of q) {
+          q.delete(old);
+          if (++n >= drop) break;
+        }
+      }
       void glashApi
         .lookupGeoIP(missing)
         .then((res) => {
-          if (res?.items && Object.keys(res.items).length > 0) {
-            setGeoMap((prev) => ({ ...prev, ...res.items }));
+          if (mountedRef.current && res?.items && Object.keys(res.items).length > 0) {
+            setGeoMap((prev) => trimGeoMap(prev, res.items));
           }
         })
         .catch(() => {
