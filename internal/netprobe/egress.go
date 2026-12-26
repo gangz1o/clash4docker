@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -71,17 +72,21 @@ type Prober struct {
 	ipv6Endpoints     []geoEndpoint
 	purityURLTemplate string
 	purityFallbackTpl string
+	geoBatchURL       string
 	connectTargets    []ConnectivityTarget
 
-	sf               singleflightGroup
-	mu               sync.Mutex
-	egressCache      *EgressReport
-	egressProxyKey   string
-	egressRunStatus  bool
-	connectCache     *ConnectivityReport
-	connectProxyKey  string
-	connectRunStatus bool
-	purityCache      map[string]PurityReport
+	sf                     singleflightGroup
+	mu                     sync.Mutex
+	egressCache            *EgressReport
+	egressProxyKey         string
+	egressRunStatus        bool
+	connectCache           *ConnectivityReport
+	connectProxyKey        string
+	connectRunStatus       bool
+	purityCache            map[string]PurityReport
+	geoCache               map[string]cachedGeoEntry
+	geoRemoteCooldownUntil time.Time
+	mmdb                   mmdbReader
 }
 
 // NewProber returns a Prober configured with multi-provider resilient endpoints.
@@ -106,8 +111,10 @@ func NewProber() *Prober {
 		},
 		purityURLTemplate: "https://api.ipquery.io/%s",
 		purityFallbackTpl: "http://ip-api.com/json/%s?fields=status,country,countryCode,isp,org,as,mobile,proxy,hosting,query",
+		geoBatchURL:       defaultGeoBatchEP,
 		connectTargets:    defaultConnectivityTargets(),
 		purityCache:       make(map[string]PurityReport),
+		geoCache:          make(map[string]cachedGeoEntry),
 	}
 }
 
@@ -119,13 +126,15 @@ func (p *Prober) InvalidateCache() {
 	p.connectCache = nil
 }
 
-// PurgeCache clears all cached egress, connectivity, and IP purity entries under memory pressure.
+// PurgeCache clears all cached egress, connectivity, GeoIP, and IP purity entries under memory pressure.
 func (p *Prober) PurgeCache() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.egressCache = nil
 	p.connectCache = nil
 	p.purityCache = make(map[string]PurityReport)
+	p.geoCache = make(map[string]cachedGeoEntry)
+	p.mu.Unlock()
+	p.mmdb.Close()
 }
 
 // ProbeEgress checks Direct (v4+v6) and Proxy (v4+v6) exits concurrently and evaluates dual-stack posture.
@@ -412,6 +421,13 @@ func fetchGeoEndpoint(ctx context.Context, client *http.Client, ep geoEndpoint, 
 		prof.Version = "v4"
 	}
 	prof.CountryCode = normalizeCountryCode(prof.CountryCode)
+	if !prof.HasCoords {
+		if lat, lon, ok := lookupFallbackCoords(prof.CountryCode, prof.Region, prof.City); ok {
+			prof.Lat = lat
+			prof.Lon = lon
+			prof.HasCoords = true
+		}
+	}
 	prof.Source = ep.name
 	prof.LatencyMs = latency
 	return prof, nil
@@ -421,15 +437,17 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 	switch parser {
 	case "ipsb":
 		var raw struct {
-			IP          string `json:"ip"`
-			Country     string `json:"country"`
-			CountryCode string `json:"country_code"`
-			Region      string `json:"region"`
-			City        string `json:"city"`
-			ASN         int    `json:"asn"`
-			ASNOrg      string `json:"asn_organization"`
-			ISP         string `json:"isp"`
-			Org         string `json:"organization"`
+			IP          string  `json:"ip"`
+			Country     string  `json:"country"`
+			CountryCode string  `json:"country_code"`
+			Region      string  `json:"region"`
+			City        string  `json:"city"`
+			Latitude    float64 `json:"latitude"`
+			Longitude   float64 `json:"longitude"`
+			ASN         int     `json:"asn"`
+			ASNOrg      string  `json:"asn_organization"`
+			ISP         string  `json:"isp"`
+			Org         string  `json:"organization"`
 		}
 		if err := json.Unmarshal(body, &raw); err != nil {
 			return nil, err
@@ -439,12 +457,16 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 			asn = fmt.Sprintf("AS%d", raw.ASN)
 		}
 		org := firstNonEmpty(raw.ASNOrg, raw.ISP, raw.Org)
+		hasCoords := validCoords(raw.Latitude, raw.Longitude)
 		return &IPProfile{
 			IP:          raw.IP,
 			Country:     raw.Country,
 			CountryCode: raw.CountryCode,
 			Region:      raw.Region,
 			City:        raw.City,
+			Lat:         raw.Latitude,
+			Lon:         raw.Longitude,
+			HasCoords:   hasCoords,
 			ASN:         asn,
 			Org:         org,
 		}, nil
@@ -473,23 +495,31 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 		if org == "" && len(loc) > 3 {
 			org = get(3)
 		}
+		region := get(1)
+		city := get(2)
+		lat, lon, hasCoords := lookupFallbackCoords(code, region, city)
 		return &IPProfile{
 			IP:          raw.Data.IP,
 			Country:     country,
 			CountryCode: code,
-			Region:      get(1),
-			City:        get(2),
+			Region:      region,
+			City:        city,
+			Lat:         lat,
+			Lon:         lon,
+			HasCoords:   hasCoords,
 			Org:         org,
 		}, nil
 
 	case "ipwho":
 		var raw struct {
-			Success     bool   `json:"success"`
-			IP          string `json:"ip"`
-			Country     string `json:"country"`
-			CountryCode string `json:"country_code"`
-			Region      string `json:"region"`
-			City        string `json:"city"`
+			Success     bool    `json:"success"`
+			IP          string  `json:"ip"`
+			Country     string  `json:"country"`
+			CountryCode string  `json:"country_code"`
+			Region      string  `json:"region"`
+			City        string  `json:"city"`
+			Latitude    float64 `json:"latitude"`
+			Longitude   float64 `json:"longitude"`
 			Connection  struct {
 				ASN int    `json:"asn"`
 				Org string `json:"org"`
@@ -503,12 +533,16 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 		if raw.Connection.ASN > 0 {
 			asn = fmt.Sprintf("AS%d", raw.Connection.ASN)
 		}
+		hasCoords := validCoords(raw.Latitude, raw.Longitude)
 		return &IPProfile{
 			IP:          raw.IP,
 			Country:     raw.Country,
 			CountryCode: raw.CountryCode,
 			Region:      raw.Region,
 			City:        raw.City,
+			Lat:         raw.Latitude,
+			Lon:         raw.Longitude,
+			HasCoords:   hasCoords,
 			ASN:         asn,
 			Org:         firstNonEmpty(raw.Connection.ISP, raw.Connection.Org),
 		}, nil
@@ -519,18 +553,23 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 			Country string `json:"country"`
 			Region  string `json:"region"`
 			City    string `json:"city"`
+			Loc     string `json:"loc"`
 			Org     string `json:"org"`
 		}
 		if err := json.Unmarshal(body, &raw); err != nil {
 			return nil, err
 		}
 		asn, org := splitASNOrg(raw.Org)
+		lat, lon, hasCoords := parseLatLonPair(raw.Loc)
 		return &IPProfile{
 			IP:          raw.IP,
 			Country:     raw.Country,
 			CountryCode: raw.Country,
 			Region:      raw.Region,
 			City:        raw.City,
+			Lat:         lat,
+			Lon:         lon,
+			HasCoords:   hasCoords,
 			ASN:         asn,
 			Org:         org,
 		}, nil
@@ -553,6 +592,11 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 		if prof.IP == "" {
 			return nil, fmt.Errorf("missing ip in cf trace")
 		}
+		if lat, lon, ok := lookupFallbackCoords(prof.CountryCode, "", ""); ok {
+			prof.Lat = lat
+			prof.Lon = lon
+			prof.HasCoords = true
+		}
 		return prof, nil
 
 	case "ipify":
@@ -567,6 +611,19 @@ func parseGeoResponse(parser string, body []byte) (*IPProfile, error) {
 	default:
 		return nil, fmt.Errorf("unknown parser %s", parser)
 	}
+}
+
+func parseLatLonPair(raw string) (float64, float64, bool) {
+	a, b, ok := strings.Cut(strings.TrimSpace(raw), ",")
+	if !ok {
+		return 0, 0, false
+	}
+	lat, err1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
+	lon, err2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
+	if err1 != nil || err2 != nil || !validCoords(lat, lon) {
+		return 0, 0, false
+	}
+	return lat, lon, true
 }
 
 func splitASNOrg(s string) (asn, org string) {

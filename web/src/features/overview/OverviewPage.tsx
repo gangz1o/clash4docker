@@ -8,6 +8,7 @@ import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { EgressInspectorPanel } from '@/features/overview/EgressInspectorPanel';
 import { GatewaySpecsPanel } from '@/features/overview/GatewaySpecsPanel';
+import { RouteRadarPanel } from '@/features/overview/globe/RouteRadarPanel';
 import { HeroTelemetryPanel } from '@/features/overview/HeroTelemetryPanel';
 import { HostNetworkPanel } from '@/features/overview/HostNetworkPanel';
 import { TrafficBreakdownPanel } from '@/features/overview/TrafficBreakdownPanel';
@@ -173,38 +174,14 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
         </div>
       ) : null}
 
+      <RouteRadarPanel isLocal={isLocal} proxyRunning={proxyRunning} egress={data.egress} connectivity={data.connectivity} conn={conn} proxies={data.proxies} activeGroupName={data.activeGroupName} />
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
         <div className="xl:col-span-8 flex flex-col">
-          <HeroTelemetryPanel
-            isLocal={isLocal}
-            mihomo={overview.mihomo}
-            traffic={traffic}
-            conn={conn}
-            proxies={data.proxies}
-            groups={data.groups}
-            activeGroupName={data.activeGroupName}
-            onPinGroup={data.setPinnedGroup}
-            onSelectNode={(group, node) => void data.selectGroupNode(group, node)}
-            delays={data.delays}
-            testingNode={data.testingNode}
-            onTestNode={(node) => void data.testLeafDelay(node)}
-            connectivity={data.connectivity}
-            loadingConnect={data.loadingConnect}
-            onRefreshConnect={() => void data.refreshConnectivity(true)}
-            onNavigate={onNavigate}
-          />
+          <HeroTelemetryPanel isLocal={isLocal} mihomo={overview.mihomo} traffic={traffic} conn={conn} proxies={data.proxies} groups={data.groups} activeGroupName={data.activeGroupName} onPinGroup={data.setPinnedGroup} onSelectNode={(group, node) => void data.selectGroupNode(group, node)} delays={data.delays} testingNode={data.testingNode} onTestNode={(node) => void data.testLeafDelay(node)} connectivity={data.connectivity} loadingConnect={data.loadingConnect} onRefreshConnect={() => void data.refreshConnectivity(true)} onNavigate={onNavigate} />
         </div>
         <div className="xl:col-span-4 flex flex-col">
-          <EgressInspectorPanel
-            isLocal={isLocal}
-            proxyRunning={proxyRunning}
-            egress={data.egress}
-            loadingEgress={data.loadingEgress}
-            purity={data.purity}
-            loadingPurity={data.loadingPurity}
-            onRefreshEgress={handleRefreshEgress}
-            onCheckPurity={handleCheckPurity}
-          />
+          <EgressInspectorPanel isLocal={isLocal} proxyRunning={proxyRunning} egress={data.egress} loadingEgress={data.loadingEgress} purity={data.purity} loadingPurity={data.loadingPurity} onRefreshEgress={handleRefreshEgress} onCheckPurity={handleCheckPurity} />
         </div>
       </div>
 

@@ -21,6 +21,7 @@ import type { CoreUpdateInfo, CoreUpgradeResult } from '@/types/mihomo';
 import type {
   ConnectivityReport,
   EgressReport,
+  GeoLookupResponse,
   PurityReport,
 } from '@/types/network';
 import type {
@@ -194,6 +195,11 @@ export const glashApi = {
     const qs = params.toString();
     return apiRequest<PurityReport>(u(`api/glash/network/purity${qs ? `?${qs}` : ''}`));
   },
+  lookupGeoIP: (ips: string[]) =>
+    apiRequest<GeoLookupResponse>(u('api/glash/network/geoip'), {
+      method: 'POST',
+      body: JSON.stringify({ ips }),
+    }),
   getAutoSwitch: () => apiRequest<AutoSwitchStatus>(u('api/glash/autoswitch')),
   saveAutoSwitchPolicy: (policy: Partial<AutoSwitchPolicy>) =>
     apiRequest<{ policy: AutoSwitchPolicy; status: AutoSwitchStatus }>(

@@ -93,6 +93,15 @@ func (s *Service) ProbePurity(ctx context.Context, ip string, force bool) netpro
 	return s.prober.ProbePurity(ctx, ip, proxyURL, running, force)
 }
 
+func (s *Service) LookupGeoIP(ctx context.Context, ips []string) netprobe.GeoLookupResponse {
+	running := s.supervisor.Status().Running
+	proxyURL := ""
+	if running {
+		proxyURL = s.localHTTPProxyURL()
+	}
+	return s.prober.LookupGeoBatch(ctx, ips, proxyURL, running)
+}
+
 // QueryDNS executes a live DNS lookup through Mihomo's internal /dns/query endpoint.
 func (s *Service) QueryDNS(ctx context.Context, name, qtype string) (mihomo.DNSQueryResult, error) {
 	if !s.supervisor.Status().Running {

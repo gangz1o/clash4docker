@@ -72,6 +72,7 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/network/egress", s.handleNetworkEgress)
 	protected.HandleFunc("/api/glash/network/connectivity", s.handleNetworkConnectivity)
 	protected.HandleFunc("/api/glash/network/purity", s.handleNetworkPurity)
+	protected.HandleFunc("/api/glash/network/geoip", s.handleNetworkGeoIP)
 	protected.HandleFunc("/api/glash/autoswitch", s.handleAutoSwitchStatus)
 	protected.HandleFunc("/api/glash/autoswitch/policies", s.handleAutoSwitchPoliciesRoot)
 	protected.HandleFunc("/api/glash/autoswitch/policies/", s.handleAutoSwitchPolicyItem)

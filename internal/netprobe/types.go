@@ -4,17 +4,38 @@ import "time"
 
 // IPProfile describes a detected public IP address and its GeoIP/ASN metadata.
 type IPProfile struct {
-	IP          string `json:"ip"`
-	Version     string `json:"version"` // "v4" | "v6"
-	Country     string `json:"country,omitempty"`
-	CountryCode string `json:"countryCode,omitempty"`
-	Region      string `json:"region,omitempty"`
-	City        string `json:"city,omitempty"`
-	ASN         string `json:"asn,omitempty"`
-	Org         string `json:"org,omitempty"`
-	Source      string `json:"source,omitempty"`
-	LatencyMs   int64  `json:"latencyMs,omitempty"`
-	Error       string `json:"error,omitempty"`
+	IP          string  `json:"ip"`
+	Version     string  `json:"version"` // "v4" | "v6"
+	Country     string  `json:"country,omitempty"`
+	CountryCode string  `json:"countryCode,omitempty"`
+	Region      string  `json:"region,omitempty"`
+	City        string  `json:"city,omitempty"`
+	Lat         float64 `json:"lat,omitempty"`
+	Lon         float64 `json:"lon,omitempty"`
+	HasCoords   bool    `json:"hasCoords,omitempty"`
+	ASN         string  `json:"asn,omitempty"`
+	Org         string  `json:"org,omitempty"`
+	Source      string  `json:"source,omitempty"`
+	LatencyMs   int64   `json:"latencyMs,omitempty"`
+	Error       string  `json:"error,omitempty"`
+}
+
+// GeoPoint describes resolved geographic coordinates for an arbitrary public IP.
+type GeoPoint struct {
+	IP          string  `json:"ip"`
+	Country     string  `json:"country,omitempty"`
+	CountryCode string  `json:"countryCode,omitempty"`
+	Region      string  `json:"region,omitempty"`
+	City        string  `json:"city,omitempty"`
+	ISP         string  `json:"isp,omitempty"`
+	Lat         float64 `json:"lat"`
+	Lon         float64 `json:"lon"`
+	Source      string  `json:"source"` // "ip-api" | "mmdb" | "centroid"
+}
+
+// GeoLookupResponse returns resolved geographic points keyed by canonical IP string.
+type GeoLookupResponse struct {
+	Items map[string]GeoPoint `json:"items"`
 }
 
 // DualStackResult holds IPv4 and IPv6 egress results for one channel.

@@ -24,6 +24,12 @@
     background: linear-gradient(180deg, var(--hero-wash) 0%, transparent 100%);
   }
 
+  .radar-stage-bg {
+    background:
+      radial-gradient(circle at 50% 48%, var(--hero-wash) 0%, transparent 72%),
+      var(--card);
+  }
+
   .skeleton-bar {
     border-radius: var(--r-xs);
     background: linear-gradient(

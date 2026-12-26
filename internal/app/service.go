@@ -222,6 +222,11 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		svc.ruleBrowser.SetGithubMirror(st.Geodata.GithubMirror)
 		svc.ruleInspector.SetGithubMirror(st.Geodata.GithubMirror)
 	}
+	svc.prober.SetMMDBPaths(
+		filepath.Join(opts.ConfigDir, "country.mmdb"),
+		filepath.Join(opts.ConfigDir, "Country.mmdb"),
+		filepath.Join(opts.GeodataDir, "country.mmdb"),
+	)
 
 	svc.supervisor = mihomo.NewSupervisor(mihomo.SupervisorConfig{
 		BinaryPath:     activeBin,

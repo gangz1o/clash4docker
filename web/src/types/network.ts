@@ -5,11 +5,30 @@ export interface IPProfile {
   countryCode?: string;
   region?: string;
   city?: string;
+  lat?: number;
+  lon?: number;
+  hasCoords?: boolean;
   asn?: string;
   org?: string;
   source?: string;
   latencyMs?: number;
   error?: string;
+}
+
+export interface GeoPoint {
+  ip: string;
+  country?: string;
+  countryCode?: string;
+  region?: string;
+  city?: string;
+  isp?: string;
+  lat: number;
+  lon: number;
+  source: 'ip-api' | 'mmdb' | 'centroid' | string;
+}
+
+export interface GeoLookupResponse {
+  items: Record<string, GeoPoint>;
 }
 
 export interface DualStackResult {
