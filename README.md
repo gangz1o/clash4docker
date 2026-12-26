@@ -11,6 +11,7 @@
     <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64%20%7C%20armv7-107c4e?style=for-the-badge" alt="Multi-Arch" />
   </p>
   <p>
+    <a href="#界面预览">界面预览</a> ·
     <a href="#为什么选择-glash">为什么选择 glash</a> ·
     <a href="#核心能力全景">核心能力</a> ·
     <a href="#30-秒极速上手">极速上手</a> ·
@@ -20,6 +21,14 @@
     <a href="#常见问题与故障排查qa">Q&amp;A</a>
   </p>
 </div>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screenshots/overview-light.png" />
+    <img src="./docs/assets/screenshots/overview-light.png" alt="glash 运行概览控制台（支持浅色与深色模式）" width="100%" />
+  </picture>
+</p>
 
 <!-- DolOffer 赞助广告开始 -->
 <div align="center">
@@ -92,6 +101,43 @@
   - Mihomo 异常退出自动指数退避拉起（带熔断防风暴与 `stderr` 现场留存）；真实 `/healthz` 健康探针；
   - 内置 **Webhook / Telegram / Bark / 企业微信 / 飞书** 5 通道告警引擎，覆盖内核崩溃、订阅更新失败、自动切换、订阅到期提前提醒与流量阈值预警；
   - 完整 v2 可迁移备份（含全部设置、本地/缓存配置 YAML、隔离覆写、自定义图标与设备别名）；支持配置 GitHub 加速镜像，解决国内无代理冷启动更新难题。
+
+---
+
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/overview-dark.png" alt="深色模式运行概览" /><br/>
+      <sub><b>深色模式 · 运行概览、双栈出口纯净度与 NAS 宿主机体检</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/proxies-autoswitch.png" alt="延迟与IP风控智能选路" /><br/>
+      <sub><b>独家「延迟 + IP 风控」隔离探测智能选路评分榜</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/proxies-groups.png" alt="代理策略组与节点视图" /><br/>
+      <sub><b>策略组视图（含 Smart 智能组）、国旗徽章与在线编辑</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/devices-telemetry.png" alt="局域网设备与历史流量统计" /><br/>
+      <sub><b>持久化历史流量统计、局域网设备别名与单设备一键分流</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/rules-lab.png" alt="规则命中模拟与实时DNS查询实验室" /><br/>
+      <sub><b>排障实验室：规则命中模拟（穿透 RULE-SET）与实时 DNS / Fake-IP 查询</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/settings-tun.png" alt="TUN透明代理与防回环配置" /><br/>
+      <sub><b>TUN 旁路由与防回环排除网段/接口（配合 Sniffer 与 5 通道告警）</b></sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
