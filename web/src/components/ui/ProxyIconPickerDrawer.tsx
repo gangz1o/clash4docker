@@ -1,7 +1,7 @@
-import { Check, Link2, RotateCcw, Search, X } from 'lucide-react';
+import { Check, Link2, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Field, Input } from '@/components/ui/Field';
+import { Field, Input, SearchInput } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { CATEGORY_ICONS, ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -98,7 +98,7 @@ export function ProxyIconPickerDrawer({
       subtitle={target ? `为「${displayName}」挑选国旗、图标、Emoji 或自定义图片，即时生效且不断开代理` : undefined}
       onClose={onClose}
       footer={
-        <div className="w-full flex items-center justify-between gap-2">
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
           {currentIcon ? (
             <Button size="sm" variant="ghost" disabled={saving} onClick={() => void onSelect('')}>
               <RotateCcw className="w-3.5 h-3.5" />
@@ -129,30 +129,17 @@ export function ProxyIconPickerDrawer({
             ) : null}
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto no-scrollbar">
             <SegmentedControl options={TAB_OPTIONS} value={tab} onChange={setTab} soft />
           </div>
 
           {tab === 'flag' || tab === 'cat' ? (
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={tab === 'flag' ? '搜索国家 / 地区或两位代码（如 日本、jp、us）...' : '搜索功能图标（如 AI、家宽、直连）...'}
-                className="pl-8 pr-8 h-9 text-sm"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="清空搜索"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 border-0 bg-transparent text-quiet hover:text-ink cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-            </div>
+            <SearchInput
+              value={query}
+              onValueChange={setQuery}
+              placeholder={tab === 'flag' ? '搜索国家 / 地区或两位代码（如 日本、jp、us）...' : '搜索功能图标（如 AI、家宽、直连）...'}
+              aria-label="搜索图标"
+            />
           ) : null}
 
           {tab === 'flag' ? (

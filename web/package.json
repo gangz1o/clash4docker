@@ -1,7 +1,7 @@
 {
   "name": "glash-console",
   "private": true,
-  "version": "3.2.0",
+  "version": "3.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,10 +11,15 @@
     "check": "pnpm typecheck && pnpm check:structure && vite build"
   },
   "dependencies": {
+    "@base-ui/react": "^1.10.0",
     "circle-flags": "^2.8.3",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "sonner": "^2.0.8",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.4",

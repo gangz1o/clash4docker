@@ -10,26 +10,29 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/gangz1o/clash4docker/internal/memguard"
+	"gopkg.in/yaml.v3"
 )
 
 var htmlPrefixRe = regexp.MustCompile(`(?i)^\s*(<!doctype\s+html|<html)`)
 
-// ValidateSource checks that a raw subscription or profile is valid non-HTML YAML
-// containing proxies or proxy-providers (ports/groups/rules may be synthesized at compile time).
-func ValidateSource(raw []byte) error {
+func parseAndCheckNonHTML(raw []byte) (*yaml.Node, error) {
 	trimmed := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
 	if len(trimmed) == 0 {
-		return fmt.Errorf("配置文件为空")
+		return nil, fmt.Errorf("配置文件为空")
 	}
 	if htmlPrefixRe.Match(trimmed) {
-		return fmt.Errorf("内容为 HTML 页面，不是有效的 Mihomo YAML 配置")
+		return nil, fmt.Errorf("内容为 HTML 页面，不是有效的 Mihomo YAML 配置")
 	}
-
 	_, root, err := parseMappingDoc(raw)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	return root, nil
+}
 
+func validateRootSource(root *yaml.Node) error {
 	_, hasProxiesIdx := findMapValue(root, "proxies")
 	_, hasProvidersIdx := findMapValue(root, "proxy-providers")
 	if hasProxiesIdx < 0 && hasProvidersIdx < 0 {
@@ -38,14 +41,8 @@ func ValidateSource(raw []byte) error {
 	return nil
 }
 
-// ValidateBasic checks that the compiled config is valid non-HTML Mihomo YAML with
-// at least one proxy port and proxies or proxy-providers.
-func ValidateBasic(raw []byte) error {
-	if err := ValidateSource(raw); err != nil {
-		return err
-	}
-	_, root, err := parseMappingDoc(raw)
-	if err != nil {
+func validateRootBasic(root *yaml.Node) error {
+	if err := validateRootSource(root); err != nil {
 		return err
 	}
 	if !hasAnyProxyPort(root) {
@@ -54,7 +51,27 @@ func ValidateBasic(raw []byte) error {
 	return nil
 }
 
-// ValidateWithMihomo runs `mihomo -t -d <configDir> -f <candidatePath>`.
+// ValidateSource checks that a raw subscription or profile is valid non-HTML YAML
+// containing proxies or proxy-providers (ports/groups/rules may be synthesized at compile time).
+func ValidateSource(raw []byte) error {
+	root, err := parseAndCheckNonHTML(raw)
+	if err != nil {
+		return err
+	}
+	return validateRootSource(root)
+}
+
+// ValidateBasic checks that the compiled config is valid non-HTML Mihomo YAML with
+// at least one proxy port and proxies or proxy-providers in a single YAML parse pass.
+func ValidateBasic(raw []byte) error {
+	root, err := parseAndCheckNonHTML(raw)
+	if err != nil {
+		return err
+	}
+	return validateRootBasic(root)
+}
+
+// ValidateWithMihomo runs `mihomo -t -d <configDir> -f <candidatePath>` with tight helper memory limits.
 func ValidateWithMihomo(ctx context.Context, mihomoBin, configDir, candidatePath, safePaths string) error {
 	if mihomoBin == "" {
 		return nil
@@ -67,8 +84,16 @@ func ValidateWithMihomo(ctx context.Context, mihomoBin, configDir, candidatePath
 	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
+	// Serialize all mihomo helper subprocesses so concurrent operations never spawn multiple
+	// Mihomo instances simultaneously in tight-memory containers.
+	release, err := memguard.AcquireHelperSlot(runCtx)
+	if err != nil {
+		return fmt.Errorf("等待 Mihomo 校验槽位超时: %w", err)
+	}
+	defer release()
+
 	cmd := exec.CommandContext(runCtx, mihomoBin, "-t", "-d", configDir, "-f", candidatePath)
-	env := os.Environ()
+	env := memguard.HelperEnv(os.Environ())
 	if safePaths != "" {
 		env = append(env, "SAFE_PATHS="+safePaths)
 	}
@@ -89,6 +114,18 @@ func ValidateBytesWithMihomo(ctx context.Context, mihomoBin, configDir string, r
 	if err := ValidateBasic(raw); err != nil {
 		return err
 	}
+	return validatePrecheckedBytesWithMihomo(ctx, mihomoBin, configDir, raw, safePaths)
+}
+
+func validatePrecheckedBytesWithMihomo(ctx context.Context, mihomoBin, configDir string, raw []byte, safePaths string) error {
+	if mihomoBin == "" {
+		return nil
+	}
+	info, err := os.Stat(mihomoBin)
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return nil
+	}
+
 	tmpDir := configDir
 	if _, err := os.Stat(tmpDir); err != nil {
 		tmpDir = os.TempDir()

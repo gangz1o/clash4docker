@@ -121,13 +121,19 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 	prevState := state
 	prevState.Items = append([]config.Profile{}, state.Items...)
 
+	var compiledFetched []byte
+	var compiledMeta compiler.RuntimeMeta
+	var hasCompiledMeta bool
 	if fetchedSub != nil {
 		settings, _ := s.store.LoadSettings()
 		overrides, _ := s.effectiveOverridesForProfile(p)
-		if _, err := s.compileBytes(ctx, fetchedSub.Body, settings, overrides, true); err != nil {
+		var err error
+		compiledFetched, compiledMeta, err = s.compileBytesWithMeta(ctx, fetchedSub.Body, settings, overrides, true)
+		if err != nil {
 			s.applyMu.Unlock()
 			return config.Profile{}, fmt.Errorf("首次校验订阅配置失败（未激活该配置）: %w", err)
 		}
+		hasCompiledMeta = true
 		if fetchedSub.UserInfo != nil {
 			p.UserInfo = fetchedSub.UserInfo
 		}
@@ -203,10 +209,21 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 
 	isActiveAfterSave = state.ActiveID == p.ID
 	if isActiveAfterSave {
-		if err := s.compileAndApplyActiveLocked(ctx, "保存并激活配置源: "+p.Name, fetchedSub != nil); err != nil {
+		var applyErr error
+		if len(compiledFetched) > 0 {
+			// Reuse the already compiled & validated bytes + extracted metadata.
+			var metaPtr *compiler.RuntimeMeta
+			if hasCompiledMeta {
+				metaPtr = &compiledMeta
+			}
+			applyErr = s.applyCompiledConfigWithMetaLocked(ctx, compiledFetched, metaPtr, "保存并激活配置源: "+p.Name)
+		} else {
+			applyErr = s.compileAndApplyActiveLocked(ctx, "保存并激活配置源: "+p.Name, false)
+		}
+		if applyErr != nil {
 			_ = s.store.SaveProfiles(prevState)
 			s.applyMu.Unlock()
-			return config.Profile{}, err
+			return config.Profile{}, applyErr
 		}
 	}
 	s.applyMu.Unlock()
@@ -351,7 +368,7 @@ func (s *Service) refreshProfileInternal(ctx context.Context, id string, overrid
 
 	settings, _ := s.store.LoadSettings()
 	overrides, _ := s.effectiveOverridesForProfile(p)
-	compiled, err := s.compileBytes(ctx, res.Body, settings, overrides, true)
+	compiled, compiledMeta, err := s.compileBytesWithMeta(ctx, res.Body, settings, overrides, true)
 	if err != nil {
 		s.recordProfileErrorLocked(p.ID, p.Name, fmt.Errorf("校验失败，保留旧配置: %w", err))
 		return err
@@ -386,7 +403,7 @@ func (s *Service) refreshProfileInternal(ctx context.Context, id string, overrid
 		}
 
 		if isDirectlyActive {
-			if err := s.applyCompiledConfigLocked(ctx, compiled, "订阅更新: "+p.Name); err != nil {
+			if err := s.applyCompiledConfigWithMetaLocked(ctx, compiled, &compiledMeta, "订阅更新: "+p.Name); err != nil {
 				s.recordProfileErrorLocked(p.ID, p.Name, err)
 				return err
 			}

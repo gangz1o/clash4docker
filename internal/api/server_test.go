@@ -2,8 +2,10 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -182,6 +184,38 @@ func TestZeroEnvSetupAndAuthFlow(t *testing.T) {
 		t.Fatalf("expected 405 for GET core update, got %d", rec.Code)
 	}
 
+	// App self-update & Watchtower endpoints require auth and enforce HTTP methods.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/maintenance/app/check", nil)
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated app check, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/glash/maintenance/app/check", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for POST app check, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/maintenance/app/update", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET app update, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/maintenance/app/watchtower", nil)
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 for GET watchtower trigger, got %d", rec.Code)
+	}
+
 	// AutoSwitch policy CRUD endpoints require auth and validate input.
 	req = httptest.NewRequest(http.MethodGet, "/api/glash/autoswitch", nil)
 	rec = httptest.NewRecorder()
@@ -227,5 +261,24 @@ func TestZeroEnvSetupAndAuthFlow(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"probeEnabled":false`) {
 		t.Fatalf("unexpected autoswitch DELETE response: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Gzip middleware compresses JSON API responses when Accept-Encoding: gzip is requested.
+	req = httptest.NewRequest(http.MethodGet, "/api/glash/overview", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzip-encoded /overview response, got status=%d encoding=%q", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	gzr, err := gzip.NewReader(rec.Body)
+	if err != nil {
+		t.Fatalf("gzip.NewReader failed: %v", err)
+	}
+	unzipped, err := io.ReadAll(gzr)
+	_ = gzr.Close()
+	if err != nil || !strings.Contains(string(unzipped), `"version":"3.0.0-test"`) {
+		t.Fatalf("unexpected gunzipped /overview payload: err=%v body=%s", err, string(unzipped))
 	}
 }

@@ -4,13 +4,11 @@ import {
   ChevronsUpDown,
   EyeOff,
   Gauge,
-  Search,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Field, Input } from '@/components/ui/Field';
+import { Field, Input, SearchInput } from '@/components/ui/Field';
 import { Popover } from '@/components/ui/Popover';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { DelayTestOptions } from '@/features/proxies/useProxiesData';
@@ -69,26 +67,15 @@ export function ProxiesToolbar({
     <div className="flex flex-wrap items-center justify-between gap-2.5">
       <SegmentedControl options={viewOptions} value={effectiveView} onChange={onChangeView} />
       {effectiveView !== 'autoswitch' ? (
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <div className="relative w-52">
-            <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <Input
-              value={search}
-              onChange={(e) => onChangeSearch(e.target.value)}
-              placeholder="搜索节点或服务器..."
-              className="pl-8 pr-7 h-8 text-xs"
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => onChangeSearch('')}
-                aria-label="清空搜索"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : null}
-          </div>
+        <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
+          <SearchInput
+            compact
+            value={search}
+            onValueChange={onChangeSearch}
+            placeholder="搜索节点或服务器..."
+            aria-label="搜索节点或服务器"
+            wrapperClassName="w-full sm:w-52"
+          />
           {effectiveView === 'groups' ? (
             <>
               <Button
@@ -126,9 +113,9 @@ export function ProxiesToolbar({
               </Button>
               <span ref={optsAnchorRef} className="inline-flex">
                 <Button
-                  size="sm"
+                  size="icon-sm"
                   variant={optsOpen ? 'primary' : 'ghost'}
-                  title="自定义测速 URL 与超时"
+                  tooltip="自定义测速 URL 与超时"
                   aria-label="自定义测速设置"
                   aria-expanded={optsOpen}
                   onClick={() => {
@@ -150,7 +137,7 @@ export function ProxiesToolbar({
                 mobileTitle="测速参数设置"
                 ariaLabel="自定义测速 URL 与超时"
               >
-                <div className="p-3.5 space-y-3">
+                <div className="space-y-3">
                   <Field label="测速 URL">
                     <Input
                       className="h-8 text-xs mono"

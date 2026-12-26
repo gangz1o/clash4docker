@@ -20,25 +20,40 @@ import (
 	"github.com/gangz1o/clash4docker/internal/netutil"
 )
 
-const cacheTTL = 24 * time.Hour
+const (
+	cacheTTL    = 24 * time.Hour // Disk cache TTL for remote rule catalogs
+	memCacheTTL = 2 * time.Minute // Short in-memory TTL so catalogs don't pin heap RAM
+)
 
 type cachedIndex struct {
 	FetchedAt time.Time `json:"fetchedAt"`
 	Items     []Entry   `json:"items"`
 }
 
+type memCachedIndex struct {
+	data     cachedIndex
+	loadedAt time.Time
+}
+
 type Browser struct {
 	mu           sync.RWMutex
 	cacheDir     string
 	githubMirror string
-	memCache     map[string]cachedIndex
+	memCache     map[string]memCachedIndex
 }
 
 func NewBrowser(cacheDir string) *Browser {
 	return &Browser{
 		cacheDir: cacheDir,
-		memCache: make(map[string]cachedIndex),
+		memCache: make(map[string]memCachedIndex),
 	}
+}
+
+// PurgeCache releases in-memory catalog entries immediately (disk cache remains intact).
+func (b *Browser) PurgeCache() {
+	b.mu.Lock()
+	b.memCache = make(map[string]memCachedIndex)
+	b.mu.Unlock()
 }
 
 func (b *Browser) SetGithubMirror(mirror string) {
@@ -367,11 +382,17 @@ func httpGetWithFallback(ctx context.Context, targetURL, proxyURL, mirror string
 }
 
 func (b *Browser) loadCache(source string) (cachedIndex, bool) {
+	now := time.Now()
 	b.mu.RLock()
-	idx, ok := b.memCache[source]
+	entry, ok := b.memCache[source]
 	b.mu.RUnlock()
-	if ok && time.Since(idx.FetchedAt) < cacheTTL {
-		return idx, true
+	if ok {
+		if now.Sub(entry.loadedAt) < memCacheTTL && now.Sub(entry.data.FetchedAt) < cacheTTL {
+			return entry.data, true
+		}
+		b.mu.Lock()
+		delete(b.memCache, source)
+		b.mu.Unlock()
 	}
 	if b.cacheDir == "" {
 		return cachedIndex{}, false
@@ -380,18 +401,26 @@ func (b *Browser) loadCache(source string) (cachedIndex, bool) {
 	if err != nil {
 		return cachedIndex{}, false
 	}
+	var idx cachedIndex
 	if err := json.Unmarshal(data, &idx); err != nil || time.Since(idx.FetchedAt) >= cacheTTL {
 		return cachedIndex{}, false
 	}
 	b.mu.Lock()
-	b.memCache[source] = idx
+	// Evict any stale entries from other sources before inserting.
+	for k, v := range b.memCache {
+		if now.Sub(v.loadedAt) >= memCacheTTL {
+			delete(b.memCache, k)
+		}
+	}
+	b.memCache[source] = memCachedIndex{data: idx, loadedAt: now}
 	b.mu.Unlock()
 	return idx, true
 }
 
 func (b *Browser) saveCache(source string, idx cachedIndex) {
+	now := time.Now()
 	b.mu.Lock()
-	b.memCache[source] = idx
+	b.memCache[source] = memCachedIndex{data: idx, loadedAt: now}
 	b.mu.Unlock()
 	if b.cacheDir == "" {
 		return

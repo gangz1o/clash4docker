@@ -5,12 +5,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,22 +19,65 @@ import (
 
 	"github.com/gangz1o/clash4docker/internal/api"
 	"github.com/gangz1o/clash4docker/internal/app"
+	"github.com/gangz1o/clash4docker/internal/memguard"
+	"github.com/gangz1o/clash4docker/internal/selfupdate"
 )
 
-var version = "3.2.0"
+var version = "3.3.0"
 
 func main() {
+	// Fast-path healthcheck / version before initializing HTTP stack or extra runtime threads
+	// so every 30s Docker HEALTHCHECK or self-update probe uses minimal RSS on tight cgroup containers.
+	if isVersionInvocation(os.Args[1:]) {
+		runtime.GOMAXPROCS(1)
+		fmt.Printf("glashd %s (%s/%s)\n", selfupdate.NormalizeVersion(version), runtime.GOOS, runtime.GOARCH)
+		os.Exit(0)
+	}
+	if isHealthcheckInvocation(os.Args[1:]) {
+		runtime.GOMAXPROCS(1)
+		debug.SetGCPercent(20)
+		debug.SetMemoryLimit(16 * memguard.MiB)
+		os.Exit(runHealthcheck())
+	}
+
 	healthcheck := flag.Bool("healthcheck", false, "probe local glashd /healthz endpoint and exit")
+	showVersion := flag.Bool("version", false, "print glashd version and exit")
 	flag.Parse()
 
+	if *showVersion {
+		fmt.Printf("glashd %s (%s/%s)\n", selfupdate.NormalizeVersion(version), runtime.GOOS, runtime.GOARCH)
+		os.Exit(0)
+	}
 	if *healthcheck {
+		runtime.GOMAXPROCS(1)
+		debug.SetGCPercent(20)
+		debug.SetMemoryLimit(16 * memguard.MiB)
 		os.Exit(runHealthcheck())
 	}
 
 	log.SetFlags(log.LstdFlags)
+	configDir := envOrDefault("CONFIG_DIR", envOrDefault("MIHOMO_CONFIG_DIR", "/root/.config/mihomo"))
+
+	// If a newer in-panel self-updated binary exists in the persistent config volume,
+	// hand off immediately via syscall.Exec (preserving PID under tini/systemd) with crash-guard rollback.
+	if decision := selfupdate.PrepareManagedExec(context.Background(), configDir, version); decision.ShouldExec {
+		curExe, _ := os.Executable()
+		argv := append([]string{decision.BinaryPath}, os.Args[1:]...)
+		nextEnv := selfupdate.WithSelfExecEnv(os.Environ(), decision.BundledVersion, curExe)
+		log.Printf("[glashd] 切换到在线更新版本 %s (镜像内置 %s): %s", decision.TargetVersion, decision.BundledVersion, decision.BinaryPath)
+		if err := selfupdate.ExecReplace(decision.BinaryPath, argv, nextEnv); err != nil {
+			log.Printf("[glashd] 切换在线更新版本失败，继续使用当前版本 %s: %v", version, err)
+		}
+	}
+
+	budget := memguard.Init()
+	log.Printf("[glashd] %s", budget.Summary())
+	watchdogCtx, cancelWatchdog := context.WithCancel(context.Background())
+	defer cancelWatchdog()
+	memguard.StartWatchdog(watchdogCtx)
+	defer memguard.StopWatchdog()
 
 	listenAddr := envOrDefault("GLASH_LISTEN", ":9090")
-	configDir := envOrDefault("CONFIG_DIR", envOrDefault("MIHOMO_CONFIG_DIR", "/root/.config/mihomo"))
 	geodataDir := envOrDefault("GEODATA_DIR", "/app/geodata")
 	hooksDir := envOrDefault("HOOK_DIR", "/app/hooks.d")
 	mihomoBin := envOrDefault("MIHOMO_BIN", "/app/mihomo")
@@ -51,6 +95,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("[glashd] 初始化失败: %v", err)
 	}
+
+	restartCh := make(chan string, 1)
+	svc.SetRestartHandler(func(targetBin string) {
+		select {
+		case restartCh <- targetBin:
+		default:
+		}
+	})
 
 	httpServer := &http.Server{
 		Addr:              listenAddr,
@@ -83,16 +135,22 @@ func main() {
 		} else {
 			log.Printf("[glashd] 启动引导完成 (mode=%s)", svc.AppMode())
 		}
+		// Listener is bound and control plane bootstrap completed without crash: confirm self-update healthy.
+		svc.ConfirmSelfUpdateHealthy()
 	}()
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 
+	var restartTarget string
 	select {
 	case sig := <-sigCh:
 		log.Printf("[glashd] 收到信号 %s，正在优雅关闭...", sig)
 	case err := <-errCh:
 		log.Printf("[glashd] HTTP 服务异常退出: %v", err)
+	case target := <-restartCh:
+		restartTarget = target
+		log.Printf("[glashd] 收到自更新平滑重启请求，准备切换至 %s...", target)
 	}
 
 	// Cancel in-flight bootstrap and run HTTP shutdown (3s) + Mihomo teardown in parallel
@@ -114,33 +172,76 @@ func main() {
 		svc.Shutdown()
 	}()
 	wg.Wait()
+
+	if restartTarget != "" {
+		bundledVer := selfupdate.BundledVersionFromEnv(version)
+		bundledBin := os.Getenv(selfupdate.EnvBundledBin)
+		if bundledBin == "" {
+			bundledBin, _ = os.Executable()
+		}
+		argv := append([]string{restartTarget}, os.Args[1:]...)
+		nextEnv := selfupdate.WithSelfExecEnv(os.Environ(), bundledVer, bundledBin)
+		log.Printf("[glashd] 正在原地切换至新版本二进制: %s", restartTarget)
+		if err := selfupdate.ExecReplace(restartTarget, argv, nextEnv); err != nil {
+			log.Fatalf("[glashd] 原地切换新版本失败: %v", err)
+		}
+	}
 	log.Println("[glashd] 已退出")
 }
 
+func isVersionInvocation(args []string) bool {
+	for _, a := range args {
+		if a == "--version" || a == "-version" || a == "-v" {
+			return true
+		}
+	}
+	return false
+}
+
+func isHealthcheckInvocation(args []string) bool {
+	for _, a := range args {
+		if a == "--healthcheck" || a == "-healthcheck" {
+			return true
+		}
+	}
+	return false
+}
+
+// runHealthcheck probes /healthz via a raw TCP socket with zero net/http.Transport
+// or TLS stack allocations to minimize short-lived RSS spikes inside tight containers.
 func runHealthcheck() int {
 	listenAddr := envOrDefault("GLASH_LISTEN", ":9090")
 	targets := healthcheckTargets(listenAddr)
-	client := &http.Client{
-		Timeout: 5 * time.Second,
-		Transport: &http.Transport{
-			Proxy: nil, // Never let HTTP_PROXY/HTTPS_PROXY hijack local health probes.
-		},
-	}
 
 	var lastErr error
+	var buf [512]byte
 	for _, target := range targets {
-		url := fmt.Sprintf("http://%s/healthz", target)
-		resp, err := client.Get(url)
+		conn, err := net.DialTimeout("tcp", target, 3*time.Second)
 		if err != nil {
 			lastErr = err
 			continue
 		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		_ = resp.Body.Close()
-		if resp.StatusCode == http.StatusOK {
+		_ = conn.SetDeadline(time.Now().Add(4 * time.Second))
+		req := "GET /healthz HTTP/1.0\r\nHost: " + target + "\r\nConnection: close\r\n\r\n"
+		if _, err := conn.Write([]byte(req)); err != nil {
+			_ = conn.Close()
+			lastErr = err
+			continue
+		}
+		n, readErr := conn.Read(buf[:])
+		_ = conn.Close()
+		if n == 0 && readErr != nil {
+			lastErr = readErr
+			continue
+		}
+		statusLine := string(buf[:n])
+		if nl := strings.IndexByte(statusLine, '\n'); nl >= 0 {
+			statusLine = strings.TrimSpace(statusLine[:nl])
+		}
+		if strings.HasPrefix(statusLine, "HTTP/1.") && strings.Contains(statusLine, " 200") {
 			return 0
 		}
-		lastErr = fmt.Errorf("%s -> HTTP %d: %s", url, resp.StatusCode, strings.TrimSpace(string(body)))
+		lastErr = fmt.Errorf("http://%s/healthz -> %s", target, strings.TrimSpace(statusLine))
 	}
 	if lastErr != nil {
 		fmt.Fprintf(os.Stderr, "[glashd --healthcheck] unhealthy: %v\n", lastErr)

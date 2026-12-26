@@ -1,10 +1,10 @@
-import { ChevronRight, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { ChevronRight, RefreshCw, Sparkles } from 'lucide-react';
 import { useMemo, useState, type FormEvent } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Field';
+import { SearchInput } from '@/components/ui/Field';
 import { PillChip } from '@/components/ui/PillChip';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -102,32 +102,18 @@ export function RuleProvidersCard({
       />
 
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <form onSubmit={runContentSearch} className="flex items-center gap-2 flex-1 min-w-[240px] max-w-lg">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (!e.target.value.trim()) setContentResult(null);
-              }}
-              placeholder="筛选规则集名称，或输入域名/IP回车搜内容..."
-              className="pl-8 pr-8 h-8 text-xs"
-            />
-            {query ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  setContentResult(null);
-                }}
-                aria-label="清空搜索"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-xs text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ) : null}
-          </div>
+        <form onSubmit={runContentSearch} className="flex items-center gap-2 flex-1 min-w-0 w-full sm:w-auto max-w-lg">
+          <SearchInput
+            compact
+            value={query}
+            onValueChange={(next) => {
+              setQuery(next);
+              if (!next.trim()) setContentResult(null);
+            }}
+            placeholder="筛选规则集名称，或输入域名/IP回车搜内容..."
+            aria-label="筛选规则集"
+            wrapperClassName="flex-1 min-w-0"
+          />
           {isLocalBackend ? (
             <Button
               size="sm"

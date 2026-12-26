@@ -124,6 +124,7 @@ func (p *Prober) putPurityCacheLocked(ip string, report PurityReport) {
 func (p *Prober) fetchIPQuery(ctx context.Context, ip, proxyURL string) (PurityReport, error) {
 	endpoint := fmt.Sprintf(p.purityURLTemplate, url.PathEscape(ip))
 	client := newProbeHTTPClient(proxyURL, "tcp", 6*time.Second)
+	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -213,6 +214,7 @@ func (p *Prober) fetchIPQuery(ctx context.Context, ip, proxyURL string) (PurityR
 func (p *Prober) fetchIPApiComFallback(ctx context.Context, ip, proxyURL string) (PurityReport, error) {
 	endpoint := fmt.Sprintf(p.purityFallbackTpl, url.PathEscape(ip))
 	client := newProbeHTTPClient(proxyURL, "tcp", 5*time.Second)
+	defer client.CloseIdleConnections()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

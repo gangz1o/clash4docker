@@ -1,6 +1,7 @@
+import { Dialog } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 interface InspectorDrawerProps {
@@ -13,9 +14,6 @@ interface InspectorDrawerProps {
   children: ReactNode;
 }
 
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 export function InspectorDrawer({
   open,
   title,
@@ -25,120 +23,69 @@ export function InspectorDrawer({
   footer,
   children,
 }: InspectorDrawerProps) {
-  const prevFocusRef = useRef<HTMLElement | null>(null);
-  const drawerRef = useRef<HTMLElement | null>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-
   const [confirmOpen, setConfirmOpen] = useState(false);
 
+  useEffect(() => {
+    if (!open) setConfirmOpen(false);
+  }, [open]);
+
   const requestClose = useCallback(() => {
-    if (dirtyRef.current) {
+    if (dirty) {
       setConfirmOpen(true);
       return;
     }
-    onCloseRef.current();
-  }, []);
+    onClose();
+  }, [dirty, onClose]);
 
-  useEffect(() => {
-    if (!open) {
-      setConfirmOpen(false);
-      return;
-    }
-
-    prevFocusRef.current = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const focusTimer = window.requestAnimationFrame(() => {
-      const root = drawerRef.current;
-      if (!root) return;
-      const first = root.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
-      (first ?? root).focus();
-    });
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        requestClose();
-        return;
-      }
-      if (e.key === 'Tab' && drawerRef.current) {
-        const focusables = Array.from(
-          drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        ).filter((el) => el.offsetParent !== null);
-        if (focusables.length === 0) return;
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        if (e.shiftKey) {
-          if (!active || active === first || !drawerRef.current.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (!active || active === last || !drawerRef.current.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.cancelAnimationFrame(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-      prevFocusRef.current?.focus?.();
-    };
-  }, [open, requestClose]);
-
-  if (!open) return null;
-
-  return createPortal(
+  return (
     <>
-      <div className="fixed inset-0 z-50 flex justify-end">
-        <div
-          className="overlay-scrim fixed inset-0"
-          onClick={requestClose}
-          aria-hidden="true"
-        />
-        <aside
-          ref={drawerRef}
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
-          className="inspector-drawer relative z-10 w-full max-w-[520px] h-full bg-canvas border-l border-line-strong flex flex-col outline-none"
-        >
-          <header className="flex items-start justify-between gap-3 px-5 py-4 border-b border-line">
-            <div className="min-w-0">
-              <h3 className="text-md font-semibold tracking-[-0.015em] text-ink m-0 truncate">
-                {title}
-              </h3>
-              {subtitle ? (
-                <p className="text-xs text-quiet mt-0.5 mb-0 truncate">{subtitle}</p>
+      <Dialog.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) requestClose();
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Backdrop className="ui-backdrop z-50" />
+          <Dialog.Viewport className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end">
+            <Dialog.Popup className="ui-drawer-popup relative w-full sm:max-w-[520px] max-h-[92dvh] sm:max-h-none sm:h-full rounded-t-panel sm:rounded-none border-t sm:border-t-0 sm:border-l flex flex-col outline-none">
+              <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0" aria-hidden="true">
+                <span className="w-9 h-1 rounded-full bg-faint" />
+              </div>
+              <header className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-line shrink-0">
+                <div className="min-w-0">
+                  <Dialog.Title className="text-md font-semibold tracking-[-0.02em] text-ink m-0 truncate">
+                    {title}
+                  </Dialog.Title>
+                  {subtitle ? (
+                    <Dialog.Description className="text-xs text-quiet mt-0.5 mb-0 line-clamp-2 sm:truncate">
+                      {subtitle}
+                    </Dialog.Description>
+                  ) : null}
+                </div>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  onClick={requestClose}
+                  aria-label="关闭抽屉"
+                  tooltip="关闭 (Esc)"
+                  tooltipSide="left"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              </header>
+              <div className="flex-1 overflow-y-auto overscroll-contain px-4 sm:px-5 py-4 space-y-4">
+                {children}
+              </div>
+              {footer ? (
+                <footer className="px-4 sm:px-5 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:py-3.5 border-t border-line bg-canvas flex flex-wrap items-center justify-end gap-2 shrink-0">
+                  {footer}
+                </footer>
               ) : null}
-            </div>
-            <button
-              type="button"
-              onClick={requestClose}
-              aria-label="关闭抽屉"
-              className="w-8 h-8 rounded-full grid place-items-center text-ink-2 hover:text-ink hover:bg-well cursor-pointer border-0 bg-transparent transition-colors shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </header>
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">{children}</div>
-          {footer ? (
-            <footer className="px-5 py-3.5 border-t border-line bg-canvas flex items-center justify-end gap-2">
-              {footer}
-            </footer>
-          ) : null}
-        </aside>
-      </div>
+            </Dialog.Popup>
+          </Dialog.Viewport>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <ConfirmDialog
         open={confirmOpen}
@@ -150,10 +97,9 @@ export function InspectorDrawer({
         onCancel={() => setConfirmOpen(false)}
         onConfirm={() => {
           setConfirmOpen(false);
-          onCloseRef.current();
+          onClose();
         }}
       />
-    </>,
-    document.body,
+    </>
   );
 }

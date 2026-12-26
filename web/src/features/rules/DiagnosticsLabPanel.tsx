@@ -138,8 +138,8 @@ export function DiagnosticsLabPanel() {
           description="通过内置 Mihomo DNS 模块实时解析域名，快速验证 Fake-IP 与分流结果"
         />
         <form onSubmit={handleQueryDns} className="space-y-3">
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="查询域名" className="col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field label="查询域名" className="sm:col-span-2">
               <Input
                 className="mono text-xs"
                 value={dnsDomain}

@@ -1,8 +1,9 @@
 import { Power, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { EgressInspectorPanel } from '@/features/overview/EgressInspectorPanel';
@@ -17,6 +18,8 @@ import { useMihomoTraffic } from '@/hooks/useMihomoTraffic';
 import { formatRelativeTime, formatUptime } from '@/lib/format';
 import type { NavSection } from '@/types/glash';
 
+type LowerTab = 'traffic' | 'host' | 'ops';
+
 interface OverviewPageProps {
   onNavigate: (section: NavSection) => void;
   onOpenTunSettings?: () => void;
@@ -25,6 +28,7 @@ interface OverviewPageProps {
 export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProps) {
   const { overview, activeBackendId, mihomoConfig, refreshAll } = useAppSession();
   const { push } = useToast();
+  const [lowerTab, setLowerTab] = useState<LowerTab>('traffic');
   const [busySub, setBusySub] = useState(false);
   const [busyPower, setBusyPower] = useState(false);
   const [busyRefreshAll, setBusyRefreshAll] = useState(false);
@@ -44,26 +48,49 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
     return () => window.clearInterval(timer);
   }, [proxyRunning]);
 
-  if (!overview) return null;
+  const activeProfile = overview?.activeProfile;
+  const remoteBackend =
+    !overview || isLocal ? null : overview.remoteBackends.find((b) => b.id === activeBackendId) ?? null;
+  const hasHostAlert = Boolean(
+    overview?.diagnostics.network?.hints?.some((h) => h.level === 'warn' || h.level === 'error') ||
+      (overview?.mihomo.restartCount ?? 0) > 0,
+  );
+  const effectiveLowerTab: LowerTab = !isLocal && lowerTab === 'host' ? 'traffic' : lowerTab;
 
-  const activeProfile = overview.activeProfile;
-  const remoteBackend = isLocal
-    ? null
-    : overview.remoteBackends.find((b) => b.id === activeBackendId) ?? null;
+  const lowerTabOptions = useMemo<SegmentedOption<LowerTab>[]>(
+    () => [
+      { value: 'traffic', label: '流量与网关' },
+      ...(isLocal
+        ? [{
+            value: 'host' as const,
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <span>宿主机与设备</span>
+                {hasHostAlert ? <span className="status-dot is-warn" /> : null}
+              </span>
+            ),
+          }]
+        : []),
+      { value: 'ops', label: 'DNS 与维护' },
+    ],
+    [isLocal, hasHostAlert],
+  );
 
-  const handleRefreshSub = async () => {
+  const handleRefreshSub = useCallback(async () => {
     setBusySub(true);
     try {
       await glashApi.refreshActiveProfile();
-      await refreshAll();
-      await data.loadMihomoMeta();
+      await Promise.all([refreshAll(), data.loadMihomoMeta()]);
       push('ok', '订阅更新并热加载完成');
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '订阅更新失败');
-    } finally {
-      setBusySub(false);
-    }
-  };
+    } catch (err) { push('err', err instanceof Error ? err.message : '订阅更新失败'); }
+    finally { setBusySub(false); }
+  }, [refreshAll, data.loadMihomoMeta, push]);
+
+  const handleRefreshEgress = useCallback(() => { void data.refreshEgress(true); }, [data.refreshEgress]);
+  const handleCheckPurity = useCallback((force: boolean) => { void data.checkPurity(force); }, [data.checkPurity]);
+  const handleRefreshSubClick = useCallback(() => { void handleRefreshSub(); }, [handleRefreshSub]);
+
+  if (!overview) return null;
 
   const handleStartProxy = async () => {
     setBusyPower(true);
@@ -71,11 +98,8 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
       await glashApi.startMihomo();
       await refreshAll();
       push('ok', '代理服务已开启');
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '开启代理失败');
-    } finally {
-      setBusyPower(false);
-    }
+    } catch (err) { push('err', err instanceof Error ? err.message : '开启代理失败'); }
+    finally { setBusyPower(false); }
   };
 
   const handleRefreshAll = async () => {
@@ -83,14 +107,10 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
     setBusyRefreshAll(true);
     try {
       const tasks: Promise<unknown>[] = [refreshAll(), data.loadMihomoMeta()];
-      if (isLocal) {
-        tasks.push(data.refreshEgress(true), data.refreshConnectivity(true));
-      }
+      if (isLocal) tasks.push(data.refreshEgress(true), data.refreshConnectivity(true));
       await Promise.all(tasks);
       push('ok', isLocal ? '运行状态与网络探测已刷新' : '远端实例状态已刷新');
-    } finally {
-      setBusyRefreshAll(false);
-    }
+    } finally { setBusyRefreshAll(false); }
   };
 
   const refreshingAll = busyRefreshAll || data.loadingEgress || data.loadingConnect;
@@ -98,7 +118,6 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
   return (
     <div className="space-y-4">
       <PageHeader
-        className="px-0.5"
         title="运行概览"
         subtitle={
           <>
@@ -118,22 +137,12 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
         actions={
           <>
             {isLocal && !overview.readOnly && activeProfile?.type === 'subscription' ? (
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={busySub}
-                onClick={() => void handleRefreshSub()}
-              >
+              <Button variant="primary" size="sm" disabled={busySub} onClick={() => void handleRefreshSub()}>
                 <RefreshCw className={`w-3.5 h-3.5 ${busySub ? 'animate-spin' : ''}`} />
                 更新订阅
               </Button>
             ) : null}
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={refreshingAll}
-              onClick={() => void handleRefreshAll()}
-            >
+            <Button variant="secondary" size="sm" disabled={refreshingAll} onClick={() => void handleRefreshAll()}>
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
               {refreshingAll ? '探测中...' : '刷新探测'}
             </Button>
@@ -193,57 +202,54 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
             loadingEgress={data.loadingEgress}
             purity={data.purity}
             loadingPurity={data.loadingPurity}
-            onRefreshEgress={() => void data.refreshEgress(true)}
-            onCheckPurity={(force) => void data.checkPurity(force)}
+            onRefreshEgress={handleRefreshEgress}
+            onCheckPurity={handleCheckPurity}
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-7 flex flex-col">
-          <TrafficBreakdownPanel connections={conn.connections} onNavigate={onNavigate} />
-        </div>
-        <div className="lg:col-span-5 flex flex-col">
-          <GatewaySpecsPanel
-            activeProfile={activeProfile}
-            readOnly={overview.readOnly}
-            isLocal={isLocal}
-            remoteBackend={remoteBackend}
-            proxyProviders={data.proxyProviders}
-            leafNodeCount={data.leafNodeCount}
-            groupCount={data.groups.length}
-            rulesCount={data.rulesCount}
-            ruleProvidersCount={data.ruleProvidersCount}
-            busyRefresh={busySub}
-            onRefreshSub={() => void handleRefreshSub()}
-            ports={overview.ports}
-            runtime={overview.runtime}
-            mihomoConfig={mihomoConfig}
-            onNavigate={onNavigate}
-            onOpenTunSettings={onOpenTunSettings}
-          />
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <SegmentedControl value={effectiveLowerTab} onChange={setLowerTab} options={lowerTabOptions} soft aria-label="概览扩展面板切换" />
+        <span className="text-2xs text-quiet hidden sm:inline">
+          按 <span className="kbd-hint">⌘K</span> 快速跳转与切换模式
+        </span>
       </div>
 
-      {isLocal ? (
-        <HostNetworkPanel
-          diagnostics={overview.diagnostics}
-          mihomo={overview.mihomo}
-          ports={overview.ports}
-          onNavigate={onNavigate}
-          onOpenTunSettings={onOpenTunSettings}
-        />
+      {effectiveLowerTab === 'traffic' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-7 flex flex-col">
+            <TrafficBreakdownPanel connections={conn.connections} onNavigate={onNavigate} />
+          </div>
+          <div className="lg:col-span-5 flex flex-col">
+            <GatewaySpecsPanel
+              activeProfile={activeProfile}
+              readOnly={overview.readOnly}
+              isLocal={isLocal}
+              remoteBackend={remoteBackend}
+              proxyProviders={data.proxyProviders}
+              leafNodeCount={data.leafNodeCount}
+              groupCount={data.groups.length}
+              rulesCount={data.rulesCount}
+              ruleProvidersCount={data.ruleProvidersCount}
+              busyRefresh={busySub}
+              onRefreshSub={handleRefreshSubClick}
+              ports={overview.ports}
+              runtime={overview.runtime}
+              mihomoConfig={mihomoConfig}
+              onNavigate={onNavigate}
+              onOpenTunSettings={onOpenTunSettings}
+            />
+          </div>
+        </div>
       ) : null}
 
-      <UtilityBarPanel
-        backendId={activeBackendId}
-        isLocal={isLocal}
-        readOnly={overview.readOnly}
-        proxyRunning={proxyRunning}
-        canQuery={canStream}
-        diagnostics={overview.diagnostics}
-        onRefreshAll={refreshAll}
-      />
+      {effectiveLowerTab === 'host' && isLocal ? (
+        <HostNetworkPanel diagnostics={overview.diagnostics} mihomo={overview.mihomo} ports={overview.ports} onNavigate={onNavigate} onOpenTunSettings={onOpenTunSettings} />
+      ) : null}
+
+      {effectiveLowerTab === 'ops' ? (
+        <UtilityBarPanel backendId={activeBackendId} isLocal={isLocal} readOnly={overview.readOnly} proxyRunning={proxyRunning} canQuery={canStream} diagnostics={overview.diagnostics} defaultHealthOpen onRefreshAll={refreshAll} />
+      ) : null}
     </div>
   );
 }

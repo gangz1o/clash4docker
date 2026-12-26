@@ -12,6 +12,7 @@ import (
 
 	"github.com/gangz1o/clash4docker/internal/compiler"
 	"github.com/gangz1o/clash4docker/internal/config"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"github.com/gangz1o/clash4docker/internal/scheduler"
 	"github.com/gangz1o/clash4docker/internal/subparser"
 	"github.com/gangz1o/clash4docker/internal/subscription"
@@ -90,7 +91,7 @@ func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
 	}
 
 	overrides, _ := s.store.LoadOverrides()
-	compiled, err := s.compileBytes(ctx, rawYAML, settings, overrides, pType == config.ProfileTypeSubscription)
+	compiled, meta, err := s.compileBytesWithMeta(ctx, rawYAML, settings, overrides, pType == config.ProfileTypeSubscription)
 	if err != nil {
 		return err
 	}
@@ -112,7 +113,7 @@ func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
 	}); err != nil {
 		return err
 	}
-	if err := s.applyCompiledConfigLocked(ctx, compiled, "初始化向导配置"); err != nil {
+	if err := s.applyCompiledConfigWithMetaLocked(ctx, compiled, &meta, "初始化向导配置"); err != nil {
 		return err
 	}
 
@@ -129,6 +130,23 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 	if err := scheduler.ValidateCron(next.Geodata.AutoUpdateCron); err != nil {
 		return err
 	}
+	if err := scheduler.ValidateCron(next.AutoUpdate.Cron); err != nil {
+		return fmt.Errorf("自动更新 Cron 无效: %w", err)
+	}
+	next.AutoUpdate.Cron = strings.TrimSpace(next.AutoUpdate.Cron)
+	if (next.AutoUpdate.AutoUpdateApp || next.AutoUpdate.AutoUpdateCore) && next.AutoUpdate.Cron == "" {
+		next.AutoUpdate.Cron = "0 4 * * *"
+	}
+	if wt := strings.TrimSpace(next.AutoUpdate.WatchtowerURL); wt != "" {
+		u, err := url.Parse(wt)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("Watchtower 地址仅支持有效的 http:// 或 https:// URL")
+		}
+		next.AutoUpdate.WatchtowerURL = strings.TrimRight(u.String(), "/")
+	} else {
+		next.AutoUpdate.WatchtowerURL = ""
+	}
+	next.AutoUpdate.WatchtowerToken = strings.TrimSpace(next.AutoUpdate.WatchtowerToken)
 	if next.General.Mode != "" && next.General.Mode != "rule" && next.General.Mode != "global" && next.General.Mode != "direct" {
 		return errors.New("运行模式仅支持 rule、global 或 direct")
 	}
@@ -214,6 +232,7 @@ func lightweightRuntimePatch(prev, next config.Settings) (map[string]any, bool) 
 	pCopy.General.LogLevel, nCopy.General.LogLevel = "", ""
 	pCopy.General.AllowLAN, nCopy.General.AllowLAN = nil, nil
 	pCopy.Geodata, nCopy.Geodata = config.GeodataSettings{}, config.GeodataSettings{}
+	pCopy.AutoUpdate, nCopy.AutoUpdate = config.AutoUpdateSettings{}, config.AutoUpdateSettings{}
 	pCopy.Notify, nCopy.Notify = config.NotifySettings{}, config.NotifySettings{}
 	pCopy.RemoteBackends, nCopy.RemoteBackends = nil, nil
 	pCopy.Secret, nCopy.Secret = "", ""
@@ -267,14 +286,15 @@ func (s *Service) compileWriteAndPatchActiveLocked(ctx context.Context, patch ma
 	if err != nil {
 		return err
 	}
-	compiled, err := s.compileBytes(ctx, raw, settings, overrides, s.hasExecutableHooks())
+	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, s.hasExecutableHooks())
 	if err != nil {
 		return err
 	}
 	if err := s.store.WriteRuntimeConfig(compiled); err != nil {
 		return err
 	}
-	s.refreshRuntimeMeta(compiled)
+	s.refreshRuntimeMetaFromParsed(meta)
+	memguard.ReleaseOSMemory()
 	if len(patch) == 0 {
 		return nil
 	}
@@ -392,8 +412,13 @@ func (s *Service) RollbackSnapshot(ctx context.Context, snapshotID string) error
 	if err != nil {
 		return fmt.Errorf("读取快照失败: %w", err)
 	}
-	if err := compiler.ValidateBytesWithMihomo(ctx, s.activeMihomoBin(), s.opts.ConfigDir, content, s.legacyEnv.SafePaths); err != nil {
+	if err := compiler.ValidateBasic(content); err != nil {
 		return err
+	}
+	if !s.shouldSkipConcurrentMihomoTest() {
+		if err := compiler.ValidateBytesWithMihomo(ctx, s.activeMihomoBin(), s.opts.ConfigDir, content, s.legacyEnv.SafePaths); err != nil {
+			return err
+		}
 	}
 	if err := s.applyCompiledConfigLocked(ctx, content, "回滚快照 "+snapshotID); err != nil {
 		return err
@@ -467,6 +492,7 @@ func (s *Service) StopMihomo() error {
 	if err := s.supervisor.Stop(); err != nil {
 		return err
 	}
+	s.invalidateDiagnosticsCache()
 	s.prober.InvalidateCache()
 	s.audit.Info("mihomo", "已手动关闭代理服务")
 	return nil
@@ -589,15 +615,31 @@ func (s *Service) compileAndApplyActiveLocked(ctx context.Context, reason string
 		return fmt.Errorf("读取配置源内容失败: %w", err)
 	}
 	effectiveRunHooks := runHooks || s.hasExecutableHooks()
-	compiled, err := s.compileBytes(ctx, raw, settings, overrides, effectiveRunHooks)
+	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, effectiveRunHooks)
 	if err != nil {
 		return err
 	}
-	return s.applyCompiledConfigLocked(ctx, compiled, reason)
+	return s.applyCompiledConfigWithMetaLocked(ctx, compiled, &meta, reason)
 }
 
 func (s *Service) compileBytes(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool) ([]byte, error) {
 	return s.compiler.Compile(ctx, raw, settings, overrides, s.compilerOptions(runHooks))
+}
+
+func (s *Service) compileBytesWithMeta(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool) ([]byte, compiler.RuntimeMeta, error) {
+	opts := s.compilerOptions(runHooks)
+	if s.shouldSkipConcurrentMihomoTest() {
+		opts.SkipMihomoTest = true
+	}
+	return s.compiler.CompileWithMeta(ctx, raw, settings, overrides, opts)
+}
+
+// shouldSkipConcurrentMihomoTest prevents spawning a second Mihomo process (`mihomo -t`)
+// while Mihomo is already running inside tight-RAM containers (<= 256MiB or GLASH_LOW_MEMORY=true).
+// In that case, in-memory ValidateBasic + Mihomo's atomic PUT /configs?force=true validation
+// with automatic snapshot rollback guarantees safety without doubling peak RSS.
+func (s *Service) shouldSkipConcurrentMihomoTest() bool {
+	return memguard.IsTightMemory() && s.supervisor != nil && s.supervisor.Status().Running
 }
 
 func (s *Service) compilerOptions(runHooks bool) compiler.Options {
@@ -648,26 +690,42 @@ func (s *Service) captureSnapshotStateLocked() *config.SnapshotState {
 }
 
 func (s *Service) applyCompiledConfigLocked(ctx context.Context, compiled []byte, reason string) error {
-	var prev []byte
-	hadPrev := s.store.HasRuntimeConfig()
-	if hadPrev {
-		prev, _ = s.store.ReadRuntimeConfig()
-		if len(prev) > 0 {
-			_, _ = s.store.SaveSnapshotWithState(reason, prev, s.captureSnapshotStateLocked())
+	return s.applyCompiledConfigWithMetaLocked(ctx, compiled, nil, reason)
+}
+
+func (s *Service) applyCompiledConfigWithMetaLocked(ctx context.Context, compiled []byte, parsedMeta *compiler.RuntimeMeta, reason string) error {
+	defer memguard.ReleaseOSMemory()
+
+	// Stream existing config.yaml directly to a snapshot file on disk instead of holding
+	// both `prev` and `compiled` in Go heap simultaneously.
+	var backupSnapID string
+	if s.store.HasRuntimeConfig() {
+		if snap, err := s.store.SaveSnapshotFromFileWithState(reason, s.store.ConfigFile(), s.captureSnapshotStateLocked()); err == nil {
+			backupSnapID = snap.ID
 		}
 	}
 
 	if err := s.store.WriteRuntimeConfig(compiled); err != nil {
 		return err
 	}
-	s.refreshRuntimeMeta(compiled)
+	if parsedMeta != nil {
+		s.refreshRuntimeMetaFromParsed(*parsedMeta)
+	} else {
+		s.refreshRuntimeMeta(compiled)
+	}
+
+	restoreFromBackup := func() {
+		if backupSnapID == "" {
+			return
+		}
+		if err := s.store.RestoreRuntimeConfigFromSnapshot(backupSnapID); err == nil {
+			s.invalidateRuntimeMeta()
+		}
+	}
 
 	if !s.supervisor.Status().Running {
 		if err := s.supervisor.Start(ctx); err != nil {
-			if hadPrev && len(prev) > 0 {
-				_ = s.store.WriteRuntimeConfig(prev)
-				s.refreshRuntimeMeta(prev)
-			}
+			restoreFromBackup()
 			return err
 		}
 		return nil
@@ -675,9 +733,8 @@ func (s *Service) applyCompiledConfigLocked(ctx context.Context, compiled []byte
 
 	if err := s.supervisor.Reload(ctx); err != nil {
 		s.audit.Error("reload", fmt.Sprintf("热重载失败，正在自动回滚旧配置: %v", err))
-		if hadPrev && len(prev) > 0 {
-			_ = s.store.WriteRuntimeConfig(prev)
-			s.refreshRuntimeMeta(prev)
+		if backupSnapID != "" {
+			restoreFromBackup()
 			rbCtx, rbCancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer rbCancel()
 			if rbErr := s.supervisor.Reload(rbCtx); rbErr != nil {

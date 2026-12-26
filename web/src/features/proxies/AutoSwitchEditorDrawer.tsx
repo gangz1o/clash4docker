@@ -124,7 +124,7 @@ export function AutoSwitchEditorDrawer({
       subtitle="综合节点延迟与出口 IP 风控值自动择优，风控探测走独立隔离通道，不影响业务代理组"
       onClose={onClose}
       footer={
-        <div className="w-full flex items-center justify-between gap-2">
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div>
             {editing ? (
               <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
@@ -165,15 +166,15 @@ export function ProfilesPage() {
       {loading && state.items.length === 0 ? (
         <div className="space-y-3" aria-label="加载订阅列表">
           {[0, 1, 2].map((i) => (
-            <Card key={i} className="p-4 animate-pulse space-y-3">
+            <Card key={i} className="p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-2 flex-1">
-                  <div className="h-4 w-44 rounded-xs bg-well" />
-                  <div className="h-3 w-72 rounded-xs bg-well" />
+                  <Skeleton className="h-4 w-44" />
+                  <Skeleton className="h-3 w-72 max-w-full" />
                 </div>
-                <div className="h-8 w-24 rounded-sm bg-well" />
+                <Skeleton className="h-8 w-24" />
               </div>
-              <div className="h-1.5 w-full rounded-full bg-well" />
+              <Skeleton className="h-1.5 w-full" />
             </Card>
           ))}
         </div>

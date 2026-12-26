@@ -130,3 +130,43 @@ export interface ShareLinkParseResult {
   converted: boolean;
   count: number;
 }
+
+export interface AutoUpdateSettings {
+  autoUpdateApp: boolean;
+  autoUpdateCore: boolean;
+  cron: string;
+  watchtowerUrl?: string;
+  watchtowerToken?: string;
+}
+
+export interface AppUpdateInfo {
+  currentVersion: string;
+  bundledVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  assetName?: string;
+  assetSize?: number;
+  platform: string;
+  binaryPath: string;
+  source: 'bundled' | 'managed' | string;
+  canUpgrade: boolean;
+  upgradeBlocked?: string;
+  requiresImageRebuild?: boolean;
+  watchtowerConfigured: boolean;
+  imageTag: string;
+  checkedAt: string;
+  checkSource?: string;
+}
+
+export interface AppUpgradeResult {
+  upgraded: boolean;
+  restarting: boolean;
+  method: 'self-update' | 'watchtower' | 'noop' | string;
+  previousVersion: string;
+  targetVersion: string;
+  message?: string;
+  appUpdate?: AppUpdateInfo;
+}

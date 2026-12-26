@@ -122,8 +122,8 @@ export function SnapshotsDrawer({
             const isPreviewDiff = previewId === snap.id && previewMode === 'diff';
             return (
               <div key={snap.id} className="rounded-card border border-line bg-card p-3 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-ink flex items-center gap-1.5">
                       <History className="w-3.5 h-3.5 text-quiet shrink-0" />
                       <span className="truncate">{snap.reason || '配置变更备份'}</span>
@@ -132,7 +132,7 @@ export function SnapshotsDrawer({
                       {snap.id} · {formatRelativeTime(snap.createdAt)} · {formatBytes(snap.sizeBytes)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1 flex-wrap shrink-0">
                     <Button size="sm" variant={isPreviewYaml ? 'secondary' : 'ghost'} onClick={() => void handleOpenPreview(snap.id, 'yaml')}>
                       <Eye className="w-3.5 h-3.5" />
                       {isPreviewYaml ? '收起' : '预览'}

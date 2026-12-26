@@ -1,5 +1,6 @@
 import { Activity, ArrowDownUp, ArrowUpRight, Cpu, HardDriveDownload } from 'lucide-react';
 import { useState } from 'react';
+import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { HeroExitStrip } from '@/features/overview/HeroExitStrip';
 import {
@@ -70,8 +71,8 @@ export function HeroTelemetryPanel({
 
   return (
     <section className="instrument-panel flex-1 flex flex-col justify-between divide-y divide-line">
-      <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-line">
-        <div className="px-5 py-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4">
+        <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-r border-b sm:border-b-0 border-line min-w-0">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-2">
             <span className="inline-flex items-center gap-1.5">
               <ArrowDownUp className="w-3.5 h-3.5 text-brand-ink" />
@@ -80,26 +81,26 @@ export function HeroTelemetryPanel({
             <span className={`status-dot ${traffic.connected ? 'is-ok' : 'is-mute'}`} />
           </div>
           <div
-            className={`text-xl font-semibold tracking-[-0.03em] tabular mt-2 ${
+            className={`text-lg sm:text-xl font-semibold tracking-[-0.03em] tabular mt-1.5 sm:mt-2 truncate ${
               hasDownTraffic ? 'text-brand-ink' : 'text-ink'
             }`}
           >
             {formatSpeed(traffic.current.down)}
           </div>
-          <div className="text-xs mono mt-1.5 flex items-center gap-1.5">
+          <div className="text-xs mono mt-1 sm:mt-1.5 flex items-center gap-1.5 truncate">
             <span className="text-st-info-tx font-medium">↑ {formatSpeed(traffic.current.up)}</span>
           </div>
         </div>
 
-        <div className="px-5 py-4">
+        <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-b sm:border-b-0 sm:border-r border-line min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
             <HardDriveDownload className="w-3.5 h-3.5 text-st-info-tx" />
             会话累计
           </div>
-          <div className="text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-2">
+          <div className="text-lg sm:text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-1.5 sm:mt-2 truncate">
             {formatBytes(conn.downloadTotal)}
           </div>
-          <div className="text-xs text-ink-2 mono mt-1.5">
+          <div className="text-xs text-ink-2 mono mt-1 sm:mt-1.5 truncate">
             上传 <span className="text-ink font-medium">{formatBytes(conn.uploadTotal)}</span>
           </div>
         </div>
@@ -107,7 +108,7 @@ export function HeroTelemetryPanel({
         <button
           type="button"
           onClick={() => onNavigate('activity')}
-          className="px-5 py-4 text-left bg-transparent hover:bg-shell border-0 cursor-pointer transition-colors"
+          className="px-3.5 py-3 sm:px-5 sm:py-4 border-t-0 border-b-0 border-l-0 border-r border-line min-w-0 text-left bg-transparent hover:bg-shell cursor-pointer transition-colors"
         >
           <div className="flex items-center justify-between text-xs font-medium text-ink-2">
             <span className="inline-flex items-center gap-1.5">
@@ -116,10 +117,10 @@ export function HeroTelemetryPanel({
             </span>
             <ArrowUpRight className="w-3.5 h-3.5 text-quiet" />
           </div>
-          <div className="text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-2">
+          <div className="text-lg sm:text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-1.5 sm:mt-2">
             {conn.connections.length}
           </div>
-          <div className="text-xs tabular mt-1.5 flex items-center gap-1.5 flex-wrap">
+          <div className="text-xs tabular mt-1 sm:mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="text-brand-ink font-medium">代理 {proxyConns}</span>
             <span className="text-faint">·</span>
             <span className="text-st-info-tx font-medium">直连 {directConns}</span>
@@ -132,15 +133,15 @@ export function HeroTelemetryPanel({
           </div>
         </button>
 
-        <div className="px-5 py-4">
+        <div className="px-3.5 py-3 sm:px-5 sm:py-4 min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
             <Cpu className="w-3.5 h-3.5 text-ink-2" />
             内核内存
           </div>
-          <div className="text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-2">
+          <div className="text-lg sm:text-xl font-semibold tracking-[-0.03em] text-ink tabular mt-1.5 sm:mt-2 truncate">
             {formatBytes(traffic.memory.inuse || conn.memory)}
           </div>
-          <div className="text-xs text-ink-2 tabular mt-1.5 truncate">
+          <div className="text-xs text-ink-2 tabular mt-1 sm:mt-1.5 truncate">
             {proxyRunning ? (
               <>
                 <span className="font-medium text-ink">
@@ -157,18 +158,19 @@ export function HeroTelemetryPanel({
         </div>
       </div>
 
-      <div className="px-5 py-4 space-y-3">
+      <div className="px-3.5 py-3.5 sm:px-5 sm:py-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0">实时吞吐波形</h2>
-            <button
-              type="button"
+            <Button
+              size="xs"
+              variant="ghost"
               onClick={() => onNavigate('activity')}
-              className="text-xs font-medium text-brand-ink hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-0.5"
+              className="text-brand-ink hover:text-brand-ink"
             >
               连接日志
               <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            </Button>
           </div>
           <SegmentedControl
             options={METRIC_OPTIONS}

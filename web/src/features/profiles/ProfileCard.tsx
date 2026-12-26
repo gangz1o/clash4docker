@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import {
   formatBytes,
@@ -130,28 +131,30 @@ export function ProfileCard({
           </div>
 
           {profile.url ? (
-            <div className="flex items-center gap-1.5 max-w-xl">
-              <span className="text-xs mono text-quiet truncate" title={showUrl ? profile.url : '点击右侧眼睛显示完整链接'}>
-                {showUrl ? profile.url : maskUrl(profile.url)}
-              </span>
-              <button
-                type="button"
+            <div className="flex items-center gap-1 max-w-xl">
+              <Tooltip content={showUrl ? profile.url : '点击右侧眼睛显示完整链接'}>
+                <span className="text-xs mono text-quiet truncate">
+                  {showUrl ? profile.url : maskUrl(profile.url)}
+                </span>
+              </Tooltip>
+              <Button
+                size="icon-xs"
+                variant="ghost"
                 onClick={() => setShowUrl((v) => !v)}
                 aria-label={showUrl ? '隐藏订阅链接' : '显示订阅链接'}
-                title={showUrl ? '隐藏链接' : '显示完整链接'}
-                className="p-1 rounded-xs text-quiet hover:text-ink hover:bg-well border-0 bg-transparent cursor-pointer shrink-0"
+                tooltip={showUrl ? '隐藏链接' : '显示完整链接'}
               >
                 {showUrl ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
                 onClick={() => void handleCopyUrl()}
                 aria-label="复制订阅链接"
-                title="复制订阅链接"
-                className="p-1 rounded-xs text-quiet hover:text-ink hover:bg-well border-0 bg-transparent cursor-pointer shrink-0"
+                tooltip="复制订阅链接"
               >
                 {copiedUrl ? <Check className="w-3.5 h-3.5 text-st-ok-tx" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
+              </Button>
             </div>
           ) : null}
 
@@ -168,7 +171,7 @@ export function ProfileCard({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+        <div className="flex items-center justify-end sm:justify-start gap-1.5 flex-wrap w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-line shrink-0">
           {!active && !readOnly ? (
             <Button size="sm" variant="primary" disabled={activating} onClick={onActivate}>
               {activating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
@@ -181,16 +184,16 @@ export function ProfileCard({
               {profile.type === 'composite' ? '同步融合' : '更新'}
             </Button>
           ) : null}
-          <Button size="sm" variant="ghost" onClick={onViewYaml} title="查看 / 导出原始 YAML" aria-label="查看原始 YAML">
+          <Button size="icon-sm" variant="ghost" onClick={onViewYaml} tooltip="查看 / 导出原始 YAML" aria-label="查看原始 YAML">
             <FileCode2 className="w-3.5 h-3.5" />
           </Button>
           {!readOnly ? (
-            <Button size="sm" variant="ghost" onClick={onEdit} title="编辑配置源" aria-label="编辑配置源">
+            <Button size="icon-sm" variant="ghost" onClick={onEdit} tooltip="编辑配置源" aria-label="编辑配置源">
               <Edit3 className="w-3.5 h-3.5" />
             </Button>
           ) : null}
           {!active && !readOnly ? (
-            <Button size="sm" variant="danger" disabled={activating} onClick={onDelete} title="删除配置源" aria-label="删除配置源">
+            <Button size="icon-sm" variant="danger" disabled={activating} onClick={onDelete} tooltip="删除配置源" aria-label="删除配置源">
               <Trash2 className="w-3.5 h-3.5" />
             </Button>
           ) : null}
@@ -204,7 +207,7 @@ export function ProfileCard({
               已用 <strong className="text-ink">{formatBytes(used)}</strong> / {formatBytes(ui.total)} ({pct}%)
               <span className="text-quiet ml-2">剩余 {formatBytes(remaining)}</span>
             </span>
-            <div className="flex items-center gap-3 text-quiet">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-quiet">
               <span>↑ {formatBytes(ui.upload)} · ↓ {formatBytes(ui.download)}</span>
               <span>到期：{formatUnixDate(ui.expire)}</span>
             </div>

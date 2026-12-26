@@ -177,7 +177,7 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
       subtitle="支持分享链接一键解析、持久化保存与订阅更新自动保留，保存前自动执行 mihomo -t 校验"
       onClose={onClose}
       footer={
-        <div className="w-full flex items-center justify-between gap-2">
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             {editing ? (
               <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>
@@ -215,7 +215,7 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
                   onChange={(e) => setShareLink(e.target.value)}
                   placeholder="粘贴 vless:// / hy2:// / vmess:// / ss:// / trojan:// / tuic://..."
                 />
-                <Button size="sm" variant="secondary" disabled={!shareLink.trim() || parsingLink} onClick={() => void handleParseShareLink()}>
+                <Button size="sm" variant="secondary" className="shrink-0" disabled={!shareLink.trim() || parsingLink} onClick={() => void handleParseShareLink()}>
                   <Link2 className="w-3.5 h-3.5" />
                   {parsingLink ? '解析中...' : '解析'}
                 </Button>

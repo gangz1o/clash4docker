@@ -119,6 +119,15 @@ func (p *Prober) InvalidateCache() {
 	p.connectCache = nil
 }
 
+// PurgeCache clears all cached egress, connectivity, and IP purity entries under memory pressure.
+func (p *Prober) PurgeCache() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.egressCache = nil
+	p.connectCache = nil
+	p.purityCache = make(map[string]PurityReport)
+}
+
 // ProbeEgress checks Direct (v4+v6) and Proxy (v4+v6) exits concurrently and evaluates dual-stack posture.
 func (p *Prober) ProbeEgress(ctx context.Context, proxyURL string, proxyRunning bool, force bool) EgressReport {
 	p.mu.Lock()
@@ -292,6 +301,7 @@ func (p *Prober) probeChain(ctx context.Context, proxyURL, network, wantVersion 
 	defer cancel()
 
 	client := newProbeHTTPClient(proxyURL, network, timeout)
+	defer client.CloseIdleConnections()
 	resultCh := make(chan *IPProfile, len(endpoints))
 	var wg sync.WaitGroup
 	for _, ep := range endpoints {

@@ -137,6 +137,19 @@ rule-providers:
 	if searchRes.Scanned != 4 || searchRes.Skipped != 1 || searchRes.TotalMatches != 2 || len(searchRes.Results) != 2 {
 		t.Fatalf("unexpected SearchAll result: %+v", searchRes)
 	}
+
+	// Fresh inspector streaming SearchAll must NOT pollute the decoded-slice cache.
+	freshInspector := NewProviderInspector(cfgDir, stubBin, nil)
+	if res2, err := freshInspector.SearchAll(ctx, runtimeYAML, "openai", 5); err != nil || res2.TotalMatches != 2 {
+		t.Fatalf("fresh streaming SearchAll failed: %+v err=%v", res2, err)
+	}
+	freshInspector.mu.Lock()
+	cachedCount := len(freshInspector.cache)
+	cachedBytes := freshInspector.cacheBytes
+	freshInspector.mu.Unlock()
+	if cachedCount != 0 || cachedBytes != 0 {
+		t.Fatalf("expected streaming SearchAll to keep cache empty, got count=%d bytes=%d", cachedCount, cachedBytes)
+	}
 }
 
 func TestMatchRuleBeyond500LimitAndPreviewSSRF(t *testing.T) {

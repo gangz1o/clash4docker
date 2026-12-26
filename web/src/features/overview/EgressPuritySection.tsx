@@ -1,5 +1,6 @@
 import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import type { DualStackAssessment, PurityReport } from '@/types/network';
 
 const IP_TYPE_TEXT: Record<PurityReport['ipType'], string> = {
@@ -37,7 +38,7 @@ export function EgressPuritySection({
     assessment?.level === 'ok' ? 'ok' : assessment?.level === 'warn' ? 'warn' : 'info';
 
   return (
-    <div className="px-5 py-3.5 space-y-3 text-xs">
+    <div className="px-4 sm:px-5 py-3.5 space-y-3 text-xs">
       {assessment ? (
         <div className="space-y-1">
           <div className="flex items-center justify-between gap-2">
@@ -60,15 +61,15 @@ export function EgressPuritySection({
             <ShieldCheck className="w-3.5 h-3.5 text-ink-2" />
             IP 纯净度
           </span>
-          <button
-            type="button"
+          <Button
+            size="xs"
+            variant="secondary"
             disabled={loadingPurity || !canCheck}
             onClick={() => onCheckPurity(Boolean(purity))}
-            className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-sm border border-line-strong bg-card hover:bg-well text-xs font-medium text-ink cursor-pointer disabled:opacity-40"
           >
             <RefreshCw className={`w-3 h-3 ${loadingPurity ? 'animate-spin' : ''}`} />
             {loadingPurity ? '检测中...' : purity ? '重新检测' : '按需检测'}
-          </button>
+          </Button>
         </div>
 
         {purity && !purity.error ? (

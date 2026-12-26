@@ -61,4 +61,58 @@ func TestStoreCacheSessionKeyAndScopedOverrides(t *testing.T) {
 	if err != nil || len(gotDevs) != 1 || gotDevs[0].Name != "Apple TV" {
 		t.Fatalf("LoadDevices mismatch: %+v %v", gotDevs, err)
 	}
+
+	// 4. Small runtime config caches in RAM; oversized (>256KiB) config bypasses heap cache.
+	small := []byte("mixed-port: 7892\nproxies: []\n")
+	if err := st.WriteRuntimeConfig(small); err != nil {
+		t.Fatalf("WriteRuntimeConfig small failed: %v", err)
+	}
+	if !st.runtimeCached || len(st.runtimeCache) != len(small) {
+		t.Fatal("expected small runtime config to be cached")
+	}
+	if stamp := st.RuntimeConfigStamp(); !stamp.Exists || stamp.Size != int64(len(small)) {
+		t.Fatalf("unexpected RuntimeConfigStamp: %+v", stamp)
+	}
+
+	large := bytes.Repeat([]byte("# filler line for large subscription config\n"), 8000) // ~352KiB
+	if err := st.WriteRuntimeConfig(large); err != nil {
+		t.Fatalf("WriteRuntimeConfig large failed: %v", err)
+	}
+	if st.runtimeCached || st.runtimeCache != nil {
+		t.Fatal("expected oversized runtime config (>256KiB) NOT to pin Go heap cache")
+	}
+	readBack, err := st.ReadRuntimeConfig()
+	if err != nil || !bytes.Equal(readBack, large) {
+		t.Fatalf("ReadRuntimeConfig large mismatch: err=%v len=%d", err, len(readBack))
+	}
+	if st.runtimeCached || st.runtimeCache != nil {
+		t.Fatal("expected ReadRuntimeConfig on oversized file not to populate heap cache")
+	}
+
+	// 5. Fast zero-clone getters and streaming snapshot/restore roundtrip.
+	sec, err := st.LoadSettingsSecret()
+	if err != nil || sec != "s1" {
+		t.Fatalf("LoadSettingsSecret mismatch: sec=%q err=%v", sec, err)
+	}
+	snapMeta, err := st.SaveSnapshotFromFileWithState("streaming-test", st.ConfigFile(), nil)
+	if err != nil || snapMeta.SizeBytes != int64(len(large)) {
+		t.Fatalf("SaveSnapshotFromFileWithState failed: meta=%+v err=%v", snapMeta, err)
+	}
+	if err := st.WriteRuntimeConfig([]byte("mixed-port: 1111\n")); err != nil {
+		t.Fatalf("overwrite config failed: %v", err)
+	}
+	if err := st.RestoreRuntimeConfigFromSnapshot(snapMeta.ID); err != nil {
+		t.Fatalf("RestoreRuntimeConfigFromSnapshot failed: %v", err)
+	}
+	restored, err := st.ReadRuntimeConfig()
+	if err != nil || !bytes.Equal(restored, large) {
+		t.Fatalf("restored config mismatch: err=%v len=%d", err, len(restored))
+	}
+
+	// 6. PurgeMemoryCache drops runtime cache cleanly.
+	_ = st.WriteRuntimeConfig(small)
+	st.PurgeMemoryCache()
+	if st.runtimeCached || st.runtimeCache != nil {
+		t.Fatal("expected PurgeMemoryCache to clear runtimeCache")
+	}
 }

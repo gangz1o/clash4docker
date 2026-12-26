@@ -30,7 +30,14 @@ func parseMappingDoc(raw []byte) (*yaml.Node, *yaml.Node, error) {
 }
 
 func encodeDoc(doc *yaml.Node) ([]byte, error) {
+	return encodeDocWithHint(doc, 0)
+}
+
+func encodeDocWithHint(doc *yaml.Node, sizeHint int) ([]byte, error) {
 	var buf bytes.Buffer
+	if sizeHint > 0 {
+		buf.Grow(sizeHint)
+	}
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
 	if err := enc.Encode(doc); err != nil {
@@ -41,6 +48,124 @@ func encodeDoc(doc *yaml.Node) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// ExtractTopLevelYAML scans a YAML document at column 0 and extracts only the requested
+// top-level mapping keys and their indented child blocks.
+// This avoids parsing megabytes of unrelated `proxies:` / `rules:` AST nodes when only
+// reading lightweight metadata or a single section (`rule-providers`, `rules`, etc.).
+// Falls back cleanly (returns nil, false) if anchors, merge keys, flow-style roots,
+// or multi-document streams are detected.
+func ExtractTopLevelYAML(raw []byte, keys ...string) ([]byte, bool) {
+	cleaned := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	trimmed := bytes.TrimSpace(cleaned)
+	if len(trimmed) == 0 || len(keys) == 0 {
+		return nil, false
+	}
+	// Bail out to full YAML parser on flow-style roots, anchors, or merge keys.
+	if trimmed[0] == '{' || trimmed[0] == '[' ||
+		bytes.Contains(cleaned, []byte("<<:")) ||
+		bytes.Contains(cleaned, []byte(" &")) ||
+		bytes.Contains(cleaned, []byte(":&")) {
+		return nil, false
+	}
+
+	want := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		want[k] = struct{}{}
+	}
+
+	var out bytes.Buffer
+	capturing := false
+	seenDocStart := false
+	pos := 0
+	n := len(cleaned)
+
+	for pos < n {
+		lineStart := pos
+		nl := bytes.IndexByte(cleaned[pos:], '\n')
+		var line []byte
+		if nl < 0 {
+			line = cleaned[pos:]
+			pos = n
+		} else {
+			line = cleaned[pos : pos+nl+1]
+			pos += nl + 1
+		}
+
+		// Strip trailing \r\n for inspection.
+		body := bytes.TrimRight(line, "\r\n")
+		if len(body) == 0 {
+			if capturing {
+				out.Write(line)
+			}
+			continue
+		}
+		first := body[0]
+		if first == '#' {
+			continue
+		}
+		// Indented line belongs to current top-level key block.
+		if first == ' ' || first == '\t' {
+			if capturing {
+				out.Write(line)
+			}
+			continue
+		}
+		// Document marker checks.
+		if bytes.Equal(bytes.TrimSpace(body), []byte("---")) {
+			if seenDocStart {
+				return nil, false
+			}
+			seenDocStart = true
+			capturing = false
+			continue
+		}
+		if bytes.Equal(bytes.TrimSpace(body), []byte("...")) {
+			break
+		}
+		// Unindented sequence item (e.g. `rules:\n- DOMAIN,...`) belongs to the open top-level key.
+		if first == '-' && (len(body) == 1 || body[1] == ' ' || body[1] == '\t') {
+			if capturing {
+				out.Write(line)
+			}
+			continue
+		}
+
+		// Column-0 top-level mapping key: parse key up to ':'.
+		colon := bytes.IndexByte(body, ':')
+		if colon <= 0 {
+			return nil, false
+		}
+		keyBytes := bytes.TrimSpace(body[:colon])
+		if len(keyBytes) >= 2 && ((keyBytes[0] == '"' && keyBytes[len(keyBytes)-1] == '"') ||
+			(keyBytes[0] == '\'' && keyBytes[len(keyBytes)-1] == '\'')) {
+			keyBytes = keyBytes[1 : len(keyBytes)-1]
+		}
+		_, matched := want[string(keyBytes)]
+		capturing = matched
+		if capturing {
+			out.Write(line)
+			if nl < 0 {
+				out.WriteByte('\n')
+			}
+		}
+		_ = lineStart
+	}
+	return out.Bytes(), true
+}
+
+func parseSelectedMappingDoc(raw []byte, keys ...string) (*yaml.Node, *yaml.Node, error) {
+	if sliced, ok := ExtractTopLevelYAML(raw, keys...); ok {
+		if len(sliced) == 0 {
+			root := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			return &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{root}}, root, nil
+		}
+		if doc, root, err := parseMappingDoc(sliced); err == nil {
+			return doc, root, nil
+		}
+	}
+	return parseMappingDoc(raw)
 }
 
 func findMapValue(mapping *yaml.Node, key string) (*yaml.Node, int) {
@@ -59,18 +184,51 @@ func deleteMapKey(mapping *yaml.Node, key string) {
 	if mapping == nil || mapping.Kind != yaml.MappingNode {
 		return
 	}
-	out := make([]*yaml.Node, 0, len(mapping.Content))
+	w := 0
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if mapping.Content[i].Value == key {
 			continue
 		}
-		out = append(out, mapping.Content[i], mapping.Content[i+1])
+		mapping.Content[w] = mapping.Content[i]
+		mapping.Content[w+1] = mapping.Content[i+1]
+		w += 2
 	}
-	mapping.Content = out
+	// Clear trailing references so GC can reclaim deleted subtrees immediately.
+	clear(mapping.Content[w:])
+	mapping.Content = mapping.Content[:w]
 }
 
 func setMapValue(mapping *yaml.Node, key string, val *yaml.Node) {
-	deleteMapKey(mapping, key)
+	if mapping == nil || mapping.Kind != yaml.MappingNode {
+		return
+	}
+	// Fast in-place replacement when key already exists (zero slice reallocation).
+	foundIdx := -1
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			if foundIdx < 0 {
+				mapping.Content[i+1] = val
+				foundIdx = i
+			} else {
+				// Rare duplicate key: compact remaining entries in place.
+				w := i
+				for j := i + 2; j+1 < len(mapping.Content); j += 2 {
+					if mapping.Content[j].Value == key {
+						continue
+					}
+					mapping.Content[w] = mapping.Content[j]
+					mapping.Content[w+1] = mapping.Content[j+1]
+					w += 2
+				}
+				clear(mapping.Content[w:])
+				mapping.Content = mapping.Content[:w]
+				break
+			}
+		}
+	}
+	if foundIdx >= 0 {
+		return
+	}
 	keyNode := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}
 	mapping.Content = append(mapping.Content, keyNode, val)
 }
@@ -212,7 +370,7 @@ func prependRules(root *yaml.Node, rules []string) {
 
 // ExtractSecret reads top-level `secret` from a YAML config without mutating it.
 func ExtractSecret(raw []byte) string {
-	_, root, err := parseMappingDoc(raw)
+	_, root, err := parseSelectedMappingDoc(raw, "secret")
 	if err != nil {
 		return ""
 	}
@@ -223,9 +381,44 @@ func ExtractSecret(raw []byte) string {
 	return node.Value
 }
 
+// RuntimeMeta aggregates ports, summary flags, and first auth credentials in a single YAML parse.
+type RuntimeMeta struct {
+	HTTPPort  int
+	SocksPort int
+	MixedPort int
+	Summary   RuntimeSummary
+	AuthUser  string
+	AuthPass  string
+	HasAuth   bool
+}
+
+var runtimeMetaKeys = []string{
+	"port", "socks-port", "mixed-port", "redir-port", "tproxy-port",
+	"authentication", "dns", "sniffer",
+}
+
+// ExtractRuntimeMeta extracts ports, summary, and first proxy authentication entry in one lightweight pass.
+func ExtractRuntimeMeta(raw []byte) RuntimeMeta {
+	_, root, err := parseSelectedMappingDoc(raw, runtimeMetaKeys...)
+	if err != nil {
+		return RuntimeMeta{}
+	}
+	return extractRuntimeMetaFromRoot(root)
+}
+
+func extractRuntimeMetaFromRoot(root *yaml.Node) RuntimeMeta {
+	var meta RuntimeMeta
+	meta.HTTPPort = readIntKey(root, "port")
+	meta.SocksPort = readIntKey(root, "socks-port")
+	meta.MixedPort = readIntKey(root, "mixed-port")
+	meta.Summary = extractRuntimeSummaryFromRoot(root)
+	meta.AuthUser, meta.AuthPass, meta.HasAuth = extractFirstAuthFromRoot(root)
+	return meta
+}
+
 // ExtractProxyPorts reads HTTP, SOCKS5, and Mixed proxy ports from a YAML config.
 func ExtractProxyPorts(raw []byte) (httpPort, socksPort, mixedPort int) {
-	_, root, err := parseMappingDoc(raw)
+	_, root, err := parseSelectedMappingDoc(raw, "port", "socks-port", "mixed-port")
 	if err != nil {
 		return 0, 0, 0
 	}
@@ -244,10 +437,14 @@ type RuntimeSummary struct {
 
 // ExtractRuntimeSummary reads DNS mode, sniffer, proxy-auth, and transparent proxy ports from runtime YAML.
 func ExtractRuntimeSummary(raw []byte) RuntimeSummary {
-	_, root, err := parseMappingDoc(raw)
+	_, root, err := parseSelectedMappingDoc(raw, "redir-port", "tproxy-port", "authentication", "dns", "sniffer")
 	if err != nil {
 		return RuntimeSummary{}
 	}
+	return extractRuntimeSummaryFromRoot(root)
+}
+
+func extractRuntimeSummaryFromRoot(root *yaml.Node) RuntimeSummary {
 	var out RuntimeSummary
 	out.RedirPort = readIntKey(root, "redir-port")
 	out.TProxyPort = readIntKey(root, "tproxy-port")
@@ -287,10 +484,14 @@ func ExtractRuntimeSummary(raw []byte) RuntimeSummary {
 
 // ExtractFirstAuth returns the first valid "user:pass" entry from top-level `authentication`.
 func ExtractFirstAuth(raw []byte) (user, pass string, ok bool) {
-	_, root, err := parseMappingDoc(raw)
+	_, root, err := parseSelectedMappingDoc(raw, "authentication")
 	if err != nil {
 		return "", "", false
 	}
+	return extractFirstAuthFromRoot(root)
+}
+
+func extractFirstAuthFromRoot(root *yaml.Node) (user, pass string, ok bool) {
 	authNode, _ := findMapValue(root, "authentication")
 	if authNode == nil || authNode.Kind != yaml.SequenceNode {
 		return "", "", false

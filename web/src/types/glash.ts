@@ -1,4 +1,5 @@
 import type {
+  AutoUpdateSettings,
   NetworkDiagnostics,
   NotifySettings,
   SmartSettings,
@@ -168,6 +169,7 @@ export interface Settings {
   sniffer?: SnifferSettings;
   smart?: SmartSettings;
   geodata: { autoUpdateCron: string; lastUpdatedAt?: string; githubMirror?: string };
+  autoUpdate?: AutoUpdateSettings;
   notify?: NotifySettings;
   remoteBackends: RemoteBackend[];
   legacyEnvImported: boolean;

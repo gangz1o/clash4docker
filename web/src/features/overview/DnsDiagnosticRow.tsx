@@ -2,6 +2,9 @@ import { Check, Copy, Loader2, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Field';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { copyToClipboard } from '@/lib/theme';
 import type { DnsQueryResponse } from '@/types/network';
@@ -64,53 +67,57 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
   const hasFake = answers.some((a) => isFakeIP(a.data));
 
   return (
-    <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
       <form
-        className="flex flex-wrap items-center gap-2 min-w-0"
+        className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto"
         onSubmit={(e) => {
           e.preventDefault();
           void queryDns();
         }}
       >
-        <span className="text-sm font-medium text-ink shrink-0">DNS 诊断</span>
-        <input
+        <span className="text-xs font-semibold text-ink shrink-0">DNS 诊断</span>
+        <Input
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
           disabled={!canQuery}
           placeholder="输入域名..."
-          className="h-7 w-40 px-2.5 rounded-sm border border-line-strong bg-card text-xs mono text-ink outline-none focus:border-brand"
+          aria-label="DNS 诊断域名"
+          className="h-7 flex-1 min-w-[120px] sm:flex-none sm:w-40 px-2.5 text-xs mono"
         />
         <Badge
           variant="tag"
           tone="info"
+          tooltip="点击切换 A / AAAA 记录类型"
           disabled={!canQuery}
           onClick={() => setRecordType((t) => (t === 'A' ? 'AAAA' : 'A'))}
           className="h-7 px-2"
         >
           {recordType}
         </Badge>
-        <button
+        <Button
           type="submit"
+          size="xs"
+          variant="primary"
           disabled={!canQuery || loading || !domain.trim()}
-          className="inline-flex items-center gap-1.5 h-7 px-3 rounded-sm border-0 btn-primary text-xs font-medium cursor-pointer disabled:opacity-45"
         >
           {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
           解析
-        </button>
-        <div className="hidden md:flex items-center gap-2.5 pl-1">
+        </Button>
+        <div className="hidden md:flex items-center gap-1 pl-1">
           {DNS_PRESETS.map((preset) => (
-            <button
+            <Button
               key={preset}
-              type="button"
+              size="xs"
+              variant="ghost"
               disabled={!canQuery || loading}
               onClick={() => {
                 setDomain(preset);
                 void queryDns(preset, recordType);
               }}
-              className="text-xs mono text-quiet hover:text-ink bg-transparent border-0 p-0 cursor-pointer disabled:opacity-40"
+              className="h-6 px-1.5 mono text-2xs text-quiet hover:text-ink"
             >
               {preset}
-            </button>
+            </Button>
           ))}
         </div>
       </form>
@@ -124,34 +131,32 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
               {DNS_RCODE[res.Status] ?? `RCODE ${res.Status}`}
             </Badge>
             {latency !== null ? <span className="mono text-xs text-quiet">{latency}ms</span> : null}
-            {hasFake ? (
-              <Badge variant="tag" size="xs" tone="ai">Fake-IP</Badge>
-            ) : null}
+            {hasFake ? <Badge variant="tag" size="xs" tone="ai">Fake-IP</Badge> : null}
             {answers.slice(0, 3).map((a, idx) => (
-              <button
-                key={`${a.data}-${idx}`}
-                type="button"
-                onClick={async () => {
-                  if (await copyToClipboard(a.data)) {
-                    setCopiedIp(a.data);
-                    push('ok', `已复制 ${a.data}`);
-                    window.setTimeout(() => setCopiedIp(''), 1200);
-                  }
-                }}
-                className="inline-flex items-center gap-1 text-xs mono font-medium text-ink hover:text-brand-ink bg-transparent border-0 p-0 cursor-pointer"
-              >
-                <span>{a.data}</span>
-                {copiedIp === a.data ? (
-                  <Check className="w-3 h-3 text-brand-ink" />
-                ) : (
-                  <Copy className="w-3 h-3 text-quiet opacity-70" />
-                )}
-              </button>
+              <Tooltip key={`${a.data}-${idx}`} content="点击复制 IP">
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={async () => {
+                    if (await copyToClipboard(a.data)) {
+                      setCopiedIp(a.data);
+                      push('ok', `已复制 ${a.data}`);
+                      window.setTimeout(() => setCopiedIp(''), 1200);
+                    }
+                  }}
+                  className="h-6 px-1.5 mono text-xs text-ink"
+                >
+                  <span>{a.data}</span>
+                  {copiedIp === a.data ? (
+                    <Check className="w-3 h-3 text-brand-ink" />
+                  ) : (
+                    <Copy className="w-3 h-3 text-quiet opacity-70" />
+                  )}
+                </Button>
+              </Tooltip>
             ))}
             {answers.length > 3 ? (
-              <Badge variant="tag" size="xs" tone="mute">
-                +{answers.length - 3} 条
-              </Badge>
+              <Badge variant="tag" size="xs" tone="mute">+{answers.length - 3} 条</Badge>
             ) : null}
             {answers.length === 0 ? <span className="text-quiet">无解析记录</span> : null}
           </>

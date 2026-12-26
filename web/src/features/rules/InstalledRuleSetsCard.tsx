@@ -77,13 +77,13 @@ export function InstalledRuleSetsCard({
                 <div className="mono text-2xs text-quiet truncate max-w-xl">{item.url}</div>
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1 w-full sm:w-auto shrink-0">
                 <Select
                   variant="compact"
                   disabled={readOnly || saving}
                   value={item.target}
                   onChange={(e) => onChangeTarget(item.id, e.target.value)}
-                  className="w-36 mr-1"
+                  className="flex-1 sm:flex-none sm:w-36 mr-1 min-w-[120px]"
                 >
                   {!targetOptions.includes(item.target) ? (
                     <option value={item.target}>{item.target}</option>

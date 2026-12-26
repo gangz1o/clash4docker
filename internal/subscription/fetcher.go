@@ -127,8 +127,10 @@ func fetchOnce(ctx context.Context, client *http.Client, targetURL, ua string) (
 			return FetchResult{}, nonRetryableError{err: err}
 		}
 	}
-	if err := compiler.ValidateSource(body); err != nil {
-		return FetchResult{}, nonRetryableError{err: err}
+	if converted {
+		if err := compiler.ValidateSource(body); err != nil {
+			return FetchResult{}, nonRetryableError{err: err}
+		}
 	}
 
 	var updateInterval int

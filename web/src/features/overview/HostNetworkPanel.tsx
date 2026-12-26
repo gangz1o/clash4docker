@@ -1,9 +1,12 @@
-import { AlertTriangle, Check, Copy, HardDrive, Network, Terminal } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { AlertTriangle, ArrowUpRight, Check, Copy, HardDrive, Network, Terminal } from 'lucide-react';
+import { memo, useEffect, useState } from 'react';
 import { apiUrl } from '@/api/http';
 import { opsApi } from '@/api/ops';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { Collapsible, CollapsiblePanel } from '@/components/ui/Collapsible';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { formatBytes } from '@/lib/format';
 import { copyToClipboard } from '@/lib/theme';
@@ -18,7 +21,7 @@ interface HostNetworkPanelProps {
   onOpenTunSettings?: () => void;
 }
 
-export function HostNetworkPanel({
+export const HostNetworkPanel = memo(function HostNetworkPanel({
   diagnostics,
   mihomo,
   ports,
@@ -71,13 +74,10 @@ export function HostNetworkPanel({
             description="检测透明代理旁路由前置条件、内核自愈状态与快捷接入方式"
             actions={
               onOpenTunSettings ? (
-                <button
-                  type="button"
-                  onClick={onOpenTunSettings}
-                  className="text-xs font-medium text-brand-ink hover:underline bg-transparent border-0 p-0 cursor-pointer"
-                >
-                  TUN / 旁路由设置 →
-                </button>
+                <Button size="xs" variant="ghost" onClick={onOpenTunSettings} className="text-brand-ink hover:text-brand-ink">
+                  TUN / 旁路由
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </Button>
               ) : null
             }
           />
@@ -124,42 +124,39 @@ export function HostNetworkPanel({
           ) : null}
 
           {mihomo.recentStderr && mihomo.recentStderr.length > 0 ? (
-            <div className="mb-3">
-              <button
-                type="button"
-                onClick={() => setShowStderr((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs text-st-warn-tx bg-transparent border-0 p-0 cursor-pointer hover:underline"
-              >
+            <Collapsible open={showStderr} onOpenChange={setShowStderr} className="mb-3">
+              <Button size="xs" variant="ghost" onClick={() => setShowStderr((v) => !v)} className="text-st-warn-tx hover:text-st-warn-tx px-1.5">
                 <Terminal className="w-3 h-3" />
                 {showStderr ? '隐藏' : '查看'}内核最近 stderr 输出（{mihomo.recentStderr.length} 行）
-              </button>
-              {showStderr ? (
+              </Button>
+              <CollapsiblePanel>
                 <pre className="mt-1.5 p-2.5 rounded-sm bg-well border border-line text-xs mono text-ink overflow-x-auto max-h-36">
                   {mihomo.recentStderr.slice(-15).join('\n')}
                 </pre>
-              ) : null}
-            </div>
+              </CollapsiblePanel>
+            </Collapsible>
           ) : null}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-3 border-t border-line">
           {snippets.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => void handleCopy(s.key, s.copy)}
-              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm bg-well hover:bg-well-hover border border-line cursor-pointer text-left transition-colors"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-ink">{s.label}</div>
-                <div className="text-2xs mono text-quiet truncate">{s.display}</div>
-              </div>
-              {copiedKey === s.key ? (
-                <Check className="w-3.5 h-3.5 text-brand-ink shrink-0" />
-              ) : (
-                <Copy className="w-3.5 h-3.5 text-quiet shrink-0" />
-              )}
-            </button>
+            <Tooltip key={s.key} content={`点击复制 ${s.label}`}>
+              <button
+                type="button"
+                onClick={() => void handleCopy(s.key, s.copy)}
+                className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm bg-well hover:bg-well-hover border border-line cursor-pointer text-left transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-ink">{s.label}</div>
+                  <div className="text-2xs mono text-quiet truncate">{s.display}</div>
+                </div>
+                {copiedKey === s.key ? (
+                  <Check className="w-3.5 h-3.5 text-brand-ink shrink-0" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-quiet shrink-0" />
+                )}
+              </button>
+            </Tooltip>
           ))}
         </div>
       </Card>
@@ -170,13 +167,10 @@ export function HostNetworkPanel({
             title="历史累计与局域网设备"
             description="持久化统计总流量与局域网活跃终端排行"
             actions={
-              <button
-                type="button"
-                onClick={() => onNavigate('activity')}
-                className="text-xs font-medium text-brand-ink hover:underline bg-transparent border-0 p-0 cursor-pointer"
-              >
-                设备管理 →
-              </button>
+              <Button size="xs" variant="ghost" onClick={() => onNavigate('activity')} className="text-brand-ink hover:text-brand-ink">
+                设备管理
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Button>
             }
           />
           <div className="grid grid-cols-2 gap-2.5 mb-3">
@@ -219,4 +213,4 @@ export function HostNetworkPanel({
       </Card>
     </div>
   );
-}
+});

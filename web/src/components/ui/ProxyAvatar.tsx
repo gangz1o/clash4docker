@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useProxyIcons } from '@/context/ProxyIconsContext';
 import { parseCustomIcon } from '@/lib/iconCatalog';
 import { protocolLabel, resolveProxyVisual } from '@/lib/proxyMatcher';
@@ -71,6 +72,7 @@ interface ProxyAvatarProps {
   nodeType?: string;
   size?: AvatarSize;
   interactive?: boolean;
+  showTooltip?: boolean;
   overrideIcon?: string;
   ignoreCustom?: boolean;
 }
@@ -80,6 +82,7 @@ export function ProxyAvatar({
   nodeType,
   size = 'md',
   interactive = false,
+  showTooltip = true,
   overrideIcon,
   ignoreCustom = false,
 }: ProxyAvatarProps) {
@@ -151,10 +154,9 @@ export function ProxyAvatar({
     return <span className="inline-flex shrink-0" aria-hidden="true">{renderGlyph()}</span>;
   }
 
-  return (
+  const trigger = (
     <button
       type="button"
-      title="点击浏览更换图标"
       aria-label={`更换「${name}」的图标`}
       onClick={(e) => {
         e.stopPropagation();
@@ -165,6 +167,8 @@ export function ProxyAvatar({
       {renderGlyph()}
     </button>
   );
+
+  return showTooltip ? <Tooltip content="点击浏览更换图标">{trigger}</Tooltip> : trigger;
 }
 
 interface ProtocolTagProps {

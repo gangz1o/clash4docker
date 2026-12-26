@@ -93,20 +93,20 @@ export function LanDevicesPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
+        <Card className="p-3.5 sm:p-4">
           <div className="text-xs text-quiet">历史累计下载</div>
           <div className="text-lg font-semibold tabular text-ink mt-1">
             {formatBytes(telemetry?.totalDownload ?? 0)}
           </div>
         </Card>
-        <Card className="p-4">
+        <Card className="p-3.5 sm:p-4">
           <div className="text-xs text-quiet">历史累计上传</div>
           <div className="text-lg font-semibold tabular text-ink mt-1">
             {formatBytes(telemetry?.totalUpload ?? 0)}
           </div>
         </Card>
-        <Card className="p-4 flex items-center justify-between gap-2">
+        <Card className="col-span-2 md:col-span-1 p-3.5 sm:p-4 flex items-center justify-between gap-2">
           <div>
             <div className="text-xs text-quiet">已识别局域网终端</div>
             <div className="text-lg font-semibold tabular text-ink mt-1">

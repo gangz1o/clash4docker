@@ -81,6 +81,7 @@ func (p *Prober) ProbeConnectivity(ctx context.Context, proxyURL string, proxyRu
 
 func probeSingleTarget(ctx context.Context, proxyURL string, target ConnectivityTarget) ConnectivityTarget {
 	client := newProbeHTTPClient(proxyURL, "tcp", 5*time.Second)
+	defer client.CloseIdleConnections()
 	client.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	}

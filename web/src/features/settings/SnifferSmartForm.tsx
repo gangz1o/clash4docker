@@ -159,7 +159,7 @@ export function SnifferSmartForm({ settings, readOnly, onChange }: SnifferSmartF
           title="Smart 内核专属调优"
           description="面向 Smart 变体镜像的 LightGBM 权重推理配置与模型维护"
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Badge variant="tag" size="xs" tone={isSmartCore ? 'ai' : 'mute'}>
                 <Cpu className="w-3 h-3" />
                 {isSmartCore ? 'Smart 内核' : 'Official 内核'}

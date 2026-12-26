@@ -34,6 +34,11 @@ func TestValidateCronAndSync(t *testing.T) {
 		t.Fatalf("expected 2 scheduled entries (1 sub + 1 geodata), got %d", got)
 	}
 
+	s.Sync(profiles, "0 3 * * 0", func(string) {}, func() {}, CronJob{Cron: "0 4 * * *", Fn: func() {}})
+	if got := len(s.cron.Entries()); got != 3 {
+		t.Fatalf("expected 3 scheduled entries (1 sub + 1 geodata + 1 auto-update), got %d", got)
+	}
+
 	s.Sync(nil, "", func(string) {}, func() {})
 	if got := len(s.cron.Entries()); got != 0 {
 		t.Fatalf("expected 0 entries after clearing, got %d", got)

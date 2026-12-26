@@ -19,12 +19,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gangz1o/clash4docker/internal/compiler"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"gopkg.in/yaml.v3"
 )
 
 const (
-	maxCachedProviders = 24
-	remoteCacheTTL     = 10 * time.Minute
+	maxCachedProviders = 6
+	maxCacheBytes      = 4 * 1024 * 1024 // Hard cap on decoded ruleset cache RAM
+	maxSingleCacheItem = 2 * 1024 * 1024 // Oversized rulesets stream on demand instead of pinning heap
+	localCacheTTL      = 2 * time.Minute
+	remoteCacheTTL     = 3 * time.Minute
 	maxRuleFileBytes   = 32 * 1024 * 1024
 )
 
@@ -77,12 +82,13 @@ type ProviderSearchResult struct {
 }
 
 type cachedProviderEntries struct {
-	modTime   time.Time
-	size      int64
-	fetchedAt time.Time
-	source    string
-	entries   []string
-	lastUsed  time.Time
+	modTime     time.Time
+	size        int64
+	fetchedAt   time.Time
+	source      string
+	entries     []string
+	approxBytes int64
+	lastUsed    time.Time
 }
 
 type ProviderInspector struct {
@@ -91,8 +97,9 @@ type ProviderInspector struct {
 	mihomoBin    string
 	githubMirror string
 
-	mu    sync.Mutex
-	cache map[string]cachedProviderEntries
+	mu         sync.Mutex
+	cache      map[string]cachedProviderEntries
+	cacheBytes int64
 }
 
 // RuleMatchInput describes the target query for full-list rule-provider matching.
@@ -143,6 +150,20 @@ func (pi *ProviderInspector) getGithubMirror() string {
 	return pi.githubMirror
 }
 
+// PurgeCache drops all cached decoded ruleset entries to immediately reclaim Go heap RAM.
+func (pi *ProviderInspector) PurgeCache() {
+	pi.mu.Lock()
+	pi.cache = make(map[string]cachedProviderEntries)
+	pi.cacheBytes = 0
+	pi.mu.Unlock()
+}
+
+// ParseRuleProviders parses the `rule-providers` section from runtime YAML once so callers
+// such as SimulateRuleMatch can query multiple RULE-SET providers without re-parsing config.yaml.
+func ParseRuleProviders(runtimeYAML []byte) (map[string]ProviderSpec, error) {
+	return parseRuleProviders(runtimeYAML)
+}
+
 // MatchRule scans all entries of a named rule-provider without any pagination limit
 // (unlike Inspect which caps UI responses at 500 items).
 func (pi *ProviderInspector) MatchRule(
@@ -152,29 +173,45 @@ func (pi *ProviderInspector) MatchRule(
 	input RuleMatchInput,
 	proxyURL string,
 ) (bool, string, error) {
-	providerName = strings.TrimSpace(providerName)
-	if providerName == "" {
-		return false, "", errors.New("规则集名称不能为空")
-	}
 	providers, err := parseRuleProviders(runtimeYAML)
 	if err != nil {
 		return false, "", err
+	}
+	return pi.MatchRuleFromMap(ctx, providers, providerName, input, proxyURL)
+}
+
+// MatchRuleFromMap matches against an already-parsed rule-providers map using streaming scan + early exit,
+// avoiding both repeated YAML unmarshaling and full-slice memory allocations.
+func (pi *ProviderInspector) MatchRuleFromMap(
+	ctx context.Context,
+	providers map[string]ProviderSpec,
+	providerName string,
+	input RuleMatchInput,
+	proxyURL string,
+) (bool, string, error) {
+	providerName = strings.TrimSpace(providerName)
+	if providerName == "" {
+		return false, "", errors.New("规则集名称不能为空")
 	}
 	spec, ok := providers[providerName]
 	if !ok {
 		return false, "", fmt.Errorf("未在当前运行配置中找到规则集 %q", providerName)
 	}
-	entries, _, err := pi.loadProviderEntries(ctx, providerName, spec, proxyURL, true)
+	behavior := normalizeBehavior(spec.Behavior)
+	var matchedEntry string
+	found := false
+	err := pi.scanProviderEntries(ctx, providerName, spec, proxyURL, true, func(entry string) bool {
+		if matchProviderEntry(behavior, entry, input) {
+			matchedEntry = entry
+			found = true
+			return false // early exit on first match
+		}
+		return true
+	})
 	if err != nil {
 		return false, "", err
 	}
-	behavior := normalizeBehavior(spec.Behavior)
-	for _, entry := range entries {
-		if matchProviderEntry(behavior, entry, input) {
-			return true, entry, nil
-		}
-	}
-	return false, "", nil
+	return found, matchedEntry, nil
 }
 
 func matchProviderEntry(behavior, entry string, in RuleMatchInput) bool {
@@ -279,22 +316,23 @@ func (pi *ProviderInspector) Inspect(
 		return ProviderInspectResult{}, fmt.Errorf("未在当前运行配置中找到规则集 %q", name)
 	}
 
-	entries, source, err := pi.loadProviderEntries(ctx, name, spec, proxyURL, true)
-	if err != nil {
-		return ProviderInspectResult{}, err
-	}
-
 	q := strings.ToLower(strings.TrimSpace(query))
-	items := make([]RuleItem, 0, min(limit, len(entries)))
+	items := make([]RuleItem, 0, min(limit, 128))
+	total := 0
 	matched := 0
-	for idx, val := range entries {
+	source, err := pi.scanProviderEntriesWithSource(ctx, name, spec, proxyURL, true, func(val string) bool {
+		total++
 		if q != "" && !strings.Contains(strings.ToLower(val), q) {
-			continue
+			return true
 		}
 		if matched >= offset && len(items) < limit {
-			items = append(items, RuleItem{Line: idx + 1, Value: val})
+			items = append(items, RuleItem{Line: total, Value: val})
 		}
 		matched++
+		return true
+	})
+	if err != nil {
+		return ProviderInspectResult{}, err
 	}
 
 	return ProviderInspectResult{
@@ -305,7 +343,7 @@ func (pi *ProviderInspector) Inspect(
 		URL:      strings.TrimSpace(spec.URL),
 		Path:     strings.TrimSpace(spec.Path),
 		Source:   source,
-		Total:    len(entries),
+		Total:    total,
 		Matched:  matched,
 		Offset:   offset,
 		Limit:    limit,
@@ -344,7 +382,11 @@ func (pi *ProviderInspector) SearchAll(
 	}
 
 	outcomes := make([]scanOutcome, len(names))
-	sem := make(chan struct{}, 4)
+	workers := 4
+	if memguard.IsTightMemory() {
+		workers = 2
+	}
+	sem := make(chan struct{}, workers)
 	var wg sync.WaitGroup
 
 	for i, name := range names {
@@ -356,21 +398,22 @@ func (pi *ProviderInspector) SearchAll(
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			entries, _, loadErr := pi.loadProviderEntries(ctx, name, spec, "", false)
-			if loadErr != nil {
-				outcomes[i] = scanOutcome{skipped: true}
-				return
-			}
-
+			total := 0
 			matched := 0
 			samples := make([]string, 0, maxSamples)
-			for _, val := range entries {
+			scanErr := pi.scanProviderEntries(ctx, name, spec, "", false, func(val string) bool {
+				total++
 				if strings.Contains(strings.ToLower(val), q) {
 					matched++
 					if len(samples) < maxSamples {
 						samples = append(samples, val)
 					}
 				}
+				return true
+			})
+			if scanErr != nil {
+				outcomes[i] = scanOutcome{skipped: true}
+				return
 			}
 			if matched > 0 {
 				outcomes[i] = scanOutcome{
@@ -378,7 +421,7 @@ func (pi *ProviderInspector) SearchAll(
 						Name:     name,
 						Behavior: normalizeBehavior(spec.Behavior),
 						Format:   normalizeFormat(spec.Format, spec.Path, spec.URL),
-						Total:    len(entries),
+						Total:    total,
 						Matched:  matched,
 						Samples:  samples,
 					},
@@ -387,6 +430,9 @@ func (pi *ProviderInspector) SearchAll(
 		}()
 	}
 	wg.Wait()
+	if len(names) >= 4 {
+		memguard.ReleaseOSMemory()
+	}
 
 	res := ProviderSearchResult{
 		Query:   strings.TrimSpace(query),
@@ -411,59 +457,6 @@ func (pi *ProviderInspector) SearchAll(
 		return res.Results[i].Name < res.Results[j].Name
 	})
 	return res, nil
-}
-
-func (pi *ProviderInspector) loadProviderEntries(
-	ctx context.Context,
-	name string,
-	spec ProviderSpec,
-	proxyURL string,
-	allowRemoteFallback bool,
-) ([]string, string, error) {
-	pType := normalizeProviderType(spec.Type)
-	behavior := normalizeBehavior(spec.Behavior)
-	format := normalizeFormat(spec.Format, spec.Path, spec.URL)
-
-	if pType == "inline" {
-		return cleanRuleSlice(spec.Payload), "inline", nil
-	}
-
-	localPath, err := pi.resolveLocalPath(pType, spec)
-	if err == nil && localPath != "" {
-		if info, statErr := os.Stat(localPath); statErr == nil && !info.IsDir() {
-			if info.Size() > maxRuleFileBytes {
-				return nil, "", fmt.Errorf("规则集文件体积超过限制 (%d MB)", info.Size()/(1024*1024))
-			}
-			cacheKey := "file:" + localPath + ":" + behavior + ":" + format
-			if entries, src, ok := pi.getCachedFile(cacheKey, info.ModTime(), info.Size()); ok {
-				return entries, src, nil
-			}
-			entries, decodeErr := pi.readAndDecodeFile(ctx, localPath, behavior, format)
-			if decodeErr == nil {
-				src := "cache"
-				if pType == "file" {
-					src = "file"
-				}
-				pi.putCachedFile(cacheKey, info.ModTime(), info.Size(), src, entries)
-				return entries, src, nil
-			}
-			// If decoding local .mrs failed because local mihomo binary isn't present, allow remote .list fallback below.
-			if !(allowRemoteFallback && pType == "http" && spec.URL != "") {
-				return nil, "", decodeErr
-			}
-		}
-	}
-
-	if allowRemoteFallback && pType == "http" && strings.TrimSpace(spec.URL) != "" {
-		return pi.fetchRemoteProviderEntries(ctx, name, spec, behavior, format, proxyURL)
-	}
-	if len(spec.Payload) > 0 {
-		return cleanRuleSlice(spec.Payload), "inline", nil
-	}
-	if err != nil {
-		return nil, "", err
-	}
-	return nil, "", fmt.Errorf("未找到规则集 %q 的本地缓存文件，请先点击「更新」拉取", name)
 }
 
 func (pi *ProviderInspector) resolveLocalPath(pType string, spec ProviderSpec) (string, error) {
@@ -541,45 +534,153 @@ func isSubPath(root, target string) bool {
 	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
-func (pi *ProviderInspector) readAndDecodeFile(ctx context.Context, path, behavior, format string) ([]string, error) {
+// scanProviderEntries streams entries through visit without inflating the decoded-slice cache.
+// Returning false from visit stops scanning immediately (early exit).
+func (pi *ProviderInspector) scanProviderEntries(
+	ctx context.Context,
+	name string,
+	spec ProviderSpec,
+	proxyURL string,
+	allowRemoteFallback bool,
+	visit func(entry string) bool,
+) error {
+	_, err := pi.scanProviderEntriesWithSource(ctx, name, spec, proxyURL, allowRemoteFallback, visit)
+	return err
+}
+
+func (pi *ProviderInspector) scanProviderEntriesWithSource(
+	ctx context.Context,
+	name string,
+	spec ProviderSpec,
+	proxyURL string,
+	allowRemoteFallback bool,
+	visit func(entry string) bool,
+) (string, error) {
+	pType := normalizeProviderType(spec.Type)
+	behavior := normalizeBehavior(spec.Behavior)
+	format := normalizeFormat(spec.Format, spec.Path, spec.URL)
+
+	if pType == "inline" {
+		for _, s := range spec.Payload {
+			if t := strings.TrimSpace(s); t != "" {
+				if !visit(t) {
+					return "inline", nil
+				}
+			}
+		}
+		return "inline", nil
+	}
+
+	localPath, err := pi.resolveLocalPath(pType, spec)
+	if err == nil && localPath != "" {
+		if info, statErr := os.Stat(localPath); statErr == nil && !info.IsDir() {
+			if info.Size() > maxRuleFileBytes {
+				return "", fmt.Errorf("规则集文件体积超过限制 (%d MB)", info.Size()/(1024*1024))
+			}
+			localSrc := "cache"
+			if pType == "file" {
+				localSrc = "file"
+			}
+			cacheKey := "file:" + localPath + ":" + behavior + ":" + format
+			if entries, src, ok := pi.getCachedFile(cacheKey, info.ModTime(), info.Size()); ok {
+				for _, e := range entries {
+					if !visit(e) {
+						return src, nil
+					}
+				}
+				return src, nil
+			}
+			scanErr := pi.streamDecodeFile(ctx, localPath, behavior, format, visit)
+			if scanErr == nil {
+				return localSrc, nil
+			}
+			if !(allowRemoteFallback && pType == "http" && spec.URL != "") {
+				return "", scanErr
+			}
+		}
+	}
+
+	if allowRemoteFallback && pType == "http" && strings.TrimSpace(spec.URL) != "" {
+		entries, src, fetchErr := pi.fetchRemoteProviderEntries(ctx, name, spec, behavior, format, proxyURL)
+		if fetchErr != nil {
+			return "", fetchErr
+		}
+		for _, e := range entries {
+			if !visit(e) {
+				return src, nil
+			}
+		}
+		return src, nil
+	}
+	if len(spec.Payload) > 0 {
+		for _, s := range spec.Payload {
+			if t := strings.TrimSpace(s); t != "" {
+				if !visit(t) {
+					return "inline", nil
+				}
+			}
+		}
+		return "inline", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return "", fmt.Errorf("未找到规则集 %q 的本地缓存文件，请先点击「更新」拉取", name)
+}
+
+func (pi *ProviderInspector) streamDecodeFile(ctx context.Context, path, behavior, format string, visit func(string) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var head [4]byte
 	n, _ := io.ReadFull(f, head[:])
-	_ = f.Close()
-
 	isZstd := n == 4 && bytes.Equal(head[:], zstdMagic)
 	if format == "mrs" || isZstd {
-		return pi.decodeMrsFile(ctx, path, behavior)
+		_ = f.Close()
+		return pi.streamDecodeMrsFile(ctx, path, behavior, visit)
 	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		_ = f.Close()
+		return err
+	}
+	defer f.Close()
 
+	if format == "text" {
+		scanTextRulesReader(f, visit)
+		return nil
+	}
+	if ok := scanYAMLRulesReader(f, visit); ok {
+		return nil
+	}
+	// Fallback for flow-style YAML payload arrays.
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if format == "text" {
-		return parseTextRules(raw), nil
+	for _, e := range parseYAMLRulesFallback(raw) {
+		if !visit(e) {
+			return nil
+		}
 	}
-	return parseYAMLRules(raw), nil
+	return nil
 }
 
-func (pi *ProviderInspector) decodeMrsFile(ctx context.Context, path, behavior string) ([]string, error) {
+func (pi *ProviderInspector) streamDecodeMrsFile(ctx context.Context, path, behavior string, visit func(string) bool) error {
 	if behavior != "domain" && behavior != "ipcidr" {
-		return nil, fmt.Errorf("MRS 二进制格式仅支持 domain 或 ipcidr，当前为 %q", behavior)
+		return fmt.Errorf("MRS 二进制格式仅支持 domain 或 ipcidr，当前为 %q", behavior)
 	}
 	mihomoBin := pi.getMihomoBin()
 	if mihomoBin == "" {
-		return nil, errors.New("无法解码 MRS 二进制规则集：未配置本地 mihomo 可执行文件")
+		return errors.New("无法解码 MRS 二进制规则集：未配置本地 mihomo 可执行文件")
 	}
 	if _, err := os.Stat(mihomoBin); err != nil {
-		return nil, errors.New("无法解码 MRS 二进制规则集：未找到本地 mihomo 可执行文件")
+		return errors.New("无法解码 MRS 二进制规则集：未找到本地 mihomo 可执行文件")
 	}
 
 	tmp, err := os.CreateTemp("", "glash-mrs-*.txt")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
@@ -587,21 +688,43 @@ func (pi *ProviderInspector) decodeMrsFile(ctx context.Context, path, behavior s
 
 	cmdCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+
+	// Serialize mihomo convert-ruleset globally so concurrent SearchAll scans never spawn
+	// multiple Mihomo helper processes simultaneously in tight containers.
+	release, err := memguard.AcquireHelperSlot(cmdCtx)
+	if err != nil {
+		return fmt.Errorf("等待 MRS 解码槽位超时: %w", err)
+	}
 	cmd := exec.CommandContext(cmdCtx, mihomoBin, "convert-ruleset", behavior, "mrs", path, tmpPath)
+	cmd.Env = memguard.HelperEnv(os.Environ())
 	out, err := cmd.CombinedOutput()
+	release()
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg != "" {
-			return nil, fmt.Errorf("解码 MRS 规则集失败: %s", msg)
+			return fmt.Errorf("解码 MRS 规则集失败: %s", msg)
 		}
-		return nil, fmt.Errorf("解码 MRS 规则集失败: %w", err)
+		return fmt.Errorf("解码 MRS 规则集失败: %w", err)
 	}
 
-	decoded, err := os.ReadFile(tmpPath)
+	f, err := os.Open(tmpPath)
 	if err != nil {
+		return err
+	}
+	defer f.Close()
+	scanTextRulesReader(f, visit)
+	return nil
+}
+
+func (pi *ProviderInspector) decodeMrsFile(ctx context.Context, path, behavior string) ([]string, error) {
+	entries := make([]string, 0, 256)
+	if err := pi.streamDecodeMrsFile(ctx, path, behavior, func(s string) bool {
+		entries = append(entries, s)
+		return true
+	}); err != nil {
 		return nil, err
 	}
-	return parseTextRules(decoded), nil
+	return entries, nil
 }
 
 func (pi *ProviderInspector) fetchRemoteProviderEntries(
@@ -663,7 +786,11 @@ func (pi *ProviderInspector) getCachedFile(key string, modTime time.Time, size i
 	pi.mu.Lock()
 	defer pi.mu.Unlock()
 	item, ok := pi.cache[key]
-	if !ok || !item.modTime.Equal(modTime) || item.size != size {
+	if !ok {
+		return nil, "", false
+	}
+	if !item.modTime.Equal(modTime) || item.size != size || time.Since(item.lastUsed) >= localCacheTTL {
+		pi.deleteCacheLocked(key)
 		return nil, "", false
 	}
 	item.lastUsed = time.Now()
@@ -671,24 +798,15 @@ func (pi *ProviderInspector) getCachedFile(key string, modTime time.Time, size i
 	return item.entries, item.source, true
 }
 
-func (pi *ProviderInspector) putCachedFile(key string, modTime time.Time, size int64, source string, entries []string) {
-	pi.mu.Lock()
-	defer pi.mu.Unlock()
-	pi.evictIfNeededLocked()
-	pi.cache[key] = cachedProviderEntries{
-		modTime:  modTime,
-		size:     size,
-		source:   source,
-		entries:  entries,
-		lastUsed: time.Now(),
-	}
-}
-
 func (pi *ProviderInspector) getCachedRemote(key string) ([]string, bool) {
 	pi.mu.Lock()
 	defer pi.mu.Unlock()
 	item, ok := pi.cache[key]
-	if !ok || time.Since(item.fetchedAt) >= remoteCacheTTL {
+	if !ok {
+		return nil, false
+	}
+	if time.Since(item.fetchedAt) >= remoteCacheTTL {
+		pi.deleteCacheLocked(key)
 		return nil, false
 	}
 	item.lastUsed = time.Now()
@@ -697,43 +815,91 @@ func (pi *ProviderInspector) getCachedRemote(key string) ([]string, bool) {
 }
 
 func (pi *ProviderInspector) putCachedRemote(key string, entries []string) {
+	approx := estimateEntriesBytes(entries)
+	if approx > maxSingleCacheItem {
+		return
+	}
 	pi.mu.Lock()
 	defer pi.mu.Unlock()
-	pi.evictIfNeededLocked()
+	pi.deleteCacheLocked(key)
+	pi.evictForBudgetLocked(approx)
 	now := time.Now()
 	pi.cache[key] = cachedProviderEntries{
-		fetchedAt: now,
-		source:    "remote",
-		entries:   entries,
-		lastUsed:  now,
+		fetchedAt:   now,
+		source:      "remote",
+		entries:     entries,
+		approxBytes: approx,
+		lastUsed:    now,
+	}
+	pi.cacheBytes += approx
+}
+
+func (pi *ProviderInspector) deleteCacheLocked(key string) {
+	if old, ok := pi.cache[key]; ok {
+		pi.cacheBytes -= old.approxBytes
+		if pi.cacheBytes < 0 {
+			pi.cacheBytes = 0
+		}
+		delete(pi.cache, key)
 	}
 }
 
-func (pi *ProviderInspector) evictIfNeededLocked() {
-	if len(pi.cache) < maxCachedProviders {
-		return
-	}
-	var oldestKey string
-	var oldestTime time.Time
+func (pi *ProviderInspector) evictForBudgetLocked(incomingBytes int64) {
+	now := time.Now()
 	for k, v := range pi.cache {
-		if oldestKey == "" || v.lastUsed.Before(oldestTime) {
-			oldestKey = k
-			oldestTime = v.lastUsed
+		if (!v.fetchedAt.IsZero() && now.Sub(v.fetchedAt) >= remoteCacheTTL) ||
+			(v.fetchedAt.IsZero() && now.Sub(v.lastUsed) >= localCacheTTL) {
+			pi.deleteCacheLocked(k)
 		}
 	}
-	if oldestKey != "" {
-		delete(pi.cache, oldestKey)
+	for len(pi.cache) >= maxCachedProviders || (pi.cacheBytes+incomingBytes > maxCacheBytes && len(pi.cache) > 0) {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, v := range pi.cache {
+			if oldestKey == "" || v.lastUsed.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.lastUsed
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		pi.deleteCacheLocked(oldestKey)
 	}
+}
+
+func estimateEntriesBytes(entries []string) int64 {
+	total := int64(len(entries)) * 16 // Go string header overhead
+	for _, s := range entries {
+		total += int64(len(s))
+	}
+	return total
 }
 
 func parseRuleProviders(runtimeYAML []byte) (map[string]ProviderSpec, error) {
 	if len(bytes.TrimSpace(runtimeYAML)) == 0 {
 		return nil, errors.New("当前尚未生成运行配置 config.yaml")
 	}
+	target := runtimeYAML
+	if sliced, ok := compiler.ExtractTopLevelYAML(runtimeYAML, "rule-providers"); ok {
+		if len(sliced) == 0 {
+			return map[string]ProviderSpec{}, nil
+		}
+		target = sliced
+	}
 	var doc struct {
 		RuleProviders map[string]ProviderSpec `yaml:"rule-providers"`
 	}
-	if err := yaml.Unmarshal(runtimeYAML, &doc); err != nil {
+	if err := yaml.Unmarshal(target, &doc); err != nil {
+		// Retry full document on sliced parse error for maximum compatibility.
+		if len(target) != len(runtimeYAML) {
+			if fullErr := yaml.Unmarshal(runtimeYAML, &doc); fullErr == nil {
+				if doc.RuleProviders == nil {
+					return map[string]ProviderSpec{}, nil
+				}
+				return doc.RuleProviders, nil
+			}
+		}
 		return nil, fmt.Errorf("解析运行配置中的 rule-providers 失败: %w", err)
 	}
 	if doc.RuleProviders == nil {
@@ -742,29 +908,38 @@ func parseRuleProviders(runtimeYAML []byte) (map[string]ProviderSpec, error) {
 	return doc.RuleProviders, nil
 }
 
-func parseTextRules(raw []byte) []string {
-	out := make([]string, 0, 256)
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+func scanTextRulesReader(r io.Reader, visit func(string) bool) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 32*1024), 1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") || strings.HasPrefix(line, ";") {
 			continue
 		}
-		out = append(out, line)
+		if !visit(line) {
+			return
+		}
 	}
+}
+
+func parseTextRules(raw []byte) []string {
+	out := make([]string, 0, 256)
+	scanTextRulesReader(bytes.NewReader(raw), func(s string) bool {
+		out = append(out, s)
+		return true
+	})
 	return out
 }
 
-func parseYAMLRules(raw []byte) []string {
-	// Fast streaming path for standard Clash/Mihomo `payload:` block lists (handles 100k+ lines in ms).
-	entries := make([]string, 0, 256)
+// scanYAMLRulesReader streams standard Clash/Mihomo `payload:` block lists with constant memory.
+// Returns false if the file appears to use flow syntax or yielded zero items so caller can use YAML fallback.
+func scanYAMLRulesReader(r io.Reader, visit func(string) bool) bool {
 	inPayload := false
 	hasPayloadKey := false
-	useFallback := false
+	seenAny := false
 
-	scanner := bufio.NewScanner(bytes.NewReader(raw))
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 32*1024), 1024*1024)
 	for scanner.Scan() {
 		rawLine := scanner.Text()
 		trimmed := strings.TrimSpace(rawLine)
@@ -775,14 +950,12 @@ func parseYAMLRules(raw []byte) []string {
 			hasPayloadKey = true
 			rest := strings.TrimSpace(strings.TrimPrefix(trimmed, "payload:"))
 			if rest != "" && !strings.HasPrefix(rest, "#") {
-				useFallback = true
-				break
+				return false
 			}
 			inPayload = true
 			continue
 		}
 		if inPayload && !strings.HasPrefix(rawLine, " ") && !strings.HasPrefix(rawLine, "\t") && !strings.HasPrefix(trimmed, "-") {
-			// Reached another top-level YAML key.
 			inPayload = false
 			continue
 		}
@@ -793,16 +966,28 @@ func parseYAMLRules(raw []byte) []string {
 			}
 			val = stripYAMLInlineValue(val)
 			if val != "" {
-				entries = append(entries, val)
+				seenAny = true
+				if !visit(val) {
+					return true
+				}
 			}
 		}
 	}
+	return seenAny
+}
 
-	if !useFallback && len(entries) > 0 {
+func parseYAMLRules(raw []byte) []string {
+	entries := make([]string, 0, 256)
+	if scanYAMLRulesReader(bytes.NewReader(raw), func(s string) bool {
+		entries = append(entries, s)
+		return true
+	}) {
 		return entries
 	}
+	return parseYAMLRulesFallback(raw)
+}
 
-	// Fallback to full yaml.v3 parser for flow sequences or complex quoting.
+func parseYAMLRulesFallback(raw []byte) []string {
 	var obj struct {
 		Payload []string `yaml:"payload"`
 	}
@@ -813,7 +998,6 @@ func parseYAMLRules(raw []byte) []string {
 	if err := yaml.Unmarshal(raw, &list); err == nil && len(list) > 0 {
 		return cleanRuleSlice(list)
 	}
-	// If it wasn't YAML at all (some providers mislabel plain text as yaml), fall back to text lines.
 	return parseTextRules(raw)
 }
 

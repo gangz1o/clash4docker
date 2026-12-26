@@ -17,23 +17,27 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const maxSnapshots = 10
+const (
+	maxSnapshots         = 10
+	maxRuntimeCacheBytes = 256 * 1024
+)
 
-type fileStamp struct {
-	exists  bool
-	modTime time.Time
-	size    int64
+// FileStamp captures lightweight file metadata (existence, ModTime, Size) for zero-copy cache validation.
+type FileStamp struct {
+	Exists  bool
+	ModTime time.Time
+	Size    int64
 }
 
-func statFileStamp(path string) fileStamp {
+func statFileStamp(path string) FileStamp {
 	info, err := os.Stat(path)
 	if err != nil {
-		return fileStamp{exists: false}
+		return FileStamp{Exists: false}
 	}
-	return fileStamp{
-		exists:  true,
-		modTime: info.ModTime(),
-		size:    info.Size(),
+	return FileStamp{
+		Exists:  true,
+		ModTime: info.ModTime(),
+		Size:    info.Size(),
 	}
 }
 
@@ -50,27 +54,27 @@ type Store struct {
 
 	// Write-through in-memory caches validated with lightweight stat(ModTime+Size) checks.
 	settingsCached   bool
-	settingsStamp    fileStamp
+	settingsStamp    FileStamp
 	settingsCache    Settings
 	profilesCached   bool
-	profilesStamp    fileStamp
+	profilesStamp    FileStamp
 	profilesCache    ProfilesState
 	overridesCached  bool
-	overridesStamp   fileStamp
+	overridesStamp   FileStamp
 	overridesCache   Overrides
 	profOvCache      map[string]Overrides
-	profOvStamps     map[string]fileStamp
+	profOvStamps     map[string]FileStamp
 	autoSwitchCached bool
-	autoSwitchStamp  fileStamp
+	autoSwitchStamp  FileStamp
 	autoSwitchCache  AutoSwitchConfig
 	iconsCached      bool
-	iconsStamp       fileStamp
+	iconsStamp       FileStamp
 	iconsCache       map[string]string
 	devicesCached    bool
-	devicesStamp     fileStamp
+	devicesStamp     FileStamp
 	devicesCache     []DeviceAlias
 	runtimeCached    bool
-	runtimeStamp     fileStamp
+	runtimeStamp     FileStamp
 	runtimeCache     []byte
 }
 
@@ -83,7 +87,7 @@ func NewStore(configDir string) *Store {
 		snapDir:      filepath.Join(stateDir, "snapshots"),
 		logsDir:      filepath.Join(stateDir, "logs"),
 		profOvCache:  map[string]Overrides{},
-		profOvStamps: map[string]fileStamp{},
+		profOvStamps: map[string]FileStamp{},
 	}
 }
 
@@ -139,6 +143,17 @@ func (s *Store) Init() error {
 	return nil
 }
 
+// PurgeMemoryCache drops optional in-memory caches (e.g. cached config.yaml bytes)
+// under container memory pressure while leaving disk state untouched.
+func (s *Store) PurgeMemoryCache() {
+	s.mu.Lock()
+	s.runtimeCached = false
+	s.runtimeCache = nil
+	s.profOvCache = map[string]Overrides{}
+	s.profOvStamps = map[string]FileStamp{}
+	s.mu.Unlock()
+}
+
 // InvalidateCache clears cached entries (mainly useful in tests or external file mutation).
 func (s *Store) InvalidateCache() {
 	s.mu.Lock()
@@ -147,7 +162,7 @@ func (s *Store) InvalidateCache() {
 	s.profilesCached = false
 	s.overridesCached = false
 	s.profOvCache = map[string]Overrides{}
-	s.profOvStamps = map[string]fileStamp{}
+	s.profOvStamps = map[string]FileStamp{}
 	s.autoSwitchCached = false
 	s.iconsCached = false
 	s.devicesCached = false
@@ -188,6 +203,46 @@ func (s *Store) LoadOrCreateSessionKey() []byte {
 	return key
 }
 
+// LoadSettingsSecret returns settings.Secret without deep-cloning 14 slices/maps on every HTTP auth check.
+func (s *Store) LoadSettingsSecret() (string, error) {
+	path := filepath.Join(s.stateDir, "settings.yaml")
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if s.settingsCached && s.settingsStamp == stamp {
+		sec := s.settingsCache.Secret
+		s.mu.RUnlock()
+		return sec, nil
+	}
+	s.mu.RUnlock()
+
+	st, err := s.LoadSettings()
+	if err != nil {
+		return "", err
+	}
+	return st.Secret, nil
+}
+
+// LoadSettingsInitialized returns settings.Initialized without deep-cloning Settings slices.
+func (s *Store) LoadSettingsInitialized() (bool, error) {
+	path := filepath.Join(s.stateDir, "settings.yaml")
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if s.settingsCached && s.settingsStamp == stamp {
+		init := s.settingsCache.Initialized
+		s.mu.RUnlock()
+		return init, nil
+	}
+	s.mu.RUnlock()
+
+	st, err := s.LoadSettings()
+	if err != nil {
+		return false, err
+	}
+	return st.Initialized, nil
+}
+
 func (s *Store) LoadSettings() (Settings, error) {
 	path := filepath.Join(s.stateDir, "settings.yaml")
 	stamp := statFileStamp(path)
@@ -211,7 +266,7 @@ func (s *Store) LoadSettings() (Settings, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.settingsCache = cloneSettings(out)
-		s.settingsStamp = fileStamp{exists: false}
+		s.settingsStamp = FileStamp{Exists: false}
 		s.settingsCached = true
 		return out, nil
 	}
@@ -268,7 +323,7 @@ func (s *Store) LoadProfiles() (ProfilesState, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.profilesCache = cloneProfilesState(out)
-		s.profilesStamp = fileStamp{exists: false}
+		s.profilesStamp = FileStamp{Exists: false}
 		s.profilesCached = true
 		return out, nil
 	}
@@ -474,7 +529,7 @@ func (s *Store) LoadProxyIcons() (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.iconsCache = cloneStringMap(out)
-		s.iconsStamp = fileStamp{exists: false}
+		s.iconsStamp = FileStamp{Exists: false}
 		s.iconsCached = true
 		return out, nil
 	}
@@ -536,7 +591,7 @@ func (s *Store) LoadDevices() ([]DeviceAlias, error) {
 	if errors.Is(err, os.ErrNotExist) {
 		out = []DeviceAlias{}
 		s.devicesCache = []DeviceAlias{}
-		s.devicesStamp = fileStamp{exists: false}
+		s.devicesStamp = FileStamp{Exists: false}
 		s.devicesCached = true
 		return out, nil
 	}
@@ -604,6 +659,68 @@ func (s *Store) SaveSnapshotWithState(reason string, configBytes []byte, state *
 	}
 	s.pruneSnapshotsLocked()
 	return meta, nil
+}
+
+// SaveSnapshotFromFileWithState streams srcPath directly into a snapshot file on disk
+// without loading a multi-megabyte config.yaml into Go heap.
+func (s *Store) SaveSnapshotFromFileWithState(reason, srcPath string, state *SnapshotState) (SnapshotMeta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readOnly {
+		return SnapshotMeta{}, errors.New("configuration directory is read-only")
+	}
+
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return SnapshotMeta{}, err
+	}
+	defer src.Close()
+
+	now := time.Now().UTC()
+	id := fmt.Sprintf("%s-%s", now.Format("20060102-150405"), shortRandomHex(3))
+	n, err := WriteReaderAtomic(filepath.Join(s.snapDir, id+".yaml"), src, 0o600)
+	if err != nil {
+		return SnapshotMeta{}, err
+	}
+	meta := SnapshotMeta{
+		ID:        id,
+		Reason:    reason,
+		CreatedAt: now,
+		SizeBytes: n,
+	}
+	if state != nil {
+		_ = writeYAMLAtomic(filepath.Join(s.snapDir, id+".state.yaml"), state, 0o600)
+	}
+	if err := writeYAMLAtomic(filepath.Join(s.snapDir, id+".meta.yaml"), meta, 0o600); err != nil {
+		return SnapshotMeta{}, err
+	}
+	s.pruneSnapshotsLocked()
+	return meta, nil
+}
+
+// RestoreRuntimeConfigFromSnapshot streams a saved snapshot directly back onto config.yaml
+// without loading the entire YAML file into heap memory.
+func (s *Store) RestoreRuntimeConfigFromSnapshot(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readOnly {
+		return errors.New("configuration directory is read-only")
+	}
+	if !isSafeID(id) {
+		return fmt.Errorf("invalid snapshot id: %q", id)
+	}
+	src, err := os.Open(filepath.Join(s.snapDir, id+".yaml"))
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	if _, err := WriteReaderAtomic(s.ConfigFile(), src, 0o600); err != nil {
+		return err
+	}
+	s.runtimeCache = nil
+	s.runtimeCached = false
+	return nil
 }
 
 func (s *Store) ReadSnapshotState(id string) (*SnapshotState, error) {
@@ -689,6 +806,11 @@ func (s *Store) pruneSnapshotsLocked() {
 	}
 }
 
+// RuntimeConfigStamp returns a lightweight stat stamp for config.yaml without reading file bytes.
+func (s *Store) RuntimeConfigStamp() FileStamp {
+	return statFileStamp(s.ConfigFile())
+}
+
 func (s *Store) WriteRuntimeConfig(content []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -698,18 +820,31 @@ func (s *Store) WriteRuntimeConfig(content []byte) error {
 	if err := WriteFileAtomic(s.ConfigFile(), content, 0o600); err != nil {
 		return err
 	}
-	cp := make([]byte, len(content))
-	copy(cp, content)
-	s.runtimeCache = cp
-	s.runtimeStamp = statFileStamp(s.ConfigFile())
-	s.runtimeCached = true
+	// Avoid pinning multi-megabyte subscriptions permanently in Go heap; OS page cache handles hot reads.
+	if len(content) <= maxRuntimeCacheBytes {
+		cp := make([]byte, len(content))
+		copy(cp, content)
+		s.runtimeCache = cp
+		s.runtimeStamp = statFileStamp(s.ConfigFile())
+		s.runtimeCached = true
+	} else {
+		s.runtimeCache = nil
+		s.runtimeCached = false
+	}
 	return nil
 }
 
 func (s *Store) ReadRuntimeConfig() ([]byte, error) {
 	stamp := statFileStamp(s.ConfigFile())
+	if !stamp.Exists {
+		return nil, os.ErrNotExist
+	}
+	if stamp.Size > maxRuntimeCacheBytes {
+		return os.ReadFile(s.ConfigFile())
+	}
+
 	s.mu.RLock()
-	if s.runtimeCached && stamp.exists && s.runtimeStamp == stamp {
+	if s.runtimeCached && s.runtimeStamp == stamp {
 		cp := make([]byte, len(s.runtimeCache))
 		copy(cp, s.runtimeCache)
 		s.mu.RUnlock()
@@ -720,7 +855,15 @@ func (s *Store) ReadRuntimeConfig() ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stamp = statFileStamp(s.ConfigFile())
-	if s.runtimeCached && stamp.exists && s.runtimeStamp == stamp {
+	if !stamp.Exists {
+		return nil, os.ErrNotExist
+	}
+	if stamp.Size > maxRuntimeCacheBytes {
+		s.runtimeCache = nil
+		s.runtimeCached = false
+		return os.ReadFile(s.ConfigFile())
+	}
+	if s.runtimeCached && s.runtimeStamp == stamp {
 		cp := make([]byte, len(s.runtimeCache))
 		copy(cp, s.runtimeCache)
 		return cp, nil
@@ -729,11 +872,16 @@ func (s *Store) ReadRuntimeConfig() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	cp := make([]byte, len(data))
-	copy(cp, data)
-	s.runtimeCache = cp
-	s.runtimeStamp = statFileStamp(s.ConfigFile())
-	s.runtimeCached = true
+	if len(data) <= maxRuntimeCacheBytes {
+		cp := make([]byte, len(data))
+		copy(cp, data)
+		s.runtimeCache = cp
+		s.runtimeStamp = statFileStamp(s.ConfigFile())
+		s.runtimeCached = true
+	} else {
+		s.runtimeCache = nil
+		s.runtimeCached = false
+	}
 	return data, nil
 }
 

@@ -1,10 +1,10 @@
-import { CloudDownload, Eye, Plus, Search, X } from 'lucide-react';
+import { CloudDownload, Eye, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Field';
+import { SearchInput } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useToast } from '@/context/ToastContext';
 import { InstalledRuleSetsCard } from '@/features/rules/InstalledRuleSetsCard';
@@ -126,30 +126,19 @@ export function RuleSetLibrary({
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="overflow-x-auto">
+          <div className="max-w-full overflow-x-auto no-scrollbar">
             <SegmentedControl options={SOURCE_TABS} value={source} onChange={setSource} soft />
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative w-52">
-              <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索 openai / steam / ads..."
-                className="pl-8 pr-7 h-8 text-xs"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="清空搜索"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-            </div>
+          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+            <SearchInput
+              compact
+              value={query}
+              onValueChange={setQuery}
+              placeholder="搜索 openai / steam / ads..."
+              aria-label="搜索规则库"
+              wrapperClassName="w-full sm:w-52"
+            />
 
             {source !== 'curated' ? (
               <Button
@@ -172,7 +161,7 @@ export function RuleSetLibrary({
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-quiet tabular">
+        <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-quiet tabular">
           <span>
             匹配 {result.total} 条规则集
             {result.total > result.items.length ? `（展示前 ${result.items.length} 条，可输入关键词精确筛选）` : ''}

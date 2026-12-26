@@ -126,17 +126,19 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   };
 
   return (
-    <Card className={`proxy-group-card p-4 ${isGlobalActive ? 'border-st-ai-bd' : ''}`}>
+    <Card className={`proxy-group-card p-3.5 sm:p-4 ${isGlobalActive ? 'border-st-ai-bd' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <button
-            type="button"
+          <Button
+            size="icon-xs"
+            variant="ghost"
             onClick={() => onToggleExpand(group.name)}
             aria-label={expanded ? `收起 ${groupLabel}` : `展开 ${groupLabel}`}
-            className="text-quiet hover:text-ink inline-flex items-center shrink-0 bg-transparent border-0 p-0 cursor-pointer"
+            aria-expanded={expanded}
+            className="h-6 w-6"
           >
             {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-          </button>
+          </Button>
           <ProxyAvatar name={group.name} nodeType={group.type} size="sm" interactive />
           <button
             type="button"
@@ -158,7 +160,7 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
               </Badge>
             ) : null}
             {chainSummary ? (
-              <Badge variant="pill" size="sm" tone="ok" dot title={chainFull} className="max-w-[300px]">
+              <Badge variant="pill" size="sm" tone="ok" dot tooltip={chainFull} className="max-w-[200px] sm:max-w-[300px]">
                 <span className="truncate">{chainSummary}</span>
               </Badge>
             ) : null}
@@ -173,9 +175,9 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
         <div className="flex items-center gap-1.5">
           {group.now ? (
             <Button
-              size="sm"
+              size="icon-sm"
               variant="ghost"
-              title="定位当前选中节点"
+              tooltip="定位当前选中节点"
               aria-label="定位当前选中节点"
               onClick={handleLocateSelected}
             >

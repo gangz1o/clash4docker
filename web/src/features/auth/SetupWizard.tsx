@@ -104,8 +104,8 @@ export function SetupWizard() {
   };
 
   return (
-    <div className="min-h-dvh bg-shell py-10 px-4 flex items-center justify-center">
-      <Card className="w-full max-w-xl p-6 space-y-5">
+    <div className="min-h-dvh bg-shell py-5 sm:py-10 px-3 sm:px-4 flex items-center justify-center">
+      <Card className="w-full max-w-xl p-4 sm:p-6 space-y-5">
         <div className="flex items-start gap-3.5">
           <BrandLogo size={44} className="shrink-0 mt-0.5" decorative />
           <div>
@@ -119,7 +119,7 @@ export function SetupWizard() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
             <span className="text-xs font-medium text-ink">配置来源</span>
             <SegmentedControl
               options={PROFILE_TYPE_OPTIONS}
@@ -181,7 +181,7 @@ export function SetupWizard() {
               />
             </Field>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
               <Field label="HTTP 端口">
                 <Input type="number" min={1} max={65535} value={httpPort} onChange={(e) => setHttpPort(e.target.value)} />
               </Field>

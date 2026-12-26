@@ -1,79 +1,81 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  /* Surface & elevation */
-  --shell: #f7f8fa;
+  /* Crisp Zinc / Vercel Neutral Surfaces */
+  --shell: #fafafa;
   --canvas: #ffffff;
   --card: #ffffff;
-  --well: #f2f4f7;
-  --well-hover: #e7ebf0;
-  --scrim: rgb(15 23 42 / 0.24);
+  --well: #f4f4f5;
+  --well-hover: #e4e4e7;
+  --scrim: rgb(9 9 11 / 0.36);
   --switch-thumb: #ffffff;
 
-  /* Ink & borders */
-  --ink: #0f172a;
-  --ink-2: #4b5563;
-  --quiet: #5c6675;
-  --faint: #cbd2dc;
-  --line: rgb(15 23 42 / 0.08);
-  --line-strong: rgb(15 23 42 / 0.15);
+  /* Ink & Architectural Hairlines */
+  --ink: #09090b;
+  --ink-2: #52525b;
+  --quiet: #71717a;
+  --faint: #d4d4d8;
+  --line: rgb(9 9 11 / 0.08);
+  --line-strong: rgb(9 9 11 / 0.15);
 
-  /* Brand */
+  /* Brand (Emerald Accent on Monochrome Console) */
   --brand: #107c4e;
   --brand-hover: #0d6841;
-  --brand-wash: #ecfdf5;
+  --brand-wash: rgb(16 124 78 / 0.08);
   --brand-ink: #047857;
-  --brand-bd: rgb(16 124 78 / 0.30);
+  --brand-bd: rgb(16 124 78 / 0.28);
   --brand-fg: #ffffff;
-  --brand-glow: rgb(16 124 78 / 0.20);
-  --hero-wash: rgb(16 185 129 / 0.045);
-  --logo-shadow: rgb(223 57 121 / 0.24);
-  --logo-shadow-hover: rgb(223 57 121 / 0.34);
+  --brand-glow: rgb(16 124 78 / 0.16);
+  --hero-wash: rgb(16 185 129 / 0.04);
+  --logo-shadow: rgb(223 57 121 / 0.20);
+  --logo-shadow-hover: rgb(223 57 121 / 0.30);
 
-  /* 6-hue semantic tokens (bg / tx / bd / dot / glow) */
+  /* 6-hue low-saturation semantic tokens (AA compliant) */
   --st-ok-bg: #ecfdf5;
   --st-ok-tx: #047857;
-  --st-ok-bd: rgb(16 185 129 / 0.28);
+  --st-ok-bd: rgb(16 185 129 / 0.26);
   --st-ok-dot: #10b981;
-  --st-ok-glow: rgb(16 185 129 / 0.22);
+  --st-ok-glow: rgb(16 185 129 / 0.18);
 
   --st-warn-bg: #fffbeb;
   --st-warn-tx: #b45309;
-  --st-warn-bd: rgb(245 158 11 / 0.30);
+  --st-warn-bd: rgb(245 158 11 / 0.28);
   --st-warn-dot: #f59e0b;
-  --st-warn-glow: rgb(245 158 11 / 0.22);
+  --st-warn-glow: rgb(245 158 11 / 0.18);
 
   --st-err-bg: #fef2f2;
   --st-err-tx: #b91c1c;
-  --st-err-bd: rgb(239 68 68 / 0.28);
+  --st-err-bd: rgb(239 68 68 / 0.26);
   --st-err-dot: #ef4444;
-  --st-err-glow: rgb(239 68 68 / 0.22);
+  --st-err-glow: rgb(239 68 68 / 0.18);
 
   --st-info-bg: #eff6ff;
   --st-info-tx: #1d4ed8;
-  --st-info-bd: rgb(59 130 246 / 0.26);
+  --st-info-bd: rgb(59 130 246 / 0.24);
   --st-info-dot: #3b82f6;
-  --st-info-glow: rgb(59 130 246 / 0.22);
+  --st-info-glow: rgb(59 130 246 / 0.18);
 
   --st-ai-bg: #f5f3ff;
   --st-ai-tx: #6d28d9;
-  --st-ai-bd: rgb(139 92 246 / 0.26);
+  --st-ai-bd: rgb(139 92 246 / 0.24);
   --st-ai-dot: #8b5cf6;
-  --st-ai-glow: rgb(139 92 246 / 0.22);
+  --st-ai-glow: rgb(139 92 246 / 0.18);
 
-  --st-mute-bg: #f3f4f6;
-  --st-mute-tx: #4b5563;
-  --st-mute-bd: rgb(15 23 42 / 0.08);
-  --st-mute-dot: #9ca3af;
-  --st-mute-glow: rgb(15 23 42 / 0.08);
+  --st-mute-bg: #f4f4f5;
+  --st-mute-tx: #52525b;
+  --st-mute-bd: rgb(9 9 11 / 0.08);
+  --st-mute-dot: #a1a1aa;
+  --st-mute-glow: rgb(9 9 11 / 0.06);
 
-  /* Elevation shadows */
-  --sh-card: 0 1px 2px rgb(15 23 42 / 0.04), 0 1px 1px rgb(15 23 42 / 0.02);
-  --sh-card-hover: 0 8px 20px -10px rgb(15 23 42 / 0.14), 0 2px 6px -2px rgb(15 23 42 / 0.05);
-  --sh-rail: 0 2px 10px -2px rgb(15 23 42 / 0.07), 0 0 0 1px var(--line);
-  --sh-popover: 0 12px 28px -8px rgb(15 23 42 / 0.14), 0 0 0 1px var(--line);
-  --sh-drawer: -12px 0 36px -14px rgb(15 23 42 / 0.16), 0 0 0 1px var(--line);
-  --sh-thumb: 0 1px 2px rgb(15 23 42 / 0.22);
+  /* Crisp Minimal Elevation Shadows */
+  --sh-card: 0 1px 2px rgb(9 9 11 / 0.03);
+  --sh-card-hover: 0 6px 16px -8px rgb(9 9 11 / 0.12), 0 1px 3px rgb(9 9 11 / 0.04);
+  --sh-rail: 0 1px 3px rgb(9 9 11 / 0.06), 0 0 0 1px var(--line);
+  --sh-popover: 0 10px 30px -8px rgb(9 9 11 / 0.16), 0 2px 6px -2px rgb(9 9 11 / 0.06);
+  --sh-dialog: 0 20px 50px -12px rgb(9 9 11 / 0.22), 0 4px 12px -4px rgb(9 9 11 / 0.08);
+  --sh-drawer: -12px 0 36px -12px rgb(9 9 11 / 0.16);
+  --sh-tooltip: 0 6px 18px -4px rgb(9 9 11 / 0.18);
+  --sh-thumb: 0 1px 2px rgb(9 9 11 / 0.24);
 
   /* Typography families */
   --ff-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "HarmonyOS Sans SC", "PingFang SC", sans-serif;
@@ -94,100 +96,104 @@
   --lh-lg: 1.2;
   --fs-xl: 24px;
   --lh-xl: 1.15;
+  --fs-input-mobile: 16px;
 
   /* Font weights (3 tiers) */
   --fw-regular: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
 
-  /* Radii (6 tiers) */
-  --r-xs: 6px;
-  --r-sm: 8px;
-  --r-md: 10px;
-  --r-card: 12px;
-  --r-panel: 16px;
+  /* Architectural Radii (6 tiers — sharper Linear/Vercel geometry) */
+  --r-xs: 5px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-card: 10px;
+  --r-panel: 12px;
   --r-pill: 999px;
 
   /* Control heights */
   --h-pill-xs: 20px;
   --h-pill-sm: 22px;
   --h-pill-md: 28px;
-  --h-ctrl-sm: 32px;
-  --h-ctrl-bar: 34px;
-  --h-ctrl-md: 36px;
+  --h-ctrl-sm: 30px;
+  --h-ctrl-bar: 32px;
+  --h-ctrl-md: 34px;
 
   /* Motion */
-  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --shell: #0b0d10;
-  --canvas: #13161b;
-  --card: #13161b;
-  --well: #1a1e25;
-  --well-hover: #222832;
-  --scrim: rgb(0 0 0 / 0.56);
-  --switch-thumb: #f8fafc;
+  /* True Obsidian / Linear Dark Surfaces */
+  --shell: #09090b;
+  --canvas: #111114;
+  --card: #111114;
+  --well: #18181b;
+  --well-hover: #27272a;
+  --scrim: rgb(0 0 0 / 0.64);
+  --switch-thumb: #fafafa;
 
-  --ink: #f1f5f9;
-  --ink-2: #94a3b8;
-  --quiet: #8b9cb3;
-  --faint: #334155;
+  --ink: #fafafa;
+  --ink-2: #a1a1aa;
+  --quiet: #71717a;
+  --faint: #3f3f46;
   --line: rgb(255 255 255 / 0.08);
   --line-strong: rgb(255 255 255 / 0.16);
 
   --brand: #34d399;
   --brand-hover: #4ade80;
-  --brand-wash: rgb(52 211 153 / 0.14);
+  --brand-wash: rgb(52 211 153 / 0.12);
   --brand-ink: #6ee7b7;
-  --brand-bd: rgb(52 211 153 / 0.38);
+  --brand-bd: rgb(52 211 153 / 0.34);
   --brand-fg: #052e1c;
-  --brand-glow: rgb(52 211 153 / 0.24);
-  --hero-wash: rgb(52 211 153 / 0.08);
-  --logo-shadow: rgb(223 57 121 / 0.32);
-  --logo-shadow-hover: rgb(223 57 121 / 0.42);
+  --brand-glow: rgb(52 211 153 / 0.20);
+  --hero-wash: rgb(52 211 153 / 0.06);
+  --logo-shadow: rgb(223 57 121 / 0.28);
+  --logo-shadow-hover: rgb(223 57 121 / 0.38);
 
-  --st-ok-bg: rgb(16 185 129 / 0.14);
+  --st-ok-bg: rgb(16 185 129 / 0.13);
   --st-ok-tx: #6ee7b7;
-  --st-ok-bd: rgb(52 211 153 / 0.32);
+  --st-ok-bd: rgb(52 211 153 / 0.30);
   --st-ok-dot: #34d399;
-  --st-ok-glow: rgb(52 211 153 / 0.24);
+  --st-ok-glow: rgb(52 211 153 / 0.22);
 
-  --st-warn-bg: rgb(245 158 11 / 0.15);
+  --st-warn-bg: rgb(245 158 11 / 0.14);
   --st-warn-tx: #fcd34d;
-  --st-warn-bd: rgb(251 191 36 / 0.32);
+  --st-warn-bd: rgb(251 191 36 / 0.30);
   --st-warn-dot: #fbbf24;
-  --st-warn-glow: rgb(251 191 36 / 0.24);
+  --st-warn-glow: rgb(251 191 36 / 0.22);
 
-  --st-err-bg: rgb(239 68 68 / 0.16);
+  --st-err-bg: rgb(239 68 68 / 0.15);
   --st-err-tx: #fca5a5;
-  --st-err-bd: rgb(248 113 113 / 0.32);
+  --st-err-bd: rgb(248 113 113 / 0.30);
   --st-err-dot: #f87171;
-  --st-err-glow: rgb(248 113 113 / 0.24);
+  --st-err-glow: rgb(248 113 113 / 0.22);
 
-  --st-info-bg: rgb(59 130 246 / 0.16);
+  --st-info-bg: rgb(59 130 246 / 0.15);
   --st-info-tx: #93c5fd;
-  --st-info-bd: rgb(96 165 250 / 0.32);
+  --st-info-bd: rgb(96 165 250 / 0.30);
   --st-info-dot: #60a5fa;
-  --st-info-glow: rgb(96 165 250 / 0.24);
+  --st-info-glow: rgb(96 165 250 / 0.22);
 
-  --st-ai-bg: rgb(139 92 246 / 0.16);
+  --st-ai-bg: rgb(139 92 246 / 0.15);
   --st-ai-tx: #c4b5fd;
-  --st-ai-bd: rgb(167 139 250 / 0.32);
+  --st-ai-bd: rgb(167 139 250 / 0.30);
   --st-ai-dot: #a78bfa;
-  --st-ai-glow: rgb(167 139 250 / 0.24);
+  --st-ai-glow: rgb(167 139 250 / 0.22);
 
-  --st-mute-bg: rgb(148 163 184 / 0.14);
-  --st-mute-tx: #cbd5e1;
+  --st-mute-bg: rgb(161 161 170 / 0.12);
+  --st-mute-tx: #d4d4d8;
   --st-mute-bd: rgb(255 255 255 / 0.10);
-  --st-mute-dot: #64748b;
+  --st-mute-dot: #71717a;
   --st-mute-glow: rgb(0 0 0 / 0.25);
 
-  --sh-card: 0 1px 2px rgb(0 0 0 / 0.35);
-  --sh-card-hover: 0 10px 24px -10px rgb(0 0 0 / 0.55);
-  --sh-rail: 0 4px 16px -4px rgb(0 0 0 / 0.45), 0 0 0 1px var(--line);
-  --sh-popover: 0 16px 36px -8px rgb(0 0 0 / 0.60), 0 0 0 1px var(--line);
-  --sh-drawer: -16px 0 42px -12px rgb(0 0 0 / 0.65), 0 0 0 1px var(--line);
-  --sh-thumb: 0 1px 2px rgb(0 0 0 / 0.45);
+  --sh-card: 0 1px 2px rgb(0 0 0 / 0.40);
+  --sh-card-hover: 0 8px 24px -10px rgb(0 0 0 / 0.65);
+  --sh-rail: 0 4px 16px -4px rgb(0 0 0 / 0.50), 0 0 0 1px var(--line);
+  --sh-popover: 0 16px 40px -8px rgb(0 0 0 / 0.72), 0 0 0 1px var(--line-strong);
+  --sh-dialog: 0 24px 60px -12px rgb(0 0 0 / 0.80), 0 0 0 1px var(--line-strong);
+  --sh-drawer: -16px 0 42px -12px rgb(0 0 0 / 0.72);
+  --sh-tooltip: 0 8px 24px -4px rgb(0 0 0 / 0.70);
+  --sh-thumb: 0 1px 2px rgb(0 0 0 / 0.50);
 }

@@ -2,6 +2,7 @@ import { Loader2, Power } from 'lucide-react';
 import { useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 
@@ -58,63 +59,65 @@ export function ProxyPowerButton({
   return (
     <>
       {variant === 'rail' ? (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={handleClick}
-          title={railExpanded ? undefined : tip}
-          aria-label={tip}
-          aria-pressed={running}
-          className={`rail-btn rail-control-btn ${running ? 'is-on' : 'is-off'}`}
-        >
-          <span className="rail-icon-wrap">
-            {busy ? (
-              <Loader2 className="w-[18px] h-[18px] animate-spin" />
-            ) : (
-              <Power className="w-[18px] h-[18px]" />
-            )}
-          </span>
-          <span className="rail-label flex-1 text-left" aria-hidden={!railExpanded}>
-            {busy ? (running ? '关闭中' : '开启中') : '代理'}
-          </span>
-          <span
-            className={`rail-trailing mini-switch ${running ? 'is-on' : ''}`}
-            aria-hidden="true"
+        <Tooltip content={tip} side="right" disabled={railExpanded}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleClick}
+            aria-label={tip}
+            aria-pressed={running}
+            className={`rail-btn rail-control-btn ${running ? 'is-on' : 'is-off'}`}
           >
-            <span className="mini-switch-thumb" />
-          </span>
-        </button>
+            <span className="rail-icon-wrap">
+              {busy ? (
+                <Loader2 className="w-[17px] h-[17px] animate-spin" />
+              ) : (
+                <Power className="w-[17px] h-[17px]" />
+              )}
+            </span>
+            <span className="rail-label flex-1 text-left" aria-hidden={!railExpanded}>
+              {busy ? (running ? '关闭中' : '开启中') : '代理'}
+            </span>
+            <span
+              className={`rail-trailing mini-switch ${running ? 'is-on' : ''}`}
+              aria-hidden="true"
+            >
+              <span className="mini-switch-thumb" />
+            </span>
+          </button>
+        </Tooltip>
       ) : (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={handleClick}
-          title={tip}
-          aria-pressed={running}
-          className={`action-pill is-power ${running ? 'is-on' : 'is-off'}`}
-        >
-          {busy ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-          ) : (
-            <Power className="w-3.5 h-3.5 shrink-0" />
-          )}
-          <span>
-            {busy
-              ? running
-                ? '关闭中'
-                : '开启中'
-              : running
-                ? compact
-                  ? '代理'
-                  : '代理已开启'
-                : compact
-                  ? '已关闭'
-                  : '开启代理'}
-          </span>
-          <span className={`mini-switch ${running ? 'is-on' : ''}`} aria-hidden="true">
-            <span className="mini-switch-thumb" />
-          </span>
-        </button>
+        <Tooltip content={tip} side="bottom">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleClick}
+            aria-pressed={running}
+            className={`action-pill is-power ${running ? 'is-on' : 'is-off'}`}
+          >
+            {busy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : (
+              <Power className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {busy
+                ? running
+                  ? '关闭中'
+                  : '开启中'
+                : running
+                  ? compact
+                    ? '代理'
+                    : '代理已开启'
+                  : compact
+                    ? '已关闭'
+                    : '开启代理'}
+            </span>
+            <span className={`mini-switch ${running ? 'is-on' : ''}`} aria-hidden="true">
+              <span className="mini-switch-thumb" />
+            </span>
+          </button>
+        </Tooltip>
       )}
 
       <ConfirmDialog

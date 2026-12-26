@@ -1,6 +1,8 @@
-import { Check, Loader2, Pencil } from 'lucide-react';
+import { Check, Pencil } from 'lucide-react';
 import { memo } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { DelayPill } from '@/components/ui/DelayPill';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import {
   protocolBadgeTone,
@@ -27,18 +29,6 @@ interface ProxyNodeTileProps {
   onEdit?: () => void;
 }
 
-function getDelayStyle(testing: boolean, effectiveDelay?: number) {
-  if (testing) return { cls: 'is-testing', mode: 'testing' as const };
-  if (effectiveDelay !== undefined && effectiveDelay > 0) {
-    if (effectiveDelay < 150) return { cls: 'is-fast', mode: 'value' as const };
-    if (effectiveDelay < 260) return { cls: 'is-good', mode: 'value' as const };
-    if (effectiveDelay < 450) return { cls: 'is-warn', mode: 'value' as const };
-    return { cls: 'is-err', mode: 'value' as const };
-  }
-  if (effectiveDelay === 0) return { cls: 'is-err', mode: 'timeout' as const };
-  return { cls: 'is-idle', mode: 'idle' as const };
-}
-
 export const ProxyNodeTile = memo(function ProxyNodeTile({
   name,
   node,
@@ -57,7 +47,6 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
   const lastHistory = node?.history?.[node.history.length - 1]?.delay;
   const effectiveDelay = delay !== undefined ? delay : lastHistory;
   const isTesting = testing || Boolean(groupTesting && !NON_TESTABLE.has(name));
-  const delayState = getDelayStyle(isTesting, effectiveDelay);
   const displayName = stripLeadingDecorEmoji(name);
   const leafLabel = resolvedLeaf && resolvedLeaf !== name ? stripLeadingDecorEmoji(resolvedLeaf) : '';
 
@@ -83,40 +72,35 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
     >
       <div className="flex items-start gap-2 min-w-0">
         <div className="mt-0.5">
-          <ProxyAvatar name={name} nodeType={node?.type} size="sm" interactive />
+          <ProxyAvatar name={name} nodeType={node?.type} size="sm" interactive showTooltip={false} />
         </div>
         <div className="min-w-0 flex-1">
-          <span
-            title={name}
-            className="text-sm font-medium text-ink break-words leading-snug line-clamp-2"
-          >
+          <span className="text-sm font-medium text-ink break-words leading-snug line-clamp-2">
             {displayName}
           </span>
           {leafLabel ? (
-            <div className="text-2xs text-quiet truncate mt-0.5" title={`实际落地：${resolvedLeaf}`}>
-              → {leafLabel}
-            </div>
+            <div className="text-2xs text-quiet truncate mt-0.5">→ {leafLabel}</div>
           ) : null}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {onEdit ? (
-            <button
-              type="button"
-              title="编辑节点配置"
+            <Button
+              size="icon-xs"
+              variant="ghost"
               aria-label={`编辑节点 ${name}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onEdit();
               }}
-              className="w-6 h-6 rounded-xs grid place-items-center text-quiet hover:text-ink hover:bg-well border-0 bg-transparent cursor-pointer opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+              className="h-6 w-6 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
             >
               <Pencil className="w-3 h-3" />
-            </button>
+            </Button>
           ) : null}
           {selected ? (
             <span
+              aria-label="当前使用中"
               className="w-[18px] h-[18px] rounded-full bg-brand text-brand-fg grid place-items-center shadow-thumb"
-              title="当前使用中"
             >
               <Check className="w-2.5 h-2.5" strokeWidth={3} />
             </span>
@@ -129,46 +113,23 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
           <Badge variant="tag" size="xs" tone={protocolBadgeTone(node?.type)}>
             {protocolLabel(node?.type)}
           </Badge>
-          {node?.udp ? (
-            <Badge variant="tag" size="xs" tone="mute">
-              UDP
-            </Badge>
-          ) : null}
+          {node?.udp ? <Badge variant="tag" size="xs" tone="mute">UDP</Badge> : null}
           {customized ? (
             <span
+              aria-label="已自定义覆写"
               className="w-1.5 h-1.5 rounded-full bg-st-ai-dot shrink-0"
-              title="已自定义覆写"
             />
           ) : null}
         </div>
-        <button
-          type="button"
+        <DelayPill
+          delay={effectiveDelay}
+          testing={isTesting}
+          tooltip={false}
           onClick={(e) => {
             e.stopPropagation();
             onTestDelay();
           }}
-          className={`delay-pill ${delayState.cls}`}
-          title="点击测速"
-        >
-          {delayState.mode === 'testing' ? (
-            <>
-              <Loader2 className="w-3 h-3 animate-spin" />
-              测速中
-            </>
-          ) : delayState.mode === 'value' ? (
-            <>
-              <span className="delay-dot" />
-              {effectiveDelay} ms
-            </>
-          ) : delayState.mode === 'timeout' ? (
-            <>
-              <span className="delay-dot" />
-              超时
-            </>
-          ) : (
-            <span>测速</span>
-          )}
-        </button>
+        />
       </div>
     </div>
   );

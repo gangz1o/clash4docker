@@ -50,9 +50,22 @@ services:
       # - GLASH_START_TIMEOUT=30s
       # 公网或不可信局域网首次初始化保护口令：
       # - GLASH_SETUP_TOKEN=your-one-time-setup-token
+      # 软路由 / OpenWrt / 小内存 NAS 极致压缩内存与防 OOM（默认已自动感知 cgroup 上限）：
+      # - GLASH_LOW_MEMORY=true
+      # - GLASH_MEM_LIMIT=32MiB
+      # - MIHOMO_MEM_LIMIT=160MiB
+      # - MIHOMO_GOGC=35
+
+    # 可选：配合 mem_limit 使用，glash 会自动感知 cgroup 限额并防止内核重载/校验时双峰 OOM：
+    # mem_limit: 256m
 
     logging:
       driver: 'json-file'
       options:
         max-size: '10m'
         max-file: '3'
+
+    # 可选：面板已内置零权限 glash 本体 + Mihomo 内核定时自动更新（设置 → 系统维护）。
+    # 如还希望配合 Watchtower 自动重建完整 Docker 镜像，取消下方 labels 注释即可：
+    # labels:
+    #   - com.centurylinklabs.watchtower.enable=true

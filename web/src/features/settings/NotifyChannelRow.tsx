@@ -31,18 +31,18 @@ export function NotifyChannelRow({
 }: NotifyChannelRowProps) {
   return (
     <div className="p-3.5 rounded-sm bg-well border border-line space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-1 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 w-full sm:w-auto">
           <Input
             disabled={readOnly}
-            className="max-w-[180px]"
+            className="w-full sm:max-w-[180px]"
             value={ch.name}
             onChange={(e) => onUpdate({ name: e.target.value })}
             placeholder="通道名称"
           />
           <Select
             disabled={readOnly}
-            className="max-w-[170px]"
+            className="w-full sm:max-w-[170px]"
             value={ch.type}
             onChange={(e) => onUpdate({ type: e.target.value as NotifyChannelType })}
           >
@@ -53,7 +53,7 @@ export function NotifyChannelRow({
             ))}
           </Select>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
           <Switch
             disabled={readOnly}
             checked={ch.enabled}

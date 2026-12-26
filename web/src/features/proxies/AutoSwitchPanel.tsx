@@ -5,7 +5,9 @@ import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { Collapsible, CollapsiblePanel } from '@/components/ui/Collapsible';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Switch } from '@/components/ui/Switch';
 import { useToast } from '@/context/ToastContext';
 import { AutoSwitchEditorDrawer } from '@/features/proxies/AutoSwitchEditorDrawer';
 import { AutoSwitchScoreTable } from '@/features/proxies/AutoSwitchScoreTable';
@@ -149,80 +151,87 @@ export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, re
 
           return (
             <Card key={p.id} className="space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button type="button" onClick={() => setExpanded((prev) => ({ ...prev, [p.id]: !isOpen }))} className="text-quiet hover:text-ink inline-flex items-center bg-transparent border-0 p-0 cursor-pointer">
-                      {isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                    </button>
-                    <ShieldCheck className="w-4 h-4 text-brand-ink shrink-0" />
-                    <span className="text-md font-semibold text-ink">{p.name}</span>
-                    {!readOnly ? (
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={p.enabled}
-                        aria-label={p.enabled ? `停用策略 ${p.name}` : `启用策略 ${p.name}`}
-                        disabled={togglingId === p.id}
-                        onClick={() => void handleQuickToggle(p)}
-                        className={`mini-switch border-0 cursor-pointer ${p.enabled ? 'is-on' : ''}`}
-                      >
-                        <span className="mini-switch-thumb" />
-                      </button>
-                    ) : null}
-                    <Badge variant="pill" size="xs" dot tone={p.enabled ? 'ok' : 'mute'}>{p.enabled ? '已启用' : '已暂停'}</Badge>
-                    <Badge variant="tag" size="xs" tone="info">{modeLabel}</Badge>
-                    <Badge variant="tag" size="xs" tone={p.enableRiskCheck ? 'ai' : 'mute'}>
-                      {p.enableRiskCheck ? (p.riskProvider === 'ping0' ? 'ping0.cc' : 'IP 纯净度') : '仅测延迟'}
-                    </Badge>
+              <Collapsible open={isOpen} onOpenChange={(next) => setExpanded((prev) => ({ ...prev, [p.id]: next }))}>
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={isOpen ? '收起评分榜' : '展开评分榜'}
+                          onClick={() => setExpanded((prev) => ({ ...prev, [p.id]: !isOpen }))}
+                          className="h-6 w-6"
+                        >
+                          {isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                        </Button>
+                        <ShieldCheck className="w-4 h-4 text-brand-ink shrink-0" />
+                        <span className="text-md font-semibold text-ink">{p.name}</span>
+                        {!readOnly ? (
+                          <Switch
+                            checked={p.enabled}
+                            disabled={togglingId === p.id}
+                            aria-label={p.enabled ? `停用策略 ${p.name}` : `启用策略 ${p.name}`}
+                            onChange={() => void handleQuickToggle(p)}
+                          />
+                        ) : null}
+                        <Badge variant="pill" size="xs" dot tone={p.enabled ? 'ok' : 'mute'}>{p.enabled ? '已启用' : '已暂停'}</Badge>
+                        <Badge variant="tag" size="xs" tone="info">{modeLabel}</Badge>
+                        <Badge variant="tag" size="xs" tone={p.enableRiskCheck ? 'ai' : 'mute'}>
+                          {p.enableRiskCheck ? (p.riskProvider === 'ping0' ? 'ping0.cc' : 'IP 纯净度') : '仅测延迟'}
+                        </Badge>
+                      </div>
+                      <div className="text-xs text-quiet flex flex-wrap items-center gap-x-3 gap-y-1 pl-0 sm:pl-7">
+                        <span>目标组：<strong className="text-ink">{p.group}</strong></span>
+                        {p.nodeFilter ? <span className="mono">过滤：{p.nodeFilter}</span> : null}
+                        <span>周期 {p.intervalMinutes} 分钟</span>
+                        <span>阈值 +{p.minScoreDelta} 分</span>
+                        <span>冷却 {p.cooldownMinutes} 分钟</span>
+                        {p.enableRiskCheck && p.maxRiskScore > 0 ? <span>熔断风控 ≥ {p.maxRiskScore}</span> : null}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Button size="sm" variant="primary" disabled={isRunning} onClick={() => void handleRun(p, false)}>
+                        <Play className={`w-3.5 h-3.5 ${isRunning ? 'animate-pulse' : ''}`} />
+                        {isRunning ? '评估中...' : '立即评估切换'}
+                      </Button>
+                      <Button size="sm" variant="secondary" disabled={isRunning} onClick={() => void handleRun(p, true)}>
+                        <FlaskConical className="w-3.5 h-3.5" />
+                        仅评分
+                      </Button>
+                      {!readOnly ? (
+                        <Button size="sm" variant="ghost" onClick={() => setDrawer({ open: true, item: p })}>
+                          <Pencil className="w-3.5 h-3.5" />
+                          编辑
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
-                  <div className="text-xs text-quiet flex flex-wrap items-center gap-x-3 gap-y-1 pl-6">
-                    <span>目标组：<strong className="text-ink">{p.group}</strong></span>
-                    {p.nodeFilter ? <span className="mono">过滤：{p.nodeFilter}</span> : null}
-                    <span>周期 {p.intervalMinutes} 分钟</span>
-                    <span>阈值 +{p.minScoreDelta} 分</span>
-                    <span>冷却 {p.cooldownMinutes} 分钟</span>
-                    {p.enableRiskCheck && p.maxRiskScore > 0 ? <span>熔断风控 ≥ {p.maxRiskScore}</span> : null}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <Button size="sm" variant="primary" disabled={isRunning} onClick={() => void handleRun(p, false)}>
-                    <Play className={`w-3.5 h-3.5 ${isRunning ? 'animate-pulse' : ''}`} />
-                    {isRunning ? '评估中...' : '立即评估切换'}
-                  </Button>
-                  <Button size="sm" variant="secondary" disabled={isRunning} onClick={() => void handleRun(p, true)}>
-                    <FlaskConical className="w-3.5 h-3.5" />
-                    仅评分
-                  </Button>
-                  {!readOnly ? (
-                    <Button size="sm" variant="ghost" onClick={() => setDrawer({ open: true, item: p })}>
-                      <Pencil className="w-3.5 h-3.5" />
-                      编辑
-                    </Button>
+
+                  {st ? (
+                    <div className="rounded-sm bg-well px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        {st.currentNode ? <div className="text-ink">当前节点：<strong className="mono">{st.currentNode}</strong></div> : null}
+                        {st.lastReason ? <div className="text-ink-2">{st.lastReason}</div> : null}
+                        {st.lastError ? <div className="text-st-err-tx">{st.lastError}</div> : null}
+                      </div>
+                      <div className="text-2xs text-quiet mono">{st.lastRunAt ? `上次评估 ${formatRelativeTime(st.lastRunAt)}` : '尚未执行'}</div>
+                    </div>
                   ) : null}
-                </div>
-              </div>
 
-              {st ? (
-                <div className="rounded-sm bg-well px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    {st.currentNode ? <div className="text-ink">当前节点：<strong className="mono">{st.currentNode}</strong></div> : null}
-                    {st.lastReason ? <div className="text-ink-2">{st.lastReason}</div> : null}
-                    {st.lastError ? <div className="text-st-err-tx">{st.lastError}</div> : null}
-                  </div>
-                  <div className="text-2xs text-quiet mono">{st.lastRunAt ? `上次评估 ${formatRelativeTime(st.lastRunAt)}` : '尚未执行'}</div>
+                  <CollapsiblePanel>
+                    <div className="pt-0.5">
+                      <AutoSwitchScoreTable
+                        scores={st?.scores ?? []}
+                        currentNode={st?.currentNode}
+                        riskEnabled={p.enableRiskCheck}
+                        selectingNode={selectingNode}
+                        onSelectNode={(nodeName) => void handleManualSelect(p.group, nodeName)}
+                      />
+                    </div>
+                  </CollapsiblePanel>
                 </div>
-              ) : null}
-
-              {isOpen ? (
-                <AutoSwitchScoreTable
-                  scores={st?.scores ?? []}
-                  currentNode={st?.currentNode}
-                  riskEnabled={p.enableRiskCheck}
-                  selectingNode={selectingNode}
-                  onSelectNode={(nodeName) => void handleManualSelect(p.group, nodeName)}
-                />
-              ) : null}
+              </Collapsible>
             </Card>
           );
         })}

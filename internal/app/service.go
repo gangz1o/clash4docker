@@ -1,10 +1,8 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -20,16 +18,20 @@ import (
 	"github.com/gangz1o/clash4docker/internal/compiler"
 	"github.com/gangz1o/clash4docker/internal/config"
 	"github.com/gangz1o/clash4docker/internal/diagnostics"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"github.com/gangz1o/clash4docker/internal/mihomo"
 	"github.com/gangz1o/clash4docker/internal/netprobe"
+	"github.com/gangz1o/clash4docker/internal/netutil"
 	"github.com/gangz1o/clash4docker/internal/notify"
 	"github.com/gangz1o/clash4docker/internal/rulesets"
 	"github.com/gangz1o/clash4docker/internal/scheduler"
+	"github.com/gangz1o/clash4docker/internal/selfupdate"
 	"github.com/gangz1o/clash4docker/internal/telemetry"
 )
 
 const (
 	DefaultInternalCtl = "127.0.0.1:19090"
+	diagCacheTTL       = 30 * time.Second
 )
 
 type Options struct {
@@ -107,7 +109,7 @@ type BackupBundle struct {
 }
 
 type cachedRuntimeMeta struct {
-	hash      [32]byte
+	stamp     config.FileStamp
 	valid     bool
 	hasConfig bool
 	ports     EffectivePorts
@@ -150,6 +152,11 @@ type Service struct {
 	metaMu     sync.RWMutex
 	rtMeta     cachedRuntimeMeta
 
+	diagMu    sync.Mutex
+	diagCache diagnostics.Report
+	diagAt    time.Time
+	diagPID   int
+
 	appMode config.AppMode
 	version string
 
@@ -157,6 +164,11 @@ type Service struct {
 	activeBin        string
 	coreReleaseCache *mihomo.ReleaseInfo
 	coreCheckedAt    time.Time
+
+	appUpdateMu      sync.Mutex
+	appReleaseCache  *selfupdate.ReleaseInfo
+	appCheckedAt     time.Time
+	onRequestRestart func(targetBin string)
 }
 
 func NewService(opts Options, appVersion string) (*Service, error) {
@@ -267,12 +279,14 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 
 	svc.supervisor.SetHooks(
 		func(ctx context.Context, reason string) {
+			svc.invalidateDiagnosticsCache()
 			svc.prober.InvalidateCache()
 			restoreCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			svc.autoSwitch.RestorePersistedSelections(restoreCtx)
 		},
 		func(reason string, paused bool, recentStderr []string) {
+			svc.invalidateDiagnosticsCache()
 			title := "Mihomo 内核异常退出"
 			if paused {
 				title = "Mihomo 内核连续崩溃已触发熔断"
@@ -297,6 +311,16 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 	)
 
 	svc.telemetry = telemetry.NewTracker(stateDir, svc.supervisor)
+
+	// Register memory-pressure relief hook to drop non-critical caches and idle sockets before OOM.
+	memguard.RegisterPressureHook(func() {
+		svc.store.PurgeMemoryCache()
+		svc.ruleInspector.PurgeCache()
+		svc.ruleBrowser.PurgeCache()
+		svc.prober.PurgeCache()
+		netutil.CloseIdleConnections()
+	})
+
 	return svc, nil
 }
 
@@ -325,11 +349,11 @@ func (s *Service) ActiveSecret() string {
 		}
 		return s.readOnlySecret
 	}
-	settings, err := s.store.LoadSettings()
+	secret, err := s.store.LoadSettingsSecret()
 	if err != nil {
 		return s.legacyEnv.Secret
 	}
-	return settings.Secret
+	return secret
 }
 
 func (s *Service) Bootstrap(ctx context.Context) error {
@@ -604,8 +628,8 @@ func (s *Service) GetAuthStatus() AuthStatusReport {
 	readOnly := s.store.IsReadOnly()
 	initialized := readOnly
 	if !readOnly {
-		if settings, err := s.store.LoadSettings(); err == nil {
-			initialized = settings.Initialized
+		if initFlag, err := s.store.LoadSettingsInitialized(); err == nil {
+			initialized = initFlag
 		}
 	}
 	return AuthStatusReport{
@@ -653,19 +677,47 @@ func (s *Service) GetOverview() Overview {
 	mihomoStatus := s.supervisor.Status()
 	mihomoStatus.Variant = mihomo.DetectCoreVariant(mihomoStatus.Version, os.Getenv("GLASH_CORE_VARIANT"))
 
+	authEnabled := settings.Secret != ""
+	if s.store.IsReadOnly() {
+		authEnabled = s.ActiveSecret() != ""
+	}
 	return Overview{
 		Version:        s.version,
 		Mode:           s.AppMode(),
 		ReadOnly:       s.store.IsReadOnly(),
 		Initialized:    s.store.IsReadOnly() || settings.Initialized,
-		AuthEnabled:    s.ActiveSecret() != "",
+		AuthEnabled:    authEnabled,
 		ActiveProfile:  active,
 		Mihomo:         mihomoStatus,
 		Ports:          overviewPorts,
 		Runtime:        meta.summary,
-		Diagnostics:    diagnostics.Probe(s.opts.ConfigDir, s.opts.HooksDir, s.store.IsReadOnly()),
+		Diagnostics:    s.getDiagnostics(mihomoStatus.PID),
 		RemoteBackends: backends,
 	}
+}
+
+func (s *Service) invalidateDiagnosticsCache() {
+	s.diagMu.Lock()
+	s.diagAt = time.Time{}
+	s.diagMu.Unlock()
+}
+
+func (s *Service) getDiagnostics(mihomoPID int) diagnostics.Report {
+	s.diagMu.Lock()
+	if !s.diagAt.IsZero() && s.diagPID == mihomoPID && time.Since(s.diagAt) < diagCacheTTL {
+		rep := s.diagCache
+		s.diagMu.Unlock()
+		return rep
+	}
+	s.diagMu.Unlock()
+
+	rep := diagnostics.ProbeWithMihomoPID(s.opts.ConfigDir, s.opts.HooksDir, s.store.IsReadOnly(), mihomoPID)
+	s.diagMu.Lock()
+	s.diagCache = rep
+	s.diagAt = time.Now()
+	s.diagPID = mihomoPID
+	s.diagMu.Unlock()
+	return rep
 }
 
 func (s *Service) GetProxyIcons() (map[string]string, error) {
@@ -759,49 +811,61 @@ func (s *Service) releaseTask(key string) {
 }
 
 func (s *Service) getRuntimeMeta() cachedRuntimeMeta {
-	raw, err := s.store.ReadRuntimeConfig()
-	if err != nil || len(raw) == 0 {
+	// Validate via lightweight os.Stat (zero file reads, zero byte copies, zero SHA256 on hot polls).
+	stamp := s.store.RuntimeConfigStamp()
+	if !stamp.Exists || stamp.Size == 0 {
 		return cachedRuntimeMeta{hasConfig: false}
 	}
-	sum := sha256.Sum256(raw)
 
 	s.metaMu.RLock()
-	if s.rtMeta.valid && bytes.Equal(s.rtMeta.hash[:], sum[:]) {
+	if s.rtMeta.valid && s.rtMeta.stamp == stamp {
 		cp := s.rtMeta
 		s.metaMu.RUnlock()
 		return cp
 	}
 	s.metaMu.RUnlock()
 
+	raw, err := s.store.ReadRuntimeConfig()
+	if err != nil || len(raw) == 0 {
+		return cachedRuntimeMeta{hasConfig: false}
+	}
 	return s.refreshRuntimeMeta(raw)
 }
 
 func (s *Service) refreshRuntimeMeta(raw []byte) cachedRuntimeMeta {
-	h, sk, m := compiler.ExtractProxyPorts(raw)
-	rtSummary := compiler.ExtractRuntimeSummary(raw)
+	// Parse runtime YAML ONCE (using top-level YAML slicing) instead of three separate YAML unmarshals.
+	return s.refreshRuntimeMetaFromParsed(compiler.ExtractRuntimeMeta(raw))
+}
+
+func (s *Service) refreshRuntimeMetaFromParsed(parsed compiler.RuntimeMeta) cachedRuntimeMeta {
 	ports := EffectivePorts{
-		HTTP:   h,
-		Socks:  sk,
-		Mixed:  m,
-		Redir:  rtSummary.RedirPort,
-		TProxy: rtSummary.TProxyPort,
+		HTTP:   parsed.HTTPPort,
+		Socks:  parsed.SocksPort,
+		Mixed:  parsed.MixedPort,
+		Redir:  parsed.Summary.RedirPort,
+		TProxy: parsed.Summary.TProxyPort,
 	}
-	authUser, authPass, hasAuth := compiler.ExtractFirstAuth(raw)
 
 	meta := cachedRuntimeMeta{
-		hash:      sha256.Sum256(raw),
+		stamp:     s.store.RuntimeConfigStamp(),
 		valid:     true,
 		hasConfig: true,
 		ports:     ports,
-		summary:   rtSummary,
-		authUser:  authUser,
-		authPass:  authPass,
-		hasAuth:   hasAuth,
+		summary:   parsed.Summary,
+		authUser:  parsed.AuthUser,
+		authPass:  parsed.AuthPass,
+		hasAuth:   parsed.HasAuth,
 	}
 	s.metaMu.Lock()
 	s.rtMeta = meta
 	s.metaMu.Unlock()
 	return meta
+}
+
+func (s *Service) invalidateRuntimeMeta() {
+	s.metaMu.Lock()
+	s.rtMeta.valid = false
+	s.metaMu.Unlock()
 }
 
 func (s *Service) localHTTPProxyURL() string {
@@ -837,6 +901,17 @@ func (s *Service) syncScheduler() {
 	}
 	profiles, _ := s.store.LoadProfiles()
 	settings, _ := s.store.LoadSettings()
+	var extraJobs []scheduler.CronJob
+	if settings.AutoUpdate.AutoUpdateApp || settings.AutoUpdate.AutoUpdateCore {
+		auCron := strings.TrimSpace(settings.AutoUpdate.Cron)
+		if auCron == "" {
+			auCron = "0 4 * * *"
+		}
+		extraJobs = append(extraJobs, scheduler.CronJob{
+			Cron: auCron,
+			Fn:   s.runScheduledAutoUpdate,
+		})
+	}
 	s.scheduler.Sync(
 		profiles.Items,
 		settings.Geodata.AutoUpdateCron,
@@ -850,6 +925,7 @@ func (s *Service) syncScheduler() {
 			defer cancel()
 			_ = s.UpdateGeodata(ctx)
 		},
+		extraJobs...,
 	)
 }
 

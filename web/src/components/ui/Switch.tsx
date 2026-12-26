@@ -1,26 +1,53 @@
+import { Switch as BaseSwitch } from '@base-ui/react/switch';
 import { useId } from 'react';
+import { cn } from '@/lib/cn';
 
-interface SwitchProps {
+export interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
-  label: string;
+  label?: string;
   description?: string;
   disabled?: boolean;
+  className?: string;
+  'aria-label'?: string;
 }
 
-export function Switch({ checked, onChange, label, description, disabled }: SwitchProps) {
+export function Switch({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled,
+  className,
+  'aria-label': ariaLabel,
+}: SwitchProps) {
   const labelId = useId();
   const descId = useId();
 
-  const toggle = () => {
-    if (!disabled) onChange(!checked);
-  };
+  const control = (
+    <BaseSwitch.Root
+      checked={checked}
+      disabled={disabled}
+      onCheckedChange={(next) => onChange(next)}
+      aria-labelledby={label ? labelId : undefined}
+      aria-describedby={description ? descId : undefined}
+      aria-label={!label ? ariaLabel : undefined}
+      className={cn(
+        'relative inline-flex shrink-0 items-center w-9 h-5 rounded-full border border-transparent p-0.5 transition-colors cursor-pointer bg-well-hover data-[checked]:bg-brand disabled:opacity-50 disabled:cursor-not-allowed',
+        !label && className,
+      )}
+    >
+      <BaseSwitch.Thumb className="block w-4 h-4 rounded-full bg-switch-thumb shadow-thumb transition-transform translate-x-0 data-[checked]:translate-x-4" />
+    </BaseSwitch.Root>
+  );
+
+  if (!label) return control;
 
   return (
-    <div className="flex items-center justify-between gap-4 py-1.5">
+    <div className={cn('flex items-center justify-between gap-4 py-1.5', className)}>
       <div
-        onClick={toggle}
-        className={`min-w-0 select-none ${disabled ? 'opacity-60' : 'cursor-pointer'}`}
+        onClick={() => !disabled && onChange(!checked)}
+        className={cn('min-w-0 select-none', disabled ? 'opacity-60' : 'cursor-pointer')}
       >
         <div id={labelId} className="text-sm font-medium text-ink">
           {label}
@@ -31,24 +58,7 @@ export function Switch({ checked, onChange, label, description, disabled }: Swit
           </div>
         ) : null}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={labelId}
-        aria-describedby={description ? descId : undefined}
-        disabled={disabled}
-        onClick={toggle}
-        className={`relative shrink-0 w-10 h-6 rounded-full border-0 transition-colors cursor-pointer disabled:opacity-50 ${
-          checked ? 'bg-brand' : 'bg-well-hover'
-        }`}
-      >
-        <span
-          className={`block w-4 h-4 rounded-full bg-switch-thumb shadow-thumb transition-transform ${
-            checked ? 'translate-x-5' : 'translate-x-1'
-          }`}
-        />
-      </button>
+      {control}
     </div>
   );
 }

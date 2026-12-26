@@ -25,6 +25,9 @@ mode: rule
 log-level: info
 # IPv6 支持
 ipv6: false
+# 低内存按需加载 GeoSite（省 30~50MB 常驻内存）与容器/旁路由关闭无效进程扫描（提升高并发吞吐）
+geodata-loader: memconservative
+find-process-mode: off
 
 # 持久化节点选择与 fake-ip 映射（重启容器不丢状态、减少断网恢复时间）
 profile:

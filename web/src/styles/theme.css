@@ -86,6 +86,8 @@
   --shadow-card-hover: var(--sh-card-hover);
   --shadow-rail: var(--sh-rail);
   --shadow-popover: var(--sh-popover);
+  --shadow-dialog: var(--sh-dialog);
   --shadow-drawer: var(--sh-drawer);
+  --shadow-tooltip: var(--sh-tooltip);
   --shadow-thumb: var(--sh-thumb);
 }

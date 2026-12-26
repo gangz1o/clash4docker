@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import type { RuleProvider } from '@/types/mihomo';
 import type { RuleProviderSearchResult } from '@/types/rulesets';
 
@@ -32,13 +33,9 @@ export function RuleProviderSearchResults({
           <span className="text-brand-ink">{result.totalMatches.toLocaleString()}</span> 条（
           {result.results.length} / {result.scanned} 个规则集）
         </div>
-        <button
-          type="button"
-          onClick={onDismiss}
-          className="text-xs text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-        >
+        <Button size="xs" variant="ghost" onClick={onDismiss}>
           收起结果
-        </button>
+        </Button>
       </div>
       {result.results.length === 0 ? (
         <div className="text-xs text-quiet">

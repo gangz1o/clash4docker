@@ -34,7 +34,7 @@ type RuleProviderMatcher func(providerName string, input RuleMatchInput) (matche
 // SimulateRuleMatch evaluates top-level `rules` in compiled runtime YAML in order
 // and returns the first matching rule.
 func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher RuleProviderMatcher) (RuleMatchResult, error) {
-	_, root, err := parseMappingDoc(runtimeYAML)
+	_, root, err := parseSelectedMappingDoc(runtimeYAML, "rules")
 	if err != nil {
 		return RuleMatchResult{}, err
 	}

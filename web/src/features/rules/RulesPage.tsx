@@ -3,6 +3,7 @@ import { glashApi } from '@/api/glash';
 import { opsApi } from '@/api/ops';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
@@ -144,33 +145,29 @@ export function RulesPage() {
         title="规则与覆写"
         subtitle="查看运行规则、执行 DNS/规则命中排障，并管理全局或单订阅隔离覆写"
         actions={
-          <div className="overflow-x-auto">
-            <div role="radiogroup" className="seg">
-              {TAB_OPTIONS.map((opt) => {
-                const dirtyDot =
-                  (opt.value === 'custom' && isCustomDirty) ||
-                  (opt.value === 'yaml' && isYamlDirty);
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={tab === opt.value}
-                    onClick={() => setTab(opt.value)}
-                    className="seg-btn"
-                  >
+          <SegmentedControl
+            value={tab}
+            onChange={setTab}
+            aria-label="规则模块切换"
+            options={TAB_OPTIONS.map((opt) => {
+              const dirtyDot =
+                (opt.value === 'custom' && isCustomDirty) ||
+                (opt.value === 'yaml' && isYamlDirty);
+              return {
+                value: opt.value,
+                label: (
+                  <span className="inline-flex items-center gap-1.5">
                     <span>{opt.label}</span>
                     {dirtyDot ? (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full bg-st-warn-dot shrink-0"
-                        title="有未保存改动"
-                      />
+                      <Tooltip content="有未保存改动">
+                        <span className="w-1.5 h-1.5 rounded-full bg-st-warn-dot shrink-0" />
+                      </Tooltip>
                     ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+                  </span>
+                ),
+              };
+            })}
+          />
         }
       />
 

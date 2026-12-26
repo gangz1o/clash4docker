@@ -19,9 +19,10 @@ type Settings struct {
 	DNS                            DNSSettings     `yaml:"dns" json:"dns"`
 	TUN                            TUNSettings     `yaml:"tun" json:"tun"`
 	Sniffer                        SnifferSettings `yaml:"sniffer" json:"sniffer"`
-	Smart                          SmartSettings   `yaml:"smart" json:"smart"`
-	Geodata                        GeodataSettings `yaml:"geodata" json:"geodata"`
-	Notify                         NotifySettings  `yaml:"notify" json:"notify"`
+	Smart                          SmartSettings      `yaml:"smart" json:"smart"`
+	Geodata                        GeodataSettings    `yaml:"geodata" json:"geodata"`
+	AutoUpdate                     AutoUpdateSettings `yaml:"auto_update" json:"autoUpdate"`
+	Notify                         NotifySettings     `yaml:"notify" json:"notify"`
 	RemoteBackends                 []RemoteBackend `yaml:"remote_backends" json:"remoteBackends"`
 	LegacyEnvImported              bool            `yaml:"legacy_env_imported" json:"legacyEnvImported"`
 	ForceUnifiedDelayAndTCPConcurr bool            `yaml:"force_unified_delay_and_tcp_concurrent" json:"forceUnifiedDelayAndTcpConcurrent"`
@@ -100,6 +101,14 @@ type GeodataSettings struct {
 	AutoUpdateCron string    `yaml:"auto_update_cron,omitempty" json:"autoUpdateCron"`
 	LastUpdatedAt  time.Time `yaml:"last_updated_at,omitempty" json:"lastUpdatedAt,omitempty"`
 	GithubMirror   string    `yaml:"github_mirror,omitempty" json:"githubMirror,omitempty"`
+}
+
+type AutoUpdateSettings struct {
+	AutoUpdateApp   bool   `yaml:"auto_update_app" json:"autoUpdateApp"`
+	AutoUpdateCore  bool   `yaml:"auto_update_core" json:"autoUpdateCore"`
+	Cron            string `yaml:"cron,omitempty" json:"cron"`
+	WatchtowerURL   string `yaml:"watchtower_url,omitempty" json:"watchtowerUrl,omitempty"`
+	WatchtowerToken string `yaml:"watchtower_token,omitempty" json:"watchtowerToken,omitempty"`
 }
 
 type NotifyChannel struct {

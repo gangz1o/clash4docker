@@ -5,8 +5,11 @@ import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { ToastViewport } from '@/components/ui/ToastViewport';
+import { TooltipProvider } from '@/components/ui/Tooltip';
 import { AppSessionProvider, useAppSession } from '@/context/AppSessionContext';
+import { AppUpdateProvider } from '@/context/AppUpdateContext';
 import { ConfirmProvider } from '@/context/ConfirmContext';
 import { CoreUpdateProvider } from '@/context/CoreUpdateContext';
 import { OverviewCacheProvider } from '@/context/OverviewCacheContext';
@@ -123,7 +126,7 @@ function ConsoleRouter() {
   if (loading) {
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center gap-3 bg-shell text-sm text-quiet">
-        <BrandLogo size={48} decorative />
+        <BrandLogo size={44} decorative />
         <span>正在连接 glash 控制面...</span>
       </div>
     );
@@ -142,7 +145,7 @@ function ConsoleRouter() {
       <div className="min-h-dvh flex items-center justify-center p-4 bg-shell">
         <Card className="w-full max-w-md p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-full bg-st-err-bg text-st-err-tx border border-st-err-bd grid place-items-center shrink-0">
+            <span className="w-10 h-10 rounded-md bg-st-err-bg text-st-err-tx border border-st-err-bd grid place-items-center shrink-0">
               <AlertTriangle className="w-5 h-5" />
             </span>
             <div className="min-w-0">
@@ -175,7 +178,10 @@ function ConsoleRouter() {
   if (!auth.initialized && auth.mode === 'setup') return <SetupWizard />;
 
   const fallback = (
-    <div className="surface-card p-6 text-sm text-quiet">正在加载页面模块...</div>
+    <Card className="space-y-3">
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-28 w-full" />
+    </Card>
   );
 
   return (
@@ -228,20 +234,24 @@ function ConsoleRouter() {
 export function App() {
   return (
     <ThemeProvider>
-      <ToastProvider>
-        <ConfirmProvider>
-          <AppSessionProvider>
-            <OverviewCacheProvider>
-              <CoreUpdateProvider>
-                <ProxyIconsProvider>
-                  <ConsoleRouter />
-                </ProxyIconsProvider>
-                <ToastViewport />
-              </CoreUpdateProvider>
-            </OverviewCacheProvider>
-          </AppSessionProvider>
-        </ConfirmProvider>
-      </ToastProvider>
+      <TooltipProvider>
+        <ToastProvider>
+          <ConfirmProvider>
+            <AppSessionProvider>
+              <OverviewCacheProvider>
+                <AppUpdateProvider>
+                  <CoreUpdateProvider>
+                    <ProxyIconsProvider>
+                      <ConsoleRouter />
+                    </ProxyIconsProvider>
+                    <ToastViewport />
+                  </CoreUpdateProvider>
+                </AppUpdateProvider>
+              </OverviewCacheProvider>
+            </AppSessionProvider>
+          </ConfirmProvider>
+        </ToastProvider>
+      </TooltipProvider>
     </ThemeProvider>
   );
 }

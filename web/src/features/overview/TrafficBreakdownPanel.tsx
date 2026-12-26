@@ -1,6 +1,7 @@
 import { ArrowUpRight, Globe, Laptop } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { formatBytes } from '@/lib/format';
@@ -89,32 +90,33 @@ export function TrafficBreakdownPanel({
   return (
     <section className="instrument-panel flex-1 flex flex-col justify-between divide-y divide-line">
       <div>
-        <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0">实时流量排行</h2>
             <Badge variant="tag" size="xs" tone="mute">
               {connections.length} 条
             </Badge>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 max-w-full">
             <SegmentedControl
               options={TAB_OPTIONS}
               value={tab}
               onChange={(v) => setTab(v as BreakdownTab)}
               soft
             />
-            <button
-              type="button"
+            <Button
+              size="xs"
+              variant="ghost"
               onClick={() => onNavigate('activity')}
-              className="text-xs font-medium text-brand-ink hover:underline bg-transparent border-0 p-0 cursor-pointer inline-flex items-center gap-0.5"
+              className="text-brand-ink hover:text-brand-ink"
             >
               明细
               <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
+            </Button>
           </div>
         </div>
 
-        <div className="px-5 py-2.5 border-t border-line bg-shell flex flex-wrap items-center gap-3 text-xs tabular">
+        <div className="px-4 sm:px-5 py-2.5 border-t border-line bg-shell flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs tabular">
           <span className="inline-flex items-center gap-1.5 text-brand-ink font-medium">
             <span className="status-dot is-ok" />
             代理 {formatBytes(proxyBytes)} ({proxyShare}%)
@@ -163,7 +165,7 @@ export function TrafficBreakdownPanel({
             return (
               <div
                 key={row.key}
-                className="px-5 py-2.5 flex items-center gap-3 hover:bg-shell transition-colors"
+                className="px-4 sm:px-5 py-2.5 flex items-center gap-2 sm:gap-3 hover:bg-shell transition-colors"
               >
                 <span className="w-4 text-xs mono font-medium text-quiet shrink-0">{idx + 1}</span>
 
@@ -194,14 +196,14 @@ export function TrafficBreakdownPanel({
                   />
                 </div>
 
-                <span className="text-xs text-ink-2 tabular w-10 text-right shrink-0">
+                <span className="hidden sm:inline text-xs text-ink-2 tabular w-10 text-right shrink-0">
                   {row.count} 条
                 </span>
-                <span className="text-xs mono font-medium text-ink w-16 text-right shrink-0">
+                <span className="text-xs mono font-medium text-ink w-14 sm:w-16 text-right shrink-0">
                   {formatBytes(row.bytes)}
                 </span>
                 <span
-                  className={`text-xs mono font-medium w-9 text-right shrink-0 ${
+                  className={`text-xs mono font-medium w-8 sm:w-9 text-right shrink-0 ${
                     isDirect ? 'text-st-info-tx' : 'text-brand-ink'
                   }`}
                 >

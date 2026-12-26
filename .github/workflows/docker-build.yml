@@ -100,3 +100,80 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha,scope=${{ matrix.variant }}
           cache-to: type=gha,mode=max,scope=${{ matrix.variant }}
+
+  release-binaries:
+    name: Build and upload glashd self-update binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@10.33.0 --activate
+
+      - name: Build embedded Web UI
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+
+      - name: Stage Web UI assets for go:embed
+        run: |
+          rm -rf internal/api/webdist
+          cp -r web/dist internal/api/webdist
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Cross-compile glashd release binaries
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -eu
+          NEW_VERSION="${RELEASE_TAG#v}"
+          mkdir -p dist-release
+
+          build_arch() {
+            local goarch="$1"
+            local goarm="$2"
+            local suffix="$3"
+            local raw_bin="dist-release/glashd-${suffix}"
+            echo "Building glashd ${NEW_VERSION} for ${suffix}..."
+            CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" \
+              go build -trimpath -ldflags="-s -w -X main.version=${NEW_VERSION}" \
+              -o "${raw_bin}" ./cmd/glashd
+            if [ "${suffix}" = "linux-amd64" ]; then
+              "${raw_bin}" --version
+            fi
+            gzip -9 -c "${raw_bin}" > "dist-release/glashd-${suffix}-${RELEASE_TAG}.gz"
+            rm -f "${raw_bin}"
+          }
+
+          build_arch amd64 "" linux-amd64
+          build_arch arm64 "" linux-arm64
+          build_arch arm   7  linux-armv7
+
+          (cd dist-release && sha256sum glashd-*.gz > checksums.txt)
+          cat dist-release/checksums.txt
+
+      - name: Upload glashd binaries and checksums to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "${RELEASE_TAG}" \
+            dist-release/glashd-*.gz \
+            dist-release/checksums.txt \
+            --clobber

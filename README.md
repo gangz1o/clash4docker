@@ -328,9 +328,17 @@ services:
     ├── proxy-icons.yaml         # 自定义节点与策略组图标
     ├── profiles/                # 原始配置 YAML 及单配置隔离覆写（<id>.overrides.yaml）
     ├── snapshots/               # 最近 10 份自动历史快照
+    ├── bin/glashd               # 在线自更新的持久化 glash 控制面与前端（含崩溃自动回滚）
     ├── bin/mihomo               # 在线升级的持久化 Mihomo 内核
     └── logs/events.jsonl        # 控制面与订阅审计日志
 ```
+
+### 面板内在线自更新与定时自动更新
+
+进入 **「设置 → 系统维护」** 即可一站式管理 `glash` 控制面（含内嵌前端 UI）与 Mihomo 内核更新：
+
+- **免 `docker.sock` 原地热更新（默认推荐）**：一键或按 Cron（默认 `0 4 * * *`）自动拉取 GitHub Release 对应架构的 `glashd` 安装包，执行 SHA256 校验与 `--version` 探活后落盘至持久化目录并平滑切换进程；若新版本连续启动异常则自动回滚至上一个可用版本。日后手动拉取更新的 Docker 镜像时，自动优先使用镜像内更高版本。
+- **可选 Watchtower 完整镜像重建**：若需连同 Alpine 基础镜像层一并重建，可在宿主机部署启用 HTTP API（`WATCHTOWER_HTTP_API_UPDATE=true`）的 Watchtower 并在 Compose 中为 `glash` 添加 `com.centurylinklabs.watchtower.enable=true` 标签，再在面板填入 Watchtower 地址与 Token 即可实现面板一键/自动触发完整镜像更新，且 `glash` 自身依然无需挂载 `docker.sock`。
 
 ```bash
 # 查看容器与真实健康状态（/healthz）

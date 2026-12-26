@@ -116,6 +116,14 @@ func DefaultSmartSettings() SmartSettings {
 	}
 }
 
+func DefaultAutoUpdateSettings() AutoUpdateSettings {
+	return AutoUpdateSettings{
+		AutoUpdateApp:  false,
+		AutoUpdateCore: false,
+		Cron:           "0 4 * * *",
+	}
+}
+
 func DefaultNotifySettings() NotifySettings {
 	return NotifySettings{
 		Enabled:  false,
@@ -146,6 +154,7 @@ func DefaultSettings() Settings {
 		Sniffer:        DefaultSnifferSettings(),
 		Smart:          DefaultSmartSettings(),
 		Geodata:        GeodataSettings{},
+		AutoUpdate:     DefaultAutoUpdateSettings(),
 		Notify:         DefaultNotifySettings(),
 		RemoteBackends: []RemoteBackend{},
 	}

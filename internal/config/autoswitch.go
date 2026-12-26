@@ -235,7 +235,7 @@ func (s *Store) LoadAutoSwitch() (AutoSwitchConfig, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		s.autoSwitchCache = cloneAutoSwitchConfig(out)
-		s.autoSwitchStamp = fileStamp{exists: false}
+		s.autoSwitchStamp = FileStamp{Exists: false}
 		s.autoSwitchCached = true
 		return out, nil
 	}

@@ -10,12 +10,27 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
 	capNetAdminBit = 12
 	capNetRawBit   = 13
 )
+
+var (
+	staticBinOnce sync.Once
+	cachedNftBin  bool
+	cachedIptBin  bool
+)
+
+func checkFirewallBinaries() (hasNftBin, hasIptBin bool) {
+	staticBinOnce.Do(func() {
+		cachedNftBin = hasBinary("nft")
+		cachedIptBin = hasBinary("iptables")
+	})
+	return cachedNftBin, cachedIptBin
+}
 
 type GeodataStatus struct {
 	GeoIPMetaDB bool `json:"geoipMetadb"`
@@ -54,6 +69,12 @@ type Report struct {
 }
 
 func Probe(configDir, hooksDir string, readOnly bool) Report {
+	return ProbeWithMihomoPID(configDir, hooksDir, readOnly, 0)
+}
+
+// ProbeWithMihomoPID probes runtime environment diagnostics while using known mihomoPID
+// to avoid expensive /proc directory scans when checking port 53 listeners.
+func ProbeWithMihomoPID(configDir, hooksDir string, readOnly bool, mihomoPID int) Report {
 	tunDev := fileExists("/dev/net/tun")
 	netAdmin := hasCapNetAdmin()
 	netRaw := hasCapNetRaw()
@@ -63,7 +84,7 @@ func Probe(configDir, hooksDir string, readOnly bool) Report {
 		CountryMMDB: fileExists(filepath.Join(configDir, "country.mmdb")),
 		SmartModel:  fileExists(filepath.Join(configDir, "Model.bin")),
 	}
-	netStatus := probeNetwork(tunDev, netAdmin)
+	netStatus := probeNetwork(tunDev, netAdmin, mihomoPID)
 	return Report{
 		ConfigDirWritable: !readOnly,
 		TunDevicePresent:  tunDev,
@@ -76,14 +97,16 @@ func Probe(configDir, hooksDir string, readOnly bool) Report {
 	}
 }
 
-func probeNetwork(tunDev, netAdmin bool) NetworkStatus {
-	ips := listHostLANIPs()
-	netMode := detectNetworkMode(ips)
+func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
+	ifaces, _ := net.Interfaces()
+	ips := listHostLANIPsFrom(ifaces)
+	netMode := detectNetworkModeFrom(ips, ifaces)
 	v4Fwd := readSysctlBool("/proc/sys/net/ipv4/ip_forward")
 	v6Fwd := readSysctlBool("/proc/sys/net/ipv6/conf/all/forwarding")
-	hasNft := hasBinary("nft") || fileExists("/proc/net/nf_tables") || fileExists("/sys/module/nf_tables")
-	hasIpt := hasBinary("iptables") || fileExists("/proc/net/ip_tables_names")
-	port53 := isPort53Occupied()
+	nftBin, iptBin := checkFirewallBinaries()
+	hasNft := nftBin || fileExists("/proc/net/nf_tables") || fileExists("/sys/module/nf_tables")
+	hasIpt := iptBin || fileExists("/proc/net/ip_tables_names")
+	port53 := isPort53Occupied(mihomoPID)
 
 	hints := make([]DiagnosticHint, 0, 4)
 	if netMode == "bridge" {
@@ -131,7 +154,7 @@ func probeNetwork(tunDev, netAdmin bool) NetworkStatus {
 	}
 }
 
-func detectNetworkMode(lanIPs []string) string {
+func detectNetworkModeFrom(lanIPs []string, ifaces []net.Interface) string {
 	if runtime.GOOS != "linux" {
 		return "host"
 	}
@@ -142,8 +165,7 @@ func detectNetworkMode(lanIPs []string) string {
 	if len(lanIPs) == 0 {
 		return "none"
 	}
-	ifaces, err := net.Interfaces()
-	if err != nil {
+	if len(ifaces) == 0 {
 		return "unknown"
 	}
 	nonLoopback := 0
@@ -174,9 +196,8 @@ func detectNetworkMode(lanIPs []string) string {
 	return "bridge"
 }
 
-func listHostLANIPs() []string {
-	ifaces, err := net.Interfaces()
-	if err != nil {
+func listHostLANIPsFrom(ifaces []net.Interface) []string {
+	if len(ifaces) == 0 {
 		return []string{}
 	}
 	out := make([]string, 0, 4)
@@ -185,7 +206,6 @@ func listHostLANIPs() []string {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
-		// Skip virtual tunnel/docker bridge interfaces when listing primary LAN IPs if real IPs exist.
 		addrs, err := iface.Addrs()
 		if err != nil {
 			continue
@@ -209,19 +229,33 @@ func listHostLANIPs() []string {
 	return out
 }
 
-func isPort53Occupied() bool {
+func isPort53Occupied(mihomoPID int) bool {
 	if runtime.GOOS != "linux" {
+		return false
+	}
+	// Fast path: check /proc/net/{udp,udp6,tcp,tcp6} FIRST.
+	// If nothing listens on port 53 at all, skip expensive /proc/<pid>/fd scanning completely!
+	listenerInodes := collectPort53ListenerInodes("/proc")
+	if len(listenerInodes) == 0 {
 		return false
 	}
 	pidFile := os.Getenv("PID_FILE")
 	if pidFile == "" {
 		pidFile = "/var/run/mihomo.pid"
 	}
-	ownInodes := collectMihomoSocketInodes("/proc", pidFile)
-	return isPort53OccupiedInProc("/proc", ownInodes)
+	ownInodes := collectMihomoSocketInodesFast("/proc", pidFile, mihomoPID)
+	for _, inode := range listenerInodes {
+		if inode == "" {
+			return true
+		}
+		if _, isOwn := ownInodes[inode]; !isOwn {
+			return true
+		}
+	}
+	return false
 }
 
-func isPort53OccupiedInProc(procRoot string, ownInodes map[string]struct{}) bool {
+func collectPort53ListenerInodes(procRoot string) []string {
 	tables := []struct {
 		name  string
 		isTCP bool
@@ -231,21 +265,19 @@ func isPort53OccupiedInProc(procRoot string, ownInodes map[string]struct{}) bool
 		{name: "tcp", isTCP: true},
 		{name: "tcp6", isTCP: true},
 	}
+	var inodes []string
 	for _, tbl := range tables {
 		f, err := os.Open(filepath.Join(procRoot, "net", tbl.name))
 		if err != nil {
 			continue
 		}
-		occupied := scanProcNetForPort53(f, tbl.isTCP, ownInodes)
+		inodes = appendPort53ListenerInodes(f, tbl.isTCP, inodes)
 		_ = f.Close()
-		if occupied {
-			return true
-		}
 	}
-	return false
+	return inodes
 }
 
-func scanProcNetForPort53(r io.Reader, isTCP bool, ownInodes map[string]struct{}) bool {
+func appendPort53ListenerInodes(r io.Reader, isTCP bool, dst []string) []string {
 	scanner := bufio.NewScanner(r)
 	first := true
 	for scanner.Scan() {
@@ -253,7 +285,12 @@ func scanProcNetForPort53(r io.Reader, isTCP bool, ownInodes map[string]struct{}
 			first = false
 			continue
 		}
-		fields := strings.Fields(scanner.Text())
+		line := scanner.Text()
+		// Fast prefilter before strings.Fields allocation: port 53 in hex is ":0035".
+		if !strings.Contains(line, ":0035") {
+			continue
+		}
+		fields := strings.Fields(line)
 		if len(fields) < 4 {
 			continue
 		}
@@ -266,20 +303,47 @@ func scanProcNetForPort53(r io.Reader, isTCP bool, ownInodes map[string]struct{}
 		if err != nil || port != 53 {
 			continue
 		}
-		// For TCP/TCP6, state "0A" is LISTEN; for UDP/UDP6, "07" is bound listening socket.
 		state := strings.ToUpper(fields[3])
 		if (isTCP && state != "0A") || (!isTCP && state != "07") {
 			continue
 		}
-		// Exclude sockets owned by Mihomo itself (field[9] is the socket inode).
-		if len(fields) >= 10 && len(ownInodes) > 0 {
-			if _, isOwn := ownInodes[fields[9]]; isOwn {
+		inode := ""
+		if len(fields) >= 10 {
+			inode = fields[9]
+		}
+		dst = append(dst, inode)
+	}
+	return dst
+}
+
+func isPort53OccupiedInProc(procRoot string, ownInodes map[string]struct{}) bool {
+	inodes := collectPort53ListenerInodes(procRoot)
+	for _, inode := range inodes {
+		if len(ownInodes) > 0 && inode != "" {
+			if _, isOwn := ownInodes[inode]; isOwn {
 				continue
 			}
 		}
 		return true
 	}
 	return false
+}
+
+func collectMihomoSocketInodesFast(procRoot, pidFile string, knownPID int) map[string]struct{} {
+	pids := map[string]struct{}{}
+	if knownPID > 0 {
+		pids[strconv.Itoa(knownPID)] = struct{}{}
+	} else if pidFile != "" {
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid := strings.TrimSpace(string(raw)); isDigits(pid) {
+				pids[pid] = struct{}{}
+			}
+		}
+	}
+	if len(pids) == 0 {
+		return collectMihomoSocketInodes(procRoot, pidFile)
+	}
+	return readSocketInodesForPIDs(procRoot, pids)
 }
 
 func collectMihomoSocketInodes(procRoot, pidFile string) map[string]struct{} {
@@ -313,6 +377,10 @@ func collectMihomoSocketInodes(procRoot, pidFile string) map[string]struct{} {
 		}
 	}
 
+	return readSocketInodesForPIDs(procRoot, pids)
+}
+
+func readSocketInodesForPIDs(procRoot string, pids map[string]struct{}) map[string]struct{} {
 	inodes := map[string]struct{}{}
 	for pid := range pids {
 		fdDir := filepath.Join(procRoot, pid, "fd")

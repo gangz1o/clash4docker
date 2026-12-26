@@ -3,6 +3,7 @@ package compiler
 import (
 	"strings"
 
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"gopkg.in/yaml.v3"
 )
 
@@ -115,11 +116,20 @@ func extractProxyNames(root *yaml.Node) []string {
 }
 
 func ensureDefaultProfilePersistence(root *yaml.Node) error {
+	// Persisting fake-ip entries into BoltDB (cache.db) grows an mmap-backed file counted in cgroup RAM.
+	// Disable store-fake-ip by default in tight-memory containers or when DNS is redir-host.
+	defaultStoreFakeIP := !memguard.IsTightMemory()
+	if dnsNode, _ := findMapValue(root, "dns"); dnsNode != nil && dnsNode.Kind == yaml.MappingNode {
+		if em, _ := findMapValue(dnsNode, "enhanced-mode"); em != nil && strings.EqualFold(strings.TrimSpace(em.Value), "redir-host") {
+			defaultStoreFakeIP = false
+		}
+	}
+
 	profileNode, _ := findMapValue(root, "profile")
 	if profileNode == nil {
 		return setMapScalar(root, "profile", map[string]any{
 			"store-selected": true,
-			"store-fake-ip":  true,
+			"store-fake-ip":  defaultStoreFakeIP,
 		})
 	}
 	if profileNode.Kind == yaml.AliasNode && profileNode.Alias != nil {
@@ -135,7 +145,7 @@ func ensureDefaultProfilePersistence(root *yaml.Node) error {
 		}
 	}
 	if _, idx := findMapValue(profileNode, "store-fake-ip"); idx < 0 {
-		if err := setMapScalar(profileNode, "store-fake-ip", true); err != nil {
+		if err := setMapScalar(profileNode, "store-fake-ip", defaultStoreFakeIP); err != nil {
 			return err
 		}
 	}

@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Check, Pencil, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Input, Select } from '@/components/ui/Field';
+import { Checkbox, Input, Select } from '@/components/ui/Field';
 import {
   NO_RESOLVE_TYPES,
   RULE_TYPES,
@@ -125,19 +125,17 @@ export function CustomRuleRow({
             </div>
             <div className="sm:col-span-2 flex items-center justify-end gap-1">
               {NO_RESOLVE_TYPES.has(type) ? (
-                <label className="inline-flex items-center gap-1 text-2xs text-ink-2 mr-1 cursor-pointer whitespace-nowrap">
-                  <input
-                    type="checkbox"
-                    checked={noResolve}
-                    onChange={(e) => setNoResolve(e.target.checked)}
-                  />
-                  no-resolve
-                </label>
+                <Checkbox
+                  checked={noResolve}
+                  onCheckedChange={setNoResolve}
+                  label={<span className="text-2xs text-ink-2 whitespace-nowrap">no-resolve</span>}
+                  className="mr-1"
+                />
               ) : null}
-              <Button size="sm" variant="primary" onClick={commitEdit} aria-label="保存行修改">
+              <Button size="icon-xs" variant="primary" onClick={commitEdit} aria-label="保存行修改" tooltip="保存">
                 <Check className="w-3.5 h-3.5" />
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setEditing(false)} aria-label="取消行修改">
+              <Button size="icon-xs" variant="ghost" onClick={() => setEditing(false)} aria-label="取消行修改" tooltip="取消">
                 <X className="w-3.5 h-3.5" />
               </Button>
             </div>
@@ -168,16 +166,16 @@ export function CustomRuleRow({
       {!readOnly ? (
         <td className="text-right">
           <div className="inline-flex items-center gap-0.5">
-            <Button size="sm" variant="ghost" disabled={index === 0} onClick={() => onMove(-1)} aria-label="上移规则">
+            <Button size="icon-xs" variant="ghost" disabled={index === 0} onClick={() => onMove(-1)} aria-label="上移规则" tooltip="上移">
               <ArrowUp className="w-3.5 h-3.5" />
             </Button>
-            <Button size="sm" variant="ghost" disabled={index === total - 1} onClick={() => onMove(1)} aria-label="下移规则">
+            <Button size="icon-xs" variant="ghost" disabled={index === total - 1} onClick={() => onMove(1)} aria-label="下移规则" tooltip="下移">
               <ArrowDown className="w-3.5 h-3.5" />
             </Button>
-            <Button size="sm" variant="ghost" onClick={startEdit} aria-label="编辑规则">
+            <Button size="icon-xs" variant="ghost" onClick={startEdit} aria-label="编辑规则" tooltip="编辑">
               <Pencil className="w-3.5 h-3.5" />
             </Button>
-            <Button size="sm" variant="ghost" onClick={onRemove} aria-label="删除规则">
+            <Button size="icon-xs" variant="ghost" onClick={onRemove} aria-label="删除规则" tooltip="删除">
               <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
             </Button>
           </div>

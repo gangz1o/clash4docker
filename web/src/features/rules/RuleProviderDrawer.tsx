@@ -1,10 +1,11 @@
-import { Check, Copy, RefreshCw, Search, X } from 'lucide-react';
+import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Field';
+import { SearchInput } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
 import { formatRelativeTime } from '@/lib/format';
@@ -148,17 +149,18 @@ export function RuleProviderDrawer({
             {meta?.url ? (
               <div className="flex items-center gap-2 text-xs text-ink-2">
                 <span className="text-quiet shrink-0">来源：</span>
-                <span className="mono truncate flex-1" title={meta.url}>
-                  {meta.url}
-                </span>
-                <button
-                  type="button"
+                <Tooltip content={meta.url}>
+                  <span className="mono truncate flex-1">{meta.url}</span>
+                </Tooltip>
+                <Button
+                  size="icon-xs"
+                  variant="ghost"
                   onClick={() => void handleCopy(meta.url ?? '', 'url')}
-                  className="shrink-0 p-1 rounded-xs text-quiet hover:text-ink hover:bg-card border-0 bg-transparent cursor-pointer"
                   aria-label="复制来源地址"
+                  tooltip="复制来源地址"
                 >
                   {copiedKey === 'url' ? <Check className="w-3.5 h-3.5 text-st-ok-tx" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
+                </Button>
               </div>
             ) : null}
           </div>
@@ -170,25 +172,12 @@ export function RuleProviderDrawer({
           ) : (
             <>
               <div className="space-y-2">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2" />
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="搜索此规则集内的域名、IP 或关键词..."
-                    className="pl-8 pr-8 h-9 text-sm"
-                  />
-                  {query ? (
-                    <button
-                      type="button"
-                      onClick={() => setQuery('')}
-                      aria-label="清空搜索"
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-xs text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  ) : null}
-                </div>
+                <SearchInput
+                  value={query}
+                  onValueChange={setQuery}
+                  placeholder="搜索此规则集内的域名、IP 或关键词..."
+                  aria-label="搜索规则集内容"
+                />
                 {meta ? (
                   <div className="flex items-center justify-between text-xs text-quiet tabular">
                     <span>

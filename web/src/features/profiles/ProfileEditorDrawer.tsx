@@ -194,7 +194,7 @@ export function ProfileEditorDrawer({
     >
       <form id="profile-editor-form" onSubmit={handleSubmit} className="space-y-4">
         {!editing ? (
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-medium text-ink">类型</span>
             <SegmentedControl options={TYPE_OPTIONS} value={type} onChange={setType} soft />
           </div>

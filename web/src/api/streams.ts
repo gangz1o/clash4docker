@@ -2,6 +2,7 @@ import { wsUrl } from '@/api/http';
 
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 30000;
+const HIDDEN_PAUSE_GRACE_MS = 5000;
 
 export function openMihomoStream<T>(
   backendId: string,
@@ -12,6 +13,7 @@ export function openMihomoStream<T>(
   let closed = false;
   let ws: WebSocket | null = null;
   let timer: number | null = null;
+  let hideTimer: number | null = null;
   let attempt = 0;
 
   const url = wsUrl(
@@ -22,6 +24,13 @@ export function openMihomoStream<T>(
     if (timer !== null) {
       window.clearTimeout(timer);
       timer = null;
+    }
+  };
+
+  const clearHideTimer = () => {
+    if (hideTimer !== null) {
+      window.clearTimeout(hideTimer);
+      hideTimer = null;
     }
   };
 
@@ -88,8 +97,19 @@ export function openMihomoStream<T>(
     if (closed) return;
     if (document.visibilityState === 'hidden') {
       clearTimer();
+      clearHideTimer();
+      // Gracefully disconnect idle background-tab WebSockets after 5s so hidden tabs
+      // stop driving per-second JSON serialization on Mihomo and glashd.
+      hideTimer = window.setTimeout(() => {
+        hideTimer = null;
+        if (!closed && document.visibilityState === 'hidden') {
+          detachAndClose();
+          onStatus?.(false);
+        }
+      }, HIDDEN_PAUSE_GRACE_MS);
       return;
     }
+    clearHideTimer();
     if (!ws || ws.readyState === WebSocket.CLOSED) {
       attempt = 0;
       connect();
@@ -113,6 +133,7 @@ export function openMihomoStream<T>(
     document.removeEventListener('visibilitychange', handleVisibility);
     window.removeEventListener('online', handleOnline);
     clearTimer();
+    clearHideTimer();
     detachAndClose();
   };
 }

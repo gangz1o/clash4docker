@@ -16,6 +16,7 @@ import (
 
 	"github.com/gangz1o/clash4docker/internal/compiler"
 	"github.com/gangz1o/clash4docker/internal/config"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"github.com/gangz1o/clash4docker/internal/mihomo"
 	"github.com/gangz1o/clash4docker/internal/netutil"
 )
@@ -281,6 +282,7 @@ func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
 		return CoreUpgradeResult{}, errors.New("Mihomo 内核更新正在进行中，请稍候")
 	}
 	defer s.releaseTask("core-upgrade")
+	defer memguard.ReleaseOSMemory()
 
 	rel, err := s.fetchLatestCoreRelease(ctx, 20*time.Second)
 	if err != nil {
@@ -359,12 +361,27 @@ func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
 	defer s.applyMu.Unlock()
 
 	opCtx := context.WithoutCancel(ctx)
+	wasRunning := s.supervisor.Status().Running
+	stoppedForSwap := false
+
+	// In tight-memory containers, stop the running Mihomo process BEFORE running `mihomo -t`
+	// on the new binary so two Mihomo processes never coexist in the same cgroup.
+	if wasRunning && memguard.IsTightMemory() {
+		s.audit.Info("core", "低内存模式：先停止旧内核再校验新内核，避免双进程内存峰值 OOM")
+		_ = s.supervisor.Stop()
+		stoppedForSwap = true
+	}
 
 	if s.store.HasRuntimeConfig() {
 		valCtx, valCancel := context.WithTimeout(opCtx, 30*time.Second)
 		err := compiler.ValidateWithMihomo(valCtx, tmpPath, s.opts.ConfigDir, s.store.ConfigFile(), s.legacyEnv.SafePaths)
 		valCancel()
 		if err != nil {
+			if stoppedForSwap {
+				rollbackCtx, rollbackCancel := context.WithTimeout(opCtx, 30*time.Second)
+				_ = s.supervisor.Start(rollbackCtx)
+				rollbackCancel()
+			}
 			return CoreUpgradeResult{}, fmt.Errorf("新内核与当前运行配置不兼容，已取消更新: %w", err)
 		}
 	}
@@ -378,10 +395,8 @@ func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
 		}
 	}
 
-	wasRunning := s.supervisor.Status().Running
-	stoppedForSwap := false
 	if err := os.Rename(tmpPath, targetPath); err != nil {
-		if wasRunning && isTextFileBusy(err) {
+		if wasRunning && !stoppedForSwap && isTextFileBusy(err) {
 			s.audit.Info("core", "目标二进制正在运行中 (ETXTBSY/EBUSY)，先停止 Mihomo 再执行替换")
 			_ = s.supervisor.Stop()
 			stoppedForSwap = true
@@ -397,6 +412,11 @@ func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
 		} else {
 			if hadExistingTarget {
 				_ = os.Remove(backupPath)
+			}
+			if stoppedForSwap {
+				rollbackCtx, rollbackCancel := context.WithTimeout(opCtx, 30*time.Second)
+				_ = s.supervisor.Start(rollbackCtx)
+				rollbackCancel()
 			}
 			return CoreUpgradeResult{}, fmt.Errorf("替换 Mihomo 内核文件失败: %w", err)
 		}

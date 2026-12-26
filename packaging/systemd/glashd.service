@@ -18,6 +18,7 @@ Environment=HOOK_DIR=/etc/glash/hooks.d
 Environment=MIHOMO_BIN=/usr/local/bin/mihomo
 Environment=PID_FILE=/run/glash-mihomo.pid
 Environment=GLASH_CORE_VARIANT=official
+# Low-RAM Linux/OpenWrt hosts can override GLASH_LOW_MEMORY / GLASH_MEM_LIMIT / MIHOMO_MEM_LIMIT in /etc/default/glash
 EnvironmentFile=-/etc/default/glash
 
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE

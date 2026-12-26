@@ -1,7 +1,7 @@
 import { Loader2, RefreshCw, Sparkles, Upload } from 'lucide-react';
-import { useRef, useState, type DragEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { Button } from '@/components/ui/Button';
-import { Field, Input, Select, Textarea } from '@/components/ui/Field';
+import { Checkbox, Field, FilePickerInput, Input, Select, Textarea } from '@/components/ui/Field';
 import { Switch } from '@/components/ui/Switch';
 import type { Profile, ProfileType, ProxyStrategy } from '@/types/glash';
 
@@ -62,7 +62,6 @@ export function ProfileEditorFields({
   onUploadFile,
   onParseLinks,
 }: ProfileEditorFieldsProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
 
   const handleDrop = (e: DragEvent) => {
@@ -147,11 +146,15 @@ export function ProfileEditorFields({
               <div className="text-xs text-quiet p-2">请先创建至少一个远程订阅或本地节点配置。</div>
             ) : (
               selectableSources.map((src) => (
-                <label key={src.id} className="flex items-center gap-2 px-2 py-1.5 rounded-xs hover:bg-canvas cursor-pointer text-xs text-ink">
-                  <input type="checkbox" checked={sourceIds.includes(src.id)} onChange={() => onToggleSource(src.id)} />
-                  <span className="font-medium truncate">{src.name}</span>
-                  <span className="text-quiet ml-auto">{src.type === 'subscription' ? '订阅' : '本地'}</span>
-                </label>
+                <div key={src.id} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xs hover:bg-canvas text-xs text-ink">
+                  <Checkbox
+                    checked={sourceIds.includes(src.id)}
+                    onCheckedChange={() => onToggleSource(src.id)}
+                    label={<span className="font-medium truncate">{src.name}</span>}
+                    className="min-w-0 flex-1"
+                  />
+                  <span className="text-quiet shrink-0">{src.type === 'subscription' ? '订阅' : '本地'}</span>
+                </div>
               ))
             )}
           </div>
@@ -174,17 +177,10 @@ export function ProfileEditorFields({
       label="YAML 配置或分享链接（支持拖拽 .yaml 文件）"
       actions={
         <div className="flex items-center gap-1">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".yaml,.yml,.txt"
-            className="hidden"
-            onChange={(e) => onUploadFile(e.target.files?.[0])}
-          />
-          <Button type="button" size="sm" variant="ghost" onClick={() => fileInputRef.current?.click()}>
+          <FilePickerInput accept=".yaml,.yml,.txt" onSelectFile={(file) => onUploadFile(file)}>
             <Upload className="w-3.5 h-3.5" />
             上传文件
-          </Button>
+          </FilePickerInput>
           <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onParseLinks}>
             <Sparkles className="w-3.5 h-3.5" />
             转换链接

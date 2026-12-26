@@ -104,6 +104,7 @@ func fetchEgressIPv4(ctx context.Context, proxyURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	defer client.CloseIdleConnections()
 	var lastErr error
 	for _, endpoint := range egressIPURLs {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -140,6 +141,7 @@ func fetchPing0Risk(ctx context.Context, proxyURL string) (RiskResult, error) {
 	if err != nil {
 		return RiskResult{RiskScore: -1}, err
 	}
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ping0GeoURL, nil)
 	if err != nil {
 		return RiskResult{RiskScore: -1}, err

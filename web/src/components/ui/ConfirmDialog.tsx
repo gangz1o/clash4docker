@@ -1,6 +1,5 @@
+import { AlertDialog } from '@base-ui/react/alert-dialog';
 import { AlertTriangle, Info, ShieldAlert } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/Button';
 
 export interface ConfirmDialogProps {
@@ -15,9 +14,6 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-const FOCUSABLE =
-  'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 export function ConfirmDialog({
   open,
   title,
@@ -29,53 +25,6 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
-  const titleId = useId();
-  const descId = useId();
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const confirmBtnRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
-    const raf = window.requestAnimationFrame(() => confirmBtnRef.current?.focus());
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onCancelRef.current();
-        return;
-      }
-      if (e.key === 'Tab' && dialogRef.current) {
-        const list = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-        if (list.length === 0) return;
-        const first = list[0];
-        const last = list[list.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        if (e.shiftKey) {
-          if (!active || active === first || !dialogRef.current.contains(active)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (!active || active === last || !dialogRef.current.contains(active)) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.cancelAnimationFrame(raf);
-      window.removeEventListener('keydown', onKeyDown, true);
-      prev?.focus?.();
-    };
-  }, [open]);
-
-  if (!open) return null;
-
   const iconTone =
     tone === 'danger'
       ? 'bg-st-err-bg text-st-err-tx border-st-err-bd'
@@ -84,62 +33,62 @@ export function ConfirmDialog({
         : 'bg-brand-wash text-brand-ink border-brand-bd';
 
   const Icon = tone === 'danger' ? ShieldAlert : tone === 'warn' ? AlertTriangle : Info;
+  const confirmVariant = tone === 'danger' ? 'danger' : 'primary';
 
-  return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <div
-        className="overlay-scrim fixed inset-0"
-        onClick={() => !busy && onCancel()}
-        aria-hidden="true"
-      />
-      <div
-        ref={dialogRef}
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={description ? descId : undefined}
-        className="surface-dialog relative z-10 w-full max-w-sm p-5 space-y-4"
-      >
-        <div className="flex items-start gap-3">
-          <span
-            className={`w-9 h-9 rounded-full border grid place-items-center shrink-0 ${iconTone}`}
-          >
-            <Icon className="w-4 h-4" />
-          </span>
-          <div className="min-w-0">
-            <h3 id={titleId} className="text-md font-semibold text-ink m-0 leading-snug">
-              {title}
-            </h3>
-            {description ? (
-              <p id={descId} className="text-sm text-ink-2 mt-1.5 mb-0 leading-relaxed">
-                {description}
-              </p>
-            ) : null}
-          </div>
-        </div>
+  return (
+    <AlertDialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onCancel();
+      }}
+    >
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className="ui-backdrop z-[70]" />
+        <AlertDialog.Viewport className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <AlertDialog.Popup className="ui-dialog-popup relative w-full max-w-sm p-5 space-y-4 outline-none">
+            <div className="flex items-start gap-3">
+              <span
+                className={`w-9 h-9 rounded-md border grid place-items-center shrink-0 ${iconTone}`}
+              >
+                <Icon className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <AlertDialog.Title className="text-md font-semibold text-ink m-0 leading-snug">
+                  {title}
+                </AlertDialog.Title>
+                {description ? (
+                  <AlertDialog.Description className="text-sm text-ink-2 mt-1.5 mb-0 leading-relaxed">
+                    {description}
+                  </AlertDialog.Description>
+                ) : null}
+              </div>
+            </div>
 
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button size="sm" variant="secondary" disabled={busy} onClick={onCancel}>
-            {cancelText}
-          </Button>
-          <button
-            ref={confirmBtnRef}
-            type="button"
-            disabled={busy}
-            onClick={onConfirm}
-            className={`inline-flex items-center justify-center h-8 px-3 text-xs font-medium rounded-sm border transition-colors cursor-pointer disabled:opacity-50 ${
-              tone === 'danger'
-                ? 'bg-st-err-bg hover:opacity-90 text-st-err-tx border-st-err-bd'
-                : tone === 'warn'
-                  ? 'bg-st-warn-bg hover:opacity-90 text-st-warn-tx border-st-warn-bd'
-                  : 'btn-primary'
-            }`}
-          >
-            {busy ? '处理中...' : confirmText}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <AlertDialog.Close
+                render={
+                  <Button size="sm" variant="secondary" disabled={busy}>
+                    {cancelText}
+                  </Button>
+                }
+              />
+              <Button
+                size="sm"
+                variant={confirmVariant}
+                disabled={busy}
+                onClick={onConfirm}
+                className={
+                  tone === 'warn'
+                    ? 'bg-st-warn-bg hover:opacity-90 text-st-warn-tx border-st-warn-bd'
+                    : undefined
+                }
+              >
+                {busy ? '处理中...' : confirmText}
+              </Button>
+            </div>
+          </AlertDialog.Popup>
+        </AlertDialog.Viewport>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
   );
 }

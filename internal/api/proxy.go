@@ -6,10 +6,51 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gangz1o/clash4docker/internal/config"
 	"github.com/gangz1o/clash4docker/internal/netutil"
 )
+
+// sharedProxyBufPool reuses 32KB copy buffers across concurrent ReverseProxy calls
+// (e.g. batch node delay probes and streaming controller endpoints) to cut GC churn.
+type proxyBufferPool struct {
+	pool sync.Pool
+}
+
+func (p *proxyBufferPool) Get() []byte {
+	if bp, ok := p.pool.Get().(*[]byte); ok && bp != nil {
+		return *bp
+	}
+	buf := make([]byte, 32*1024)
+	return buf
+}
+
+func (p *proxyBufferPool) Put(b []byte) {
+	if cap(b) < 32*1024 {
+		return
+	}
+	b = b[:32*1024]
+	p.pool.Put(&b)
+}
+
+var sharedProxyBufPool = &proxyBufferPool{}
+
+func (s *Server) initLocalReverseProxies() {
+	raw := s.svc.InternalCtl()
+	if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return
+	}
+	s.localTarget = u
+	secret := s.svc.InternalSecret()
+	s.localProxy = buildReverseProxy(u, secret, netutil.LoopbackTransport(), 0)
+	s.localStreamProxy = buildReverseProxy(u, secret, netutil.LoopbackTransport(), -1)
+}
 
 func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 	if !s.auth.isAuthenticated(r) {
@@ -37,23 +78,35 @@ func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 		upstreamPath = escapedUpstreamPath
 	}
 
+	// Fast path for local Mihomo backend: reuse pre-built ReverseProxy with zero url.Parse / struct allocations.
+	if backendID == "" || backendID == "local" {
+		if !s.svc.Supervisor().Status().Running {
+			if upstreamPath == "/version" {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"version": "glash-standby",
+					"meta":    true,
+					"standby": true,
+				})
+				return
+			}
+			writeJSONError(w, http.StatusServiceUnavailable, "本机 Mihomo 尚未启动，请先完成初始化或激活配置")
+			return
+		}
+		if s.localProxy != nil {
+			r.URL.Path = upstreamPath
+			r.URL.RawPath = escapedUpstreamPath
+			if isStreamingMihomoPath(upstreamPath) {
+				s.localStreamProxy.ServeHTTP(w, r)
+			} else {
+				s.localProxy.ServeHTTP(w, r)
+			}
+			return
+		}
+	}
+
 	targetURL, targetSecret, err := s.resolveMihomoTarget(backendID)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	// If local Mihomo is not running yet (e.g. setup standby mode), return clean standby status for /version.
-	if backendID == "local" && !s.svc.Supervisor().Status().Running {
-		if upstreamPath == "/version" {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"version": "glash-standby",
-				"meta":    true,
-				"standby": true,
-			})
-			return
-		}
-		writeJSONError(w, http.StatusServiceUnavailable, "本机 Mihomo 尚未启动，请先完成初始化或激活配置")
 		return
 	}
 
@@ -78,6 +131,15 @@ func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if s.localProxy != nil {
+		if isStreamingMihomoPath(r.URL.Path) {
+			s.localStreamProxy.ServeHTTP(w, r)
+		} else {
+			s.localProxy.ServeHTTP(w, r)
+		}
+		return
+	}
+
 	targetURL, targetSecret, err := s.resolveMihomoTarget("local")
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -88,6 +150,9 @@ func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request
 
 func (s *Server) resolveMihomoTarget(backendID string) (*url.URL, string, error) {
 	if backendID == "" || backendID == "local" {
+		if s.localTarget != nil {
+			return s.localTarget, s.svc.InternalSecret(), nil
+		}
 		raw := s.svc.InternalCtl()
 		if !strings.HasPrefix(raw, "http://") && !strings.HasPrefix(raw, "https://") {
 			raw = "http://" + raw
@@ -115,29 +180,41 @@ func (s *Server) resolveMihomoTarget(backendID string) (*url.URL, string, error)
 	return nil, "", fmt.Errorf("未找到已注册的 Mihomo 后端: %s", backendID)
 }
 
-// serveReverseProxy reuses the shared DirectTransport pool so repeated controller
-// and delay-probe requests never leak TCP pools or ephemeral goroutines.
-func serveReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, targetSecret, upstreamPath, escapedUpstreamPath string) {
-	proxy := &httputil.ReverseProxy{
-		Transport: netutil.DirectTransport(),
+func isStreamingMihomoPath(p string) bool {
+	return p == "/traffic" || p == "/memory" || p == "/logs"
+}
+
+func buildReverseProxy(target *url.URL, targetSecret string, transport http.RoundTripper, flushInterval time.Duration) *httputil.ReverseProxy {
+	authHeader := ""
+	if targetSecret != "" {
+		authHeader = "Bearer " + targetSecret
+	}
+	return &httputil.ReverseProxy{
+		Transport:     transport,
+		BufferPool:    sharedProxyBufPool,
+		FlushInterval: flushInterval,
 		Director: func(out *http.Request) {
 			out.URL.Scheme = target.Scheme
 			out.URL.Host = target.Host
 			out.Host = target.Host
-			out.URL.Path = upstreamPath
-			out.URL.RawPath = escapedUpstreamPath
 
-			// Strip glash session cookie and token query param before forwarding upstream.
+			// Strip glash session cookie before forwarding upstream.
 			out.Header.Del("Cookie")
-			q := out.URL.Query()
-			q.Del("token")
-			if targetSecret != "" && isWebSocketUpgrade(out) {
-				q.Set("token", targetSecret)
-			}
-			out.URL.RawQuery = q.Encode()
 
-			if targetSecret != "" {
-				out.Header.Set("Authorization", "Bearer "+targetSecret)
+			// Fast-path RawQuery: only allocate url.Values when removing an inbound `token`
+			// or injecting a WebSocket auth token.
+			ws := isWebSocketUpgrade(out)
+			if (targetSecret != "" && ws) || strings.Contains(out.URL.RawQuery, "token") {
+				q := out.URL.Query()
+				q.Del("token")
+				if targetSecret != "" && ws {
+					q.Set("token", targetSecret)
+				}
+				out.URL.RawQuery = q.Encode()
+			}
+
+			if authHeader != "" {
+				out.Header.Set("Authorization", authHeader)
 			} else {
 				out.Header.Del("Authorization")
 			}
@@ -146,7 +223,17 @@ func serveReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, 
 			writeJSONError(rw, http.StatusBadGateway, fmt.Sprintf("无法连接 Mihomo 后端: %v", err))
 		},
 	}
-	proxy.ServeHTTP(w, r)
+}
+
+// serveReverseProxy reuses the shared DirectTransport and BufferPool for remote backends.
+func serveReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, targetSecret, upstreamPath, escapedUpstreamPath string) {
+	var flushInterval time.Duration
+	if isStreamingMihomoPath(upstreamPath) {
+		flushInterval = -1
+	}
+	r.URL.Path = upstreamPath
+	r.URL.RawPath = escapedUpstreamPath
+	buildReverseProxy(target, targetSecret, netutil.DirectTransport(), flushInterval).ServeHTTP(w, r)
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {

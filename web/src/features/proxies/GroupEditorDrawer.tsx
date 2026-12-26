@@ -170,7 +170,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
       subtitle="可视化保存自动保留高级动态字段，持久化生效且支持恢复订阅默认"
       onClose={onClose}
       footer={
-        <div className="w-full flex items-center justify-between gap-2">
+        <div className="w-full flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             {editing ? (
               <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>

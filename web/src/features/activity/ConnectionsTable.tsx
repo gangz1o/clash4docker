@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Pause, Play, Search, Trash2 } from 'lucide-react';
+import { Pause, Play, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
@@ -6,12 +6,14 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Input } from '@/components/ui/Field';
+import { SearchInput } from '@/components/ui/Field';
 import { PillChip } from '@/components/ui/PillChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { SortableTableHead, Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { ConnectionDetailDrawer } from '@/features/activity/ConnectionDetailDrawer';
+import { ConnectionsMobileList } from '@/features/activity/ConnectionsMobileList';
 import { ConnectionsRow } from '@/features/activity/ConnectionsRow';
 import {
   FILTER_CHIPS,
@@ -76,13 +78,6 @@ export function ConnectionsTable() {
     }
   };
 
-  const renderSortIcon = (key: ConnSortKey) =>
-    sortKey !== key ? null : sortDir === 'desc' ? (
-      <ArrowDown className="w-3 h-3 inline ml-0.5" />
-    ) : (
-      <ArrowUp className="w-3 h-3 inline ml-0.5" />
-    );
-
   const closeOne = async (id: string) => {
     try {
       await mihomoApi.closeConnection(activeBackendId, id);
@@ -124,17 +119,15 @@ export function ConnectionsTable() {
               </span>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative w-56">
-                <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2" />
-                <Input
-                  aria-label="搜索连接"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="域名 / 嗅探 / IP / 规则 / 进程..."
-                  className="pl-8 h-8 text-xs"
-                />
-              </div>
+            <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+              <SearchInput
+                compact
+                aria-label="搜索连接"
+                value={query}
+                onValueChange={setQuery}
+                placeholder="域名 / 嗅探 / IP / 规则 / 进程..."
+                wrapperClassName="w-full sm:w-56"
+              />
               <Button size="sm" disabled={!canStream} onClick={() => setPaused((v) => !v)}>
                 {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                 {paused ? '继续' : '暂停'}
@@ -178,44 +171,36 @@ export function ConnectionsTable() {
             }
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>目标主机</th>
-                  <th>链路</th>
-                  <th>规则</th>
-                  <th className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort('speed')}
-                      className="bg-transparent border-0 p-0 text-xs font-medium text-quiet hover:text-ink cursor-pointer"
-                    >
-                      实时速率{renderSortIcon('speed')}
-                    </button>
-                  </th>
-                  <th className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort('traffic')}
-                      className="bg-transparent border-0 p-0 text-xs font-medium text-quiet hover:text-ink cursor-pointer"
-                    >
-                      下载 / 上传{renderSortIcon('traffic')}
-                    </button>
-                  </th>
-                  <th className="text-right">
-                    <button
-                      type="button"
-                      onClick={() => toggleSort('duration')}
-                      className="bg-transparent border-0 p-0 text-xs font-medium text-quiet hover:text-ink cursor-pointer"
-                    >
-                      时长{renderSortIcon('duration')}
-                    </button>
-                  </th>
-                  {viewMode === 'active' ? <th className="text-right">操作</th> : null}
-                </tr>
-              </thead>
-              <tbody>
+          <>
+            <ConnectionsMobileList
+              items={filtered.slice(0, MAX_RENDER)}
+              speeds={speeds}
+              isActiveView={viewMode === 'active'}
+              sortKey={sortKey}
+              sortDir={sortDir}
+              onToggleSort={toggleSort}
+              onSelect={(id) => setSelectedRef({ id, mode: viewMode })}
+              onClose={(id) => void closeOne(id)}
+            />
+            <Table wrapperClassName="hidden md:block">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>目标主机</TableHead>
+                  <TableHead>链路</TableHead>
+                  <TableHead>规则</TableHead>
+                  <SortableTableHead align="right" active={sortKey === 'speed'} direction={sortDir} onSort={() => toggleSort('speed')}>
+                    实时速率
+                  </SortableTableHead>
+                  <SortableTableHead align="right" active={sortKey === 'traffic'} direction={sortDir} onSort={() => toggleSort('traffic')}>
+                    下载 / 上传
+                  </SortableTableHead>
+                  <SortableTableHead align="right" active={sortKey === 'duration'} direction={sortDir} onSort={() => toggleSort('duration')}>
+                    时长
+                  </SortableTableHead>
+                  {viewMode === 'active' ? <TableHead className="text-right">操作</TableHead> : null}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {filtered.slice(0, MAX_RENDER).map((c) => (
                   <ConnectionsRow
                     key={c.id}
@@ -226,9 +211,9 @@ export function ConnectionsTable() {
                     onClose={() => void closeOne(c.id)}
                   />
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </>
         )}
       </Card>
 

@@ -18,7 +18,15 @@
     font-family: var(--ff-sans);
     font-size: var(--fs-base);
     line-height: var(--lh-base);
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
   }
 
   * {
@@ -54,32 +62,45 @@
     opacity: 0.88;
   }
 
+  /* Crisp Linear-style data table */
   .data-table {
     width: 100%;
     border-collapse: collapse;
     font-size: var(--fs-sm);
   }
 
+  .data-table thead tr {
+    background: color-mix(in srgb, var(--well) 55%, var(--canvas));
+  }
+
   .data-table th {
     text-align: left;
     font-size: var(--fs-xs);
     font-weight: var(--fw-medium);
-    letter-spacing: 0.02em;
+    letter-spacing: 0.01em;
     color: var(--quiet);
-    padding: 10px 14px;
+    padding: 9px 14px;
     border-bottom: 1px solid var(--line);
     white-space: nowrap;
   }
 
   .data-table td {
-    padding: 11px 14px;
+    padding: 10px 14px;
     border-bottom: 1px solid var(--line);
     color: var(--ink);
     vertical-align: middle;
   }
 
+  .data-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .data-table tbody tr {
+    transition: background 0.1s var(--ease);
+  }
+
   .data-table tbody tr:hover {
-    background: var(--shell);
+    background: color-mix(in srgb, var(--well) 60%, transparent);
   }
 
   .tabular {
@@ -91,25 +112,36 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .inspector-drawer {
-    animation: drawer-in 0.18s var(--ease) both;
-    box-shadow: var(--sh-drawer);
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Keyboard shortcut badge */
+  .kbd-hint {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    min-width: 20px;
+    padding: 0 5px;
+    border-radius: var(--r-xs);
+    border: 1px solid var(--line-strong);
+    background: var(--canvas);
+    color: var(--quiet);
+    font-family: var(--ff-mono);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-medium);
+    line-height: 1;
   }
 }
 
-@keyframes drawer-in {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .inspector-drawer {
-    animation: none !important;
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea {
+    font-size: var(--fs-input-mobile);
   }
 }

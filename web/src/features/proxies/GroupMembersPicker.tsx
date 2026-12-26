@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { useState } from 'react';
-import { Input } from '@/components/ui/Field';
+import { Button } from '@/components/ui/Button';
+import { SearchInput } from '@/components/ui/Field';
 import { PillChip } from '@/components/ui/PillChip';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import { stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
@@ -51,30 +52,15 @@ export function GroupMembersPicker({
                 <span className="truncate text-ink">{stripLeadingDecorEmoji(m)}</span>
               </span>
               <div className="flex items-center gap-0.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => move(i, -1)}
-                  aria-label="上移"
-                  className="p-1 text-ink-2 hover:text-ink bg-transparent border-0 cursor-pointer"
-                >
+                <Button size="icon-xs" variant="ghost" onClick={() => move(i, -1)} aria-label="上移" tooltip="上移">
                   <ArrowUp className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => move(i, 1)}
-                  aria-label="下移"
-                  className="p-1 text-ink-2 hover:text-ink bg-transparent border-0 cursor-pointer"
-                >
+                </Button>
+                <Button size="icon-xs" variant="ghost" onClick={() => move(i, 1)} aria-label="下移" tooltip="下移">
                   <ArrowDown className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggle(m)}
-                  aria-label="移除"
-                  className="p-1 text-st-err-tx bg-transparent border-0 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                </Button>
+                <Button size="icon-xs" variant="ghost" onClick={() => toggle(m)} aria-label="移除" tooltip="移除">
+                  <X className="w-3.5 h-3.5 text-st-err-tx" />
+                </Button>
               </div>
             </div>
           ))}
@@ -84,24 +70,14 @@ export function GroupMembersPicker({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-medium text-ink">添加节点 / 分组</span>
-          <div className="relative w-44">
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="筛选..."
-              className="h-7 pr-7 text-xs"
-            />
-            {search ? (
-              <button
-                type="button"
-                onClick={() => setSearch('')}
-                aria-label="清空筛选"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            ) : null}
-          </div>
+          <SearchInput
+            compact
+            value={search}
+            onValueChange={setSearch}
+            placeholder="筛选..."
+            aria-label="筛选节点或分组"
+            wrapperClassName="w-36 sm:w-44"
+          />
         </div>
         <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
           {candidates.map((item) => (

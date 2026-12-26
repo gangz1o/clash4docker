@@ -15,23 +15,58 @@ var (
 	directTransportOnce sync.Once
 	directTransport     *http.Transport
 
+	loopbackTransportOnce sync.Once
+	loopbackTransport     *http.Transport
+
 	proxyTransportMu sync.RWMutex
 	proxyTransports  = map[string]*http.Transport{}
 )
 
-// DirectTransport returns a shared http.Transport bypassing environment proxy settings.
+// DirectTransport returns a shared compact http.Transport bypassing environment proxy settings.
 func DirectTransport() *http.Transport {
 	directTransportOnce.Do(func() {
 		directTransport = &http.Transport{
 			Proxy:                 nil,
-			MaxIdleConns:          64,
-			MaxIdleConnsPerHost:   16,
-			IdleConnTimeout:       90 * time.Second,
+			MaxIdleConns:          16,
+			MaxIdleConnsPerHost:   6,
+			IdleConnTimeout:       30 * time.Second,
 			TLSHandshakeTimeout:   15 * time.Second,
 			ExpectContinueTimeout: 1 * time.Second,
 		}
 	})
 	return directTransport
+}
+
+// LoopbackTransport returns a dedicated lean http.Transport for local Mihomo controller calls,
+// disabling transparent Accept-Encoding gzip negotiation overhead on localhost.
+func LoopbackTransport() *http.Transport {
+	loopbackTransportOnce.Do(func() {
+		loopbackTransport = &http.Transport{
+			Proxy:                 nil,
+			DisableCompression:    true,
+			MaxIdleConns:          8,
+			MaxIdleConnsPerHost:   8,
+			IdleConnTimeout:       30 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+		}
+	})
+	return loopbackTransport
+}
+
+// CloseIdleConnections releases idle HTTP/TLS connections across all shared transports
+// to reclaim socket buffers and per-connection goroutines under memory pressure.
+func CloseIdleConnections() {
+	if directTransport != nil {
+		directTransport.CloseIdleConnections()
+	}
+	if loopbackTransport != nil {
+		loopbackTransport.CloseIdleConnections()
+	}
+	proxyTransportMu.RLock()
+	for _, tr := range proxyTransports {
+		tr.CloseIdleConnections()
+	}
+	proxyTransportMu.RUnlock()
 }
 
 // ProxyTransport returns a shared http.Transport configured for the given proxy URL.
@@ -60,14 +95,14 @@ func ProxyTransport(proxyURL string) (*http.Transport, error) {
 	}
 	tr := &http.Transport{
 		Proxy:                 http.ProxyURL(parsed),
-		MaxIdleConns:          32,
-		MaxIdleConnsPerHost:   16,
-		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConns:          12,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 	// Cap cache size to prevent unbounded growth on arbitrary user proxy strings.
-	if len(proxyTransports) > 32 {
+	if len(proxyTransports) > 12 {
 		for _, old := range proxyTransports {
 			old.CloseIdleConnections()
 		}

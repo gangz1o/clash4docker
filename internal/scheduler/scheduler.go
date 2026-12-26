@@ -59,12 +59,19 @@ func (s *Scheduler) Stop() {
 	}
 }
 
-// Sync replaces all scheduled jobs with current profiles and geodata crons.
+// CronJob defines an additional scheduled maintenance job.
+type CronJob struct {
+	Cron string
+	Fn   func()
+}
+
+// Sync replaces all scheduled jobs with current profiles, geodata, and extra maintenance crons.
 func (s *Scheduler) Sync(
 	profiles []config.Profile,
 	geodataCron string,
 	onProfileRefresh func(profileID string),
 	onGeodataRefresh func(),
+	extra ...CronJob,
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -86,5 +93,13 @@ func (s *Scheduler) Sync(
 	}
 	if strings.TrimSpace(geodataCron) != "" && ValidateCron(geodataCron) == nil && onGeodataRefresh != nil {
 		_, _ = s.cron.AddFunc(strings.TrimSpace(geodataCron), onGeodataRefresh)
+	}
+	for _, job := range extra {
+		expr := strings.TrimSpace(job.Cron)
+		if expr == "" || job.Fn == nil || ValidateCron(expr) != nil {
+			continue
+		}
+		fn := job.Fn
+		_, _ = s.cron.AddFunc(expr, fn)
 	}
 }

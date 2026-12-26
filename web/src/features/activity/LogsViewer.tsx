@@ -1,13 +1,14 @@
-import { Copy, Pause, Play, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Copy, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Input, Select } from '@/components/ui/Field';
+import { SearchInput, Select } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
+import { LogEntryRow } from '@/features/activity/LogEntryRow';
 import { useMihomoLogs } from '@/hooks/useMihomoLogs';
 import { formatRelativeTime } from '@/lib/format';
 import { copyToClipboard } from '@/lib/theme';
@@ -114,17 +115,15 @@ export function LogsViewer() {
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="relative w-48">
-            <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input
-              aria-label="搜索日志关键词"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索日志关键词..."
-              className="pl-8 h-8 text-xs"
-            />
-          </div>
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <SearchInput
+            compact
+            aria-label="搜索日志关键词"
+            value={query}
+            onValueChange={setQuery}
+            placeholder="搜索日志关键词..."
+            wrapperClassName="w-full sm:w-48"
+          />
 
           {source === 'kernel' ? (
             <>
@@ -145,10 +144,10 @@ export function LogsViewer() {
                 {paused ? '继续' : '暂停'}
               </Button>
               <Button
-                size="sm"
+                size="icon-sm"
                 variant="ghost"
                 aria-label="清空内核日志"
-                title="清空内核日志"
+                tooltip="清空内核日志"
                 onClick={kernel.clear}
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -186,25 +185,15 @@ export function LogsViewer() {
             </div>
           ) : (
             filteredKernel.map((line) => (
-              <div
+              <LogEntryRow
                 key={line.id}
-                className="group px-4 py-2 flex items-start gap-2.5 hover:bg-shell transition-colors"
-              >
-                <span className="text-quiet shrink-0">{line.receivedAt}</span>
-                <Badge variant="tag" size="xs" tone={toneFor(line.type)}>
-                  {line.type}
-                </Badge>
-                <span className="text-ink break-all flex-1">{line.payload}</span>
-                <button
-                  type="button"
-                  aria-label="复制此条日志"
-                  title="复制此条日志"
-                  onClick={() => void copyLine(`[${line.receivedAt}] [${line.type}] ${line.payload}`)}
-                  className="opacity-60 group-hover:opacity-100 text-quiet hover:text-ink bg-transparent border-0 p-0.5 cursor-pointer shrink-0"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-              </div>
+                time={line.receivedAt}
+                tag={line.type}
+                tone={toneFor(line.type)}
+                body={line.payload}
+                copyLabel="复制此条日志"
+                onCopy={() => void copyLine(`[${line.receivedAt}] [${line.type}] ${line.payload}`)}
+              />
             ))
           )
         ) : filteredAudit.length === 0 ? (
@@ -213,25 +202,16 @@ export function LogsViewer() {
           </div>
         ) : (
           filteredAudit.map((evt, i) => (
-            <div
+            <LogEntryRow
               key={`${evt.time}-${evt.category}-${i}`}
-              className="group px-4 py-2 flex items-start gap-2.5 hover:bg-shell transition-colors"
-            >
-              <span className="text-quiet shrink-0">{formatRelativeTime(evt.time)}</span>
-              <Badge variant="tag" size="xs" tone={toneFor(evt.level)}>
-                {evt.category}
-              </Badge>
-              <span className="text-ink break-all font-sans text-sm flex-1">{evt.message}</span>
-              <button
-                type="button"
-                aria-label="复制此条事件"
-                title="复制此条事件"
-                onClick={() => void copyLine(`[${evt.time}] [${evt.category}] ${evt.message}`)}
-                className="opacity-60 group-hover:opacity-100 text-quiet hover:text-ink bg-transparent border-0 p-0.5 cursor-pointer shrink-0"
-              >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
-            </div>
+              time={formatRelativeTime(evt.time)}
+              tag={evt.category}
+              tone={toneFor(evt.level)}
+              body={evt.message}
+              copyLabel="复制此条事件"
+              sansBody
+              onCopy={() => void copyLine(`[${evt.time}] [${evt.category}] ${evt.message}`)}
+            />
           ))
         )}
       </div>

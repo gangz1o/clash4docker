@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gangz1o/clash4docker/internal/config"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"gopkg.in/yaml.v3"
 )
 
@@ -37,40 +38,80 @@ func (c *Compiler) Compile(
 	overrides config.Overrides,
 	opts Options,
 ) ([]byte, error) {
+	rendered, _, err := c.CompileWithMeta(ctx, baseYAML, settings, overrides, opts)
+	return rendered, err
+}
+
+// CompileWithMeta compiles the YAML document and returns parsed RuntimeMeta extracted
+// directly from the in-memory AST before disposal, eliminating a redundant post-compile YAML parse.
+func (c *Compiler) CompileWithMeta(
+	ctx context.Context,
+	baseYAML []byte,
+	settings config.Settings,
+	overrides config.Overrides,
+	opts Options,
+) ([]byte, RuntimeMeta, error) {
+	// Release transient AST heap pages back to OS after compiling medium/large subscriptions.
+	if len(baseYAML) >= 64*1024 {
+		defer memguard.ReleaseOSMemory()
+	}
+
+	rendered, meta, err := c.renderYAML(ctx, baseYAML, settings, overrides, opts)
+	if err != nil {
+		return nil, RuntimeMeta{}, err
+	}
+
+	// AST has already been validated in-memory and gone out of scope before spawning `mihomo -t`,
+	// avoiding dual-peak memory pressure between the YAML AST and the validation child process.
+	if !opts.SkipMihomoTest {
+		if err := validatePrecheckedBytesWithMihomo(ctx, opts.MihomoBin, opts.ConfigDir, rendered, opts.SafePaths); err != nil {
+			return nil, RuntimeMeta{}, err
+		}
+	}
+	return rendered, meta, nil
+}
+
+func (c *Compiler) renderYAML(
+	ctx context.Context,
+	baseYAML []byte,
+	settings config.Settings,
+	overrides config.Overrides,
+	opts Options,
+) ([]byte, RuntimeMeta, error) {
 	doc, root, err := parseMappingDoc(baseYAML)
 	if err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 
 	if opts.EnsureDefaults {
 		if err := ensureMinimalScaffold(root); err != nil {
-			return nil, err
+			return nil, RuntimeMeta{}, err
 		}
 	}
 
 	if err := applyGeneralAndPorts(root, settings, opts.EnsureDefaults); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := applyDNS(root, settings); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := applyTUN(root, settings); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := applySniffer(root, settings); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := applySmartDefaults(root, settings.Smart); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 	if err := ApplyRuleSetBindings(root, overrides.RuleSets); err != nil {
-		return nil, err
+		return nil, RuntimeMeta{}, err
 	}
 
 	rulesToPrepend := formatCustomRules(overrides.PrependRules)
@@ -88,14 +129,56 @@ func (c *Compiler) Compile(
 	for _, part := range yamlParts {
 		_, overrideRoot, err := parseMappingDoc([]byte(part))
 		if err != nil {
-			return nil, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
+			return nil, RuntimeMeta{}, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
 		}
 		deepMergeMapping(root, overrideRoot)
 	}
 
+	if opts.EnsureDefaults {
+		// Apply memory & CPU-saving Mihomo defaults only when not explicitly overridden by user/subscription:
+		// 1) geodata-loader: memconservative cuts GeoSite resident RAM by ~30-50MB.
+		// 2) find-process-mode: off eliminates per-connection /proc scanning in container/gateway deployments
+		//    unless the config explicitly uses PROCESS-* or UID rules.
+		// 3) keep-alive-idle / keep-alive-interval: 15s reaps half-open TCP sockets faster on gateways.
+		// 4) dns.cache-algorithm: arc improves DNS cache hit rate with bounded memory under bursts.
+		if _, idx := findMapValue(root, "geodata-loader"); idx < 0 {
+			if err := setMapScalar(root, "geodata-loader", "memconservative"); err != nil {
+				return nil, RuntimeMeta{}, err
+			}
+		}
+		if _, idx := findMapValue(root, "find-process-mode"); idx < 0 && !hasProcessBasedRules(root) {
+			if err := setMapScalar(root, "find-process-mode", "off"); err != nil {
+				return nil, RuntimeMeta{}, err
+			}
+		}
+		if _, idx := findMapValue(root, "keep-alive-idle"); idx < 0 {
+			if err := setMapScalar(root, "keep-alive-idle", 15); err != nil {
+				return nil, RuntimeMeta{}, err
+			}
+		}
+		if _, idx := findMapValue(root, "keep-alive-interval"); idx < 0 {
+			if err := setMapScalar(root, "keep-alive-interval", 15); err != nil {
+				return nil, RuntimeMeta{}, err
+			}
+		}
+		if dnsNode, _ := findMapValue(root, "dns"); dnsNode != nil {
+			if dnsNode.Kind == yaml.AliasNode && dnsNode.Alias != nil {
+				dnsNode = cloneNode(dnsNode.Alias)
+				setMapValue(root, "dns", dnsNode)
+			}
+			if dnsNode.Kind == yaml.MappingNode {
+				if _, idx := findMapValue(dnsNode, "cache-algorithm"); idx < 0 {
+					if err := setMapScalar(dnsNode, "cache-algorithm", "arc"); err != nil {
+						return nil, RuntimeMeta{}, err
+					}
+				}
+			}
+		}
+	}
+
 	if opts.EnableProbeListener {
 		if err := applyProbeListener(root, opts.ProbePort); err != nil {
-			return nil, fmt.Errorf("注入隔离探测监听器失败: %w", err)
+			return nil, RuntimeMeta{}, fmt.Errorf("注入隔离探测监听器失败: %w", err)
 		}
 	}
 
@@ -106,20 +189,30 @@ func (c *Compiler) Compile(
 		_ = setMapScalar(root, "secret", settings.Secret)
 	}
 
-	rendered, err := encodeDoc(doc)
-	if err != nil {
-		return nil, fmt.Errorf("编码 YAML 失败: %w", err)
+	// Validate directly against the in-memory AST before encoding (zero extra YAML parses).
+	if !opts.RunHooks || opts.HooksDir == "" {
+		if err := validateRootBasic(root); err != nil {
+			return nil, RuntimeMeta{}, err
+		}
 	}
+
+	meta := extractRuntimeMetaFromRoot(root)
+	rendered, err := encodeDocWithHint(doc, len(baseYAML)+4096)
+	if err != nil {
+		return nil, RuntimeMeta{}, fmt.Errorf("编码 YAML 失败: %w", err)
+	}
+	doc = nil
+	root = nil
 
 	if opts.RunHooks && opts.HooksDir != "" {
 		rendered, err = runHooksOnBytes(ctx, opts.HooksDir, rendered)
 		if err != nil {
-			return nil, err
+			return nil, RuntimeMeta{}, err
 		}
 		// Re-enforce internal controller & explicit mode after hooks so hooks cannot hijack control channel.
 		doc2, root2, err := parseMappingDoc(rendered)
 		if err != nil {
-			return nil, fmt.Errorf("Hook 执行后 YAML 解析失败: %w", err)
+			return nil, RuntimeMeta{}, fmt.Errorf("Hook 执行后 YAML 解析失败: %w", err)
 		}
 		if settings.General.Mode != "" {
 			_ = setMapScalar(root2, "mode", settings.General.Mode)
@@ -128,21 +221,38 @@ func (c *Compiler) Compile(
 			_ = setMapScalar(root2, "external-controller", opts.InternalCtl)
 			_ = setMapScalar(root2, "secret", opts.InternalSecret)
 		}
-		rendered, err = encodeDoc(doc2)
+		if err := validateRootBasic(root2); err != nil {
+			return nil, RuntimeMeta{}, err
+		}
+		meta = extractRuntimeMetaFromRoot(root2)
+		rendered, err = encodeDocWithHint(doc2, len(rendered)+1024)
 		if err != nil {
-			return nil, err
+			return nil, RuntimeMeta{}, err
 		}
 	}
 
-	if err := ValidateBasic(rendered); err != nil {
-		return nil, err
+	return rendered, meta, nil
+}
+
+// hasProcessBasedRules reports whether the YAML AST contains any PROCESS-* or UID rules
+// that require Mihomo's process lookup scanner.
+func hasProcessBasedRules(root *yaml.Node) bool {
+	rulesNode, _ := findMapValue(root, "rules")
+	if rulesNode == nil || rulesNode.Kind != yaml.SequenceNode {
+		return false
 	}
-	if !opts.SkipMihomoTest {
-		if err := ValidateBytesWithMihomo(ctx, opts.MihomoBin, opts.ConfigDir, rendered, opts.SafePaths); err != nil {
-			return nil, err
+	for _, item := range rulesNode.Content {
+		if item.Kind != yaml.ScalarNode {
+			continue
+		}
+		s := strings.TrimSpace(item.Value)
+		upper := strings.ToUpper(s)
+		if strings.HasPrefix(upper, "PROCESS-") || strings.HasPrefix(upper, "UID,") ||
+			strings.Contains(upper, "(PROCESS-") || strings.Contains(upper, "(UID,") {
+			return true
 		}
 	}
-	return rendered, nil
+	return false
 }
 
 func applyGeneralAndPorts(root *yaml.Node, s config.Settings, ensureDefaults bool) error {

@@ -348,3 +348,75 @@ rules:
 		}
 	}
 }
+
+func TestCompileMemoryAndPerformanceDefaults(t *testing.T) {
+	c := New()
+	baseYAML := `
+mixed-port: 7892
+proxies:
+  - name: "HK-01"
+    type: ss
+    server: 127.0.0.1
+    port: 8388
+    cipher: aes-256-gcm
+    password: pass
+rules:
+  - GEOSITE,cn,DIRECT
+  - MATCH,DIRECT
+`
+	out, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if parsed["geodata-loader"] != "memconservative" {
+		t.Fatalf("expected default geodata-loader=memconservative, got %v", parsed["geodata-loader"])
+	}
+	if parsed["find-process-mode"] != "off" {
+		t.Fatalf("expected default find-process-mode=off when no PROCESS rules, got %v", parsed["find-process-mode"])
+	}
+	if parsed["keep-alive-idle"] != 15 || parsed["keep-alive-interval"] != 15 {
+		t.Fatalf("expected default keep-alive-idle/interval=15, got idle=%v interval=%v", parsed["keep-alive-idle"], parsed["keep-alive-interval"])
+	}
+
+	// Explicit user overrides must be respected.
+	ov := config.DefaultOverrides()
+	ov.YAMLOverride = "geodata-loader: standard\nfind-process-mode: strict\n"
+	out2, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), ov, Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile with overrides failed: %v", err)
+	}
+	var parsed2 map[string]any
+	if err := yaml.Unmarshal(out2, &parsed2); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if parsed2["geodata-loader"] != "standard" || parsed2["find-process-mode"] != "strict" {
+		t.Fatalf("user overrides must not be overwritten: loader=%v proc=%v", parsed2["geodata-loader"], parsed2["find-process-mode"])
+	}
+
+	// Configs with PROCESS-NAME rules must NOT have find-process-mode forced to off.
+	procYAML := baseYAML + "  - PROCESS-NAME,curl,DIRECT\n"
+	out3, err := c.Compile(context.Background(), []byte(procYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile with PROCESS-NAME failed: %v", err)
+	}
+	var parsed3 map[string]any
+	if err := yaml.Unmarshal(out3, &parsed3); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	if _, exists := parsed3["find-process-mode"]; exists {
+		t.Fatalf("must not force find-process-mode=off when PROCESS-NAME rules exist, got %v", parsed3["find-process-mode"])
+	}
+}

@@ -1,6 +1,8 @@
 import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/context/ToastContext';
 import {
   FlagCircle,
@@ -24,7 +26,7 @@ interface EgressInspectorPanelProps {
   onCheckPurity: (force: boolean) => void;
 }
 
-export function EgressInspectorPanel({
+export const EgressInspectorPanel = memo(function EgressInspectorPanel({
   isLocal,
   proxyRunning,
   egress,
@@ -41,11 +43,7 @@ export function EgressInspectorPanel({
   const toggleMask = () => {
     setMasked((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem(MASK_IP_KEY, next ? '1' : '0');
-      } catch {
-        // ignore
-      }
+      try { localStorage.setItem(MASK_IP_KEY, next ? '1' : '0'); } catch { /* ignore */ }
       return next;
     });
   };
@@ -74,7 +72,7 @@ export function EgressInspectorPanel({
 
   return (
     <section className="instrument-panel flex-1 flex flex-col divide-y divide-line">
-      <div className="px-5 py-3.5 flex items-center justify-between gap-2">
+      <div className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0">出口身份</h2>
           {isLocal && egress?.checkedAt ? (
@@ -86,36 +84,36 @@ export function EgressInspectorPanel({
 
         {isLocal ? (
           <div className="flex items-center gap-1">
-            <button
-              type="button"
+            <Button
+              size="icon-xs"
+              variant="ghost"
               onClick={toggleMask}
-              title={masked ? '显示完整 IP' : '脱敏隐藏 IP'}
+              tooltip={masked ? '显示完整 IP' : '脱敏隐藏 IP'}
               aria-label={masked ? '显示完整 IP' : '脱敏隐藏 IP'}
-              className="w-7 h-7 rounded-xs grid place-items-center bg-transparent hover:bg-well text-ink-2 hover:text-ink border-0 cursor-pointer"
             >
               {masked ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              size="icon-xs"
+              variant="ghost"
               disabled={loadingEgress}
               onClick={onRefreshEgress}
-              title="刷新出口探测"
+              tooltip="刷新出口探测"
               aria-label="刷新出口探测"
-              className="w-7 h-7 rounded-xs grid place-items-center bg-transparent hover:bg-well text-ink-2 hover:text-ink border-0 cursor-pointer disabled:opacity-40"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loadingEgress ? 'animate-spin' : ''}`} />
-            </button>
+            </Button>
           </div>
         ) : null}
       </div>
 
       {!isLocal ? (
-        <div className="px-5 py-8 text-sm text-quiet flex-1">
+        <div className="px-4 sm:px-5 py-8 text-sm text-quiet flex-1">
           远端 Mihomo 实例不支持由本机容器代测出口 IP，请切回「本机 Mihomo」查看双路 GeoIP 与纯净度。
         </div>
       ) : (
         <>
-          <div className="px-5 py-4 space-y-3 egress-hero-band">
+          <div className="px-4 sm:px-5 py-4 space-y-3 egress-hero-band">
             <div className="flex items-center justify-between gap-2">
               <Badge variant="tag" size="xs" tone="ok">代理出口</Badge>
               {proxyMain?.latencyMs ? (
@@ -127,30 +125,32 @@ export function EgressInspectorPanel({
 
             {loadingEgress && !proxyMain ? (
               <div className="space-y-2 py-1">
-                <div className="skeleton-bar h-7 w-48" />
-                <div className="skeleton-bar h-4 w-56" />
+                <Skeleton className="h-7 w-48" />
+                <Skeleton className="h-4 w-56" />
               </div>
             ) : proxyMain ? (
               <div className="space-y-2.5">
                 <div className="flex items-center gap-3 min-w-0">
                   <FlagCircle code={proxyMain.countryCode} size="md" />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-lg font-semibold mono tracking-[-0.02em] text-ink truncate">
+                    <div className="flex items-center gap-1">
+                      <span className="text-md sm:text-lg font-semibold mono tracking-[-0.02em] text-ink truncate">
                         {masked ? maskIP(proxyMain.ip) : proxyMain.ip}
                       </span>
-                      <button
-                        type="button"
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
                         onClick={() => void copyIP(proxyMain.ip)}
                         aria-label="复制代理 IP"
-                        className="w-6 h-6 rounded-xs grid place-items-center shrink-0 bg-transparent hover:bg-well text-ink-2 border-0 cursor-pointer"
+                        tooltip="复制代理 IP"
+                        className="h-6 w-6"
                       >
                         {copied === proxyMain.ip ? (
                           <Check className="w-3.5 h-3.5 text-brand-ink" />
                         ) : (
                           <Copy className="w-3.5 h-3.5" />
                         )}
-                      </button>
+                      </Button>
                     </div>
                     <div className="text-sm font-medium text-ink truncate mt-0.5">
                       {formatIpLocation(proxyMain) || '未知地区'}
@@ -174,18 +174,20 @@ export function EgressInspectorPanel({
                       <span className="mono font-medium text-ink truncate">
                         {masked ? maskIP(proxyV6.ip) : proxyV6.ip}
                       </span>
-                      <button
-                        type="button"
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
                         onClick={() => void copyIP(proxyV6.ip)}
                         aria-label="复制代理 IPv6"
-                        className="w-5 h-5 rounded-xs grid place-items-center shrink-0 bg-transparent hover:bg-well text-ink-2 border-0 cursor-pointer"
+                        tooltip="复制代理 IPv6"
+                        className="h-5 w-5"
                       >
                         {copied === proxyV6.ip ? (
                           <Check className="w-3 h-3 text-brand-ink" />
                         ) : (
                           <Copy className="w-3 h-3" />
                         )}
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ) : null}
@@ -197,9 +199,14 @@ export function EgressInspectorPanel({
             )}
           </div>
 
-          <div className="grid grid-cols-4 divide-x divide-line bg-shell">
-            {stackMatrix.map((item) => (
-              <div key={item.label} className="px-2.5 py-2 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-4 bg-shell">
+            {stackMatrix.map((item, idx) => (
+              <div
+                key={item.label}
+                className={`px-2.5 py-2 text-center border-line ${
+                  idx % 2 === 0 ? 'border-r' : 'sm:border-r'
+                } ${idx < 2 ? 'border-b sm:border-b-0' : ''} ${idx === 3 ? 'sm:border-r-0' : ''}`}
+              >
                 <div className="text-2xs text-quiet truncate">{item.label}</div>
                 <div
                   className={`text-xs font-medium mt-0.5 ${
@@ -212,20 +219,20 @@ export function EgressInspectorPanel({
             ))}
           </div>
 
-          <div className="px-5 py-3.5 space-y-2">
+          <div className="px-4 sm:px-5 py-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <Badge variant="tag" size="xs" tone="info">直连基线</Badge>
               <span className="text-2xs text-quiet">容器宿主机</span>
             </div>
             {directMain ? (
-              <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <FlagCircle code={directMain.countryCode} size="sm" />
-                  <span className="text-base font-medium mono text-ink truncate">
+                  <span className="text-sm sm:text-base font-medium mono text-ink truncate">
                     {masked ? maskIP(directMain.ip) : directMain.ip}
                   </span>
                 </div>
-                <span className="text-xs font-medium text-ink-2 truncate text-right">
+                <span className="text-xs font-medium text-ink-2 truncate sm:text-right pl-7 sm:pl-0">
                   {[directMain.region || directMain.country, directMain.city, directMain.org]
                     .filter(Boolean)
                     .join(' ')}
@@ -249,4 +256,4 @@ export function EgressInspectorPanel({
       )}
     </section>
   );
-}
+});

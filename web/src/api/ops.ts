@@ -1,6 +1,8 @@
 import { apiRequest, apiUrl } from '@/api/http';
 import type { Overrides, Overview } from '@/types/glash';
 import type {
+  AppUpdateInfo,
+  AppUpgradeResult,
   DNSQueryResult,
   DeviceAlias,
   NotifyChannel,
@@ -66,4 +68,19 @@ export const opsApi = {
 
   updateSmartModel: () =>
     apiRequest<Overview>(apiUrl('api/glash/maintenance/smart-model'), { method: 'POST' }),
+
+  checkAppUpdate: (force = false) =>
+    apiRequest<AppUpdateInfo>(
+      apiUrl(`api/glash/maintenance/app/check${force ? '?force=1' : ''}`),
+    ),
+
+  upgradeApp: () =>
+    apiRequest<AppUpgradeResult>(apiUrl('api/glash/maintenance/app/update'), {
+      method: 'POST',
+    }),
+
+  triggerWatchtower: () =>
+    apiRequest<AppUpgradeResult>(apiUrl('api/glash/maintenance/app/watchtower'), {
+      method: 'POST',
+    }),
 };

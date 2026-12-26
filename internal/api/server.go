@@ -3,16 +3,21 @@ package api
 import (
 	"log"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
 	"runtime/debug"
 
 	"github.com/gangz1o/clash4docker/internal/app"
 )
 
 type Server struct {
-	svc  *app.Service
-	auth *authManager
-	ui   http.Handler
-	root http.Handler
+	svc              *app.Service
+	auth             *authManager
+	ui               http.Handler
+	root             http.Handler
+	localTarget      *url.URL
+	localProxy       *httputil.ReverseProxy
+	localStreamProxy *httputil.ReverseProxy
 }
 
 func NewServer(svc *app.Service) *Server {
@@ -21,6 +26,7 @@ func NewServer(svc *app.Service) *Server {
 		auth: newAuthManager(svc.Store().LoadOrCreateSessionKey(), svc.ActiveSecret),
 		ui:   newUIHandler(),
 	}
+	s.initLocalReverseProxies()
 	s.root = s.buildRouter()
 	return s
 }
@@ -78,6 +84,9 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/maintenance/smart-model", s.handleUpdateSmartModel)
 	protected.HandleFunc("/api/glash/maintenance/core/check", s.handleCheckCoreUpdate)
 	protected.HandleFunc("/api/glash/maintenance/core/update", s.handleUpgradeCore)
+	protected.HandleFunc("/api/glash/maintenance/app/check", s.handleCheckAppUpdate)
+	protected.HandleFunc("/api/glash/maintenance/app/update", s.handleUpgradeApp)
+	protected.HandleFunc("/api/glash/maintenance/app/watchtower", s.handleTriggerWatchtower)
 	protected.HandleFunc("/api/glash/maintenance/backup", s.handleBackup)
 
 	// Diagnostics Lab, Telemetry, LAN Devices & Notifications
@@ -114,7 +123,7 @@ func (s *Server) buildRouter() http.Handler {
 		s.ui.ServeHTTP(w, r)
 	})
 
-	return withRecover(withSecurityHeaders(rootMux))
+	return withRecover(withSecurityHeaders(withGzip(rootMux)))
 }
 
 func (s *Server) requireAuth(next http.Handler) http.Handler {

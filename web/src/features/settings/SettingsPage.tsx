@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { DnsSettingsForm } from '@/features/settings/DnsSettingsForm';
@@ -150,7 +151,7 @@ export function SettingsPage({
   };
 
   if (loading && !settings) {
-    return <div className="surface-card p-6 text-sm text-quiet">正在加载持久化配置...</div>;
+    return <Card className="p-6 space-y-3"><Skeleton className="h-5 w-36" /><Skeleton className="h-24 w-full" /></Card>;
   }
 
   if (!settings) {
@@ -172,7 +173,7 @@ export function SettingsPage({
   }
 
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${isDirty && !readOnly ? 'pb-14 lg:pb-0' : ''}`}>
       <PageHeader
         title="持久化设置"
         subtitle="所有设置均落盘保存并在订阅更新时持续生效，告别繁琐的 Docker 环境变量"
@@ -189,7 +190,7 @@ export function SettingsPage({
         }
       />
 
-      <div className="overflow-x-auto pb-1">
+      <div className="overflow-x-auto no-scrollbar pb-1">
         <SegmentedControl options={TABS} value={tab} onChange={setTab} />
       </div>
 
@@ -220,10 +221,21 @@ export function SettingsPage({
       {tab === 'maintenance' ? (
         <MaintenancePanel
           settings={settings}
+          savedWatchtowerUrl={baseline?.autoUpdate?.watchtowerUrl ?? ''}
           readOnly={readOnly}
           onChange={setSettings}
           onReloadSettings={() => void loadSettings()}
         />
+      ) : null}
+
+      {isDirty && !readOnly ? (
+        <div className="lg:hidden fixed left-3 right-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-20 surface-card px-3.5 py-2.5 border-st-warn-bd flex items-center justify-between gap-2 shadow-popover">
+          <Badge tone="warn" size="xs" dot>有未保存更改</Badge>
+          <Button variant="primary" size="sm" disabled={saving} onClick={handleSave}>
+            <Save className="w-3.5 h-3.5" />
+            {saving ? '热重载中...' : '保存设置'}
+          </Button>
+        </div>
       ) : null}
 
       <ConfirmDialog

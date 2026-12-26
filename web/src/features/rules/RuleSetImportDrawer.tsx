@@ -201,14 +201,14 @@ export function RuleSetImportDrawer({
               required
               disabled={readOnly}
             />
-            <Button size="sm" variant="secondary" disabled={loadingPreview || !form.url.trim()} onClick={() => void fetchPreview(form.url)}>
+            <Button size="sm" variant="secondary" className="shrink-0" disabled={loadingPreview || !form.url.trim()} onClick={() => void fetchPreview(form.url)}>
               <Eye className="w-3.5 h-3.5" />
               预览
             </Button>
           </div>
         </Field>
 
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <Field label="Behavior">
             <Select value={form.behavior} onChange={(e) => patch({ behavior: e.target.value })} disabled={readOnly}>
               <option value="domain">domain</option>
@@ -223,7 +223,7 @@ export function RuleSetImportDrawer({
               <option value="text">text</option>
             </Select>
           </Field>
-          <Field label="更新间隔 (秒)">
+          <Field label="更新间隔 (秒)" className="col-span-2 sm:col-span-1">
             <Input type="number" value={form.interval} onChange={(e) => patch({ interval: e.target.value })} disabled={readOnly} />
           </Field>
         </div>

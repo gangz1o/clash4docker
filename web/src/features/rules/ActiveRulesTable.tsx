@@ -1,12 +1,14 @@
-import { ChevronRight, RefreshCw, Search, X } from 'lucide-react';
+import { ChevronRight, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { Input } from '@/components/ui/Field';
+import { SearchInput } from '@/components/ui/Field';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
+import { ActiveRulesMobileList } from '@/features/rules/ActiveRulesMobileList';
 import { RuleProviderDrawer } from '@/features/rules/RuleProviderDrawer';
 import { RuleProvidersCard } from '@/features/rules/RuleProvidersCard';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
@@ -149,65 +151,62 @@ export function ActiveRulesTable() {
             {query.trim() ? `匹配 ${matchedRules.length} / 共 ${rules.length} 条` : `共 ${rules.length} 条`}
             {matchedRules.length > visibleRules.length ? `，当前展示前 ${visibleRules.length} 条` : ''}）
           </div>
-          <div className="flex items-center gap-2">
-            <div className="relative w-60">
-              <Search className="w-3.5 h-3.5 text-quiet absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                value={query}
-                onChange={(e) => { setQuery(e.target.value); setVisibleLimit(INITIAL_RULES_LIMIT); }}
-                placeholder="筛选类型 / 域名 / 规则集 / 策略..."
-                className="pl-8 pr-7 h-8 text-xs"
-              />
-              {query ? (
-                <button
-                  type="button"
-                  onClick={() => { setQuery(''); setVisibleLimit(INITIAL_RULES_LIMIT); }}
-                  aria-label="清空筛选"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-quiet hover:text-ink border-0 bg-transparent cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              ) : null}
-            </div>
-            <Button size="sm" onClick={() => void load()} disabled={loading}>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <SearchInput
+              compact
+              aria-label="筛选规则"
+              value={query}
+              onValueChange={(next) => { setQuery(next); setVisibleLimit(INITIAL_RULES_LIMIT); }}
+              placeholder="筛选类型 / 域名 / 规则集 / 策略..."
+              wrapperClassName="flex-1 sm:flex-none sm:w-60"
+            />
+            <Button size="icon-sm" tooltip="刷新规则" aria-label="刷新规则" onClick={() => void load()} disabled={loading}>
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
           </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr><th>类型</th><th>匹配内容</th><th>出站策略</th></tr>
-            </thead>
-            <tbody>
-              {visibleRules.map((rule, idx) => {
-                const linkedProvider =
-                  rule.type.toLowerCase() === 'ruleset' || rule.type.toLowerCase() === 'rule-set'
-                    ? providerMap.get(rule.payload)
-                    : undefined;
-                return (
-                  <tr key={`${rule.type}-${rule.payload}-${idx}`}>
-                    <td><Badge variant="tag" size="xs" tone={linkedProvider ? 'info' : 'mute'}>{rule.type}</Badge></td>
-                    <td className="mono text-sm">
-                      {linkedProvider ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenProvider(linkedProvider)}
-                          className="inline-flex items-center gap-1.5 text-left mono text-sm text-brand-ink hover:underline border-0 bg-transparent p-0 cursor-pointer"
-                        >
-                          <span>{rule.payload}</span>
-                          <span className="text-2xs text-quiet tabular">({linkedProvider.ruleCount.toLocaleString()} 条)</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      ) : rule.payload || '-'}
-                    </td>
-                    <td><Badge tone={policyTone(rule.proxy)}>{rule.proxy}</Badge></td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <ActiveRulesMobileList
+          rules={visibleRules}
+          providerMap={providerMap}
+          onInspectProvider={(p) => handleOpenProvider(p)}
+        />
+        <Table wrapperClassName="hidden md:block">
+          <TableHeader>
+            <TableRow>
+              <TableHead>类型</TableHead>
+              <TableHead>匹配内容</TableHead>
+              <TableHead>出站策略</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visibleRules.map((rule, idx) => {
+              const linkedProvider =
+                rule.type.toLowerCase() === 'ruleset' || rule.type.toLowerCase() === 'rule-set'
+                  ? providerMap.get(rule.payload)
+                  : undefined;
+              return (
+                <TableRow key={`${rule.type}-${rule.payload}-${idx}`}>
+                  <TableCell><Badge variant="tag" size="xs" tone={linkedProvider ? 'info' : 'mute'}>{rule.type}</Badge></TableCell>
+                  <TableCell className="mono text-sm">
+                    {linkedProvider ? (
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => handleOpenProvider(linkedProvider)}
+                        className="h-auto px-1.5 py-0.5 mono text-sm text-brand-ink hover:text-brand-ink"
+                      >
+                        <span>{rule.payload}</span>
+                        <span className="text-2xs text-quiet tabular">({linkedProvider.ruleCount.toLocaleString()} 条)</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </Button>
+                    ) : rule.payload || '-'}
+                  </TableCell>
+                  <TableCell><Badge tone={policyTone(rule.proxy)}>{rule.proxy}</Badge></TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
         {matchedRules.length > visibleRules.length ? (
           <div className="px-4 py-3 border-t border-line flex justify-center">
             <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + 300)}>

@@ -85,7 +85,7 @@ func NewClient(addr, secret string) *Client {
 		secret:  secret,
 		httpClient: &http.Client{
 			Timeout:   15 * time.Second,
-			Transport: netutil.DirectTransport(),
+			Transport: netutil.LoopbackTransport(),
 		},
 	}
 }
@@ -312,6 +312,112 @@ func (c *Client) QueryDNS(ctx context.Context, name, qtype string) (DNSQueryResu
 		return DNSQueryResult{}, err
 	}
 	return res, nil
+}
+
+// SlimConnectionMetadata decodes only fields needed by background telemetry accounting,
+// cutting per-connection string allocations in half during periodic polling.
+type SlimConnectionMetadata struct {
+	SourceIP string `json:"sourceIP"`
+}
+
+// SlimConnectionItem is a minimal projection of Mihomo's /connections item for telemetry.
+type SlimConnectionItem struct {
+	ID          string                 `json:"id"`
+	Metadata    SlimConnectionMetadata `json:"metadata"`
+	Upload      int64                  `json:"upload"`
+	Download    int64                  `json:"download"`
+	Chains      []string               `json:"chains"`
+	Rule        string                 `json:"rule"`
+	RulePayload string                 `json:"rulePayload"`
+}
+
+func (c *Client) GetConnectionsSlim(ctx context.Context) ([]SlimConnectionItem, error) {
+	var items []SlimConnectionItem
+	err := c.StreamConnectionsSlim(ctx, func(item *SlimConnectionItem) {
+		cp := *item
+		if len(item.Chains) > 0 {
+			cp.Chains = append([]string(nil), item.Chains...)
+		}
+		items = append(items, cp)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// StreamConnectionsSlim decodes Mihomo's GET /connections response element-by-element
+// into a single reused SlimConnectionItem struct, avoiding multi-megabyte slice allocations
+// on high-concurrency gateways. The pointer passed to visit is reused across calls.
+func (c *Client) StreamConnectionsSlim(ctx context.Context, visit func(item *SlimConnectionItem)) error {
+	req, err := c.newRequest(ctx, http.MethodGet, "/connections", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return fmt.Errorf("GET /connections HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return decodeConnectionsSlimStream(io.LimitReader(resp.Body, 16*1024*1024), visit)
+}
+
+func decodeConnectionsSlimStream(r io.Reader, visit func(item *SlimConnectionItem)) error {
+	dec := json.NewDecoder(r)
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok || delim != '{' {
+		return fmt.Errorf("unexpected /connections JSON root token: %v", tok)
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := keyTok.(string)
+		if key != "connections" {
+			var discard json.RawMessage
+			if err := dec.Decode(&discard); err != nil {
+				return err
+			}
+			continue
+		}
+		valTok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if valTok == nil {
+			// "connections": null
+			continue
+		}
+		arrDelim, ok := valTok.(json.Delim)
+		if !ok || arrDelim != '[' {
+			return fmt.Errorf("unexpected /connections array token: %v", valTok)
+		}
+		var item SlimConnectionItem
+		for dec.More() {
+			chains := item.Chains[:0]
+			item = SlimConnectionItem{Chains: chains}
+			if err := dec.Decode(&item); err != nil {
+				return err
+			}
+			if visit != nil {
+				visit(&item)
+			}
+		}
+		// Consume closing ']'
+		if _, err := dec.Token(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c *Client) GetConnections(ctx context.Context) (ConnectionsSnapshot, error) {

@@ -3,6 +3,7 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
+import { Textarea } from '@/components/ui/Field';
 import { PillChip } from '@/components/ui/PillChip';
 import { useToast } from '@/context/ToastContext';
 import { validateYamlOverride, YAML_SNIPPETS } from '@/features/rules/customRuleHelpers';
@@ -123,13 +124,9 @@ export function YamlOverridesEditor({
         {isDirty && !readOnly ? (
           <div className="mb-3 px-3.5 py-2 rounded-sm bg-st-warn-bg border border-st-warn-bd flex items-center justify-between gap-2 text-xs text-st-warn-tx">
             <span>YAML 覆写存在未保存的改动</span>
-            <button
-              type="button"
-              onClick={onDiscard}
-              className="underline bg-transparent border-0 text-st-warn-tx cursor-pointer text-xs"
-            >
+            <Button size="xs" variant="ghost" onClick={onDiscard} className="text-st-warn-tx hover:text-st-warn-tx">
               还原至已保存版本
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -155,7 +152,7 @@ export function YamlOverridesEditor({
               <div key={i + 1}>{i + 1}</div>
             ))}
           </div>
-          <textarea
+          <Textarea
             ref={textareaRef}
             rows={14}
             spellCheck={false}
@@ -167,7 +164,7 @@ export function YamlOverridesEditor({
               if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
             }}
             placeholder={'# 可选：深度合并进最终配置（按 Tab 插入 2 空格）\nsniffer:\n  enable: true'}
-            className="flex-1 w-full py-2.5 px-3 bg-transparent text-ink placeholder:text-quiet mono text-xs leading-relaxed outline-none border-0 resize-y disabled:opacity-60"
+            className="flex-1 bg-transparent border-0 rounded-none hover:border-transparent focus:border-transparent focus:ring-0 mono text-xs resize-y"
             style={{ maxHeight: '22rem' }}
           />
         </div>

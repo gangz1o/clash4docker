@@ -2,9 +2,11 @@ import { FileText, Plus, RotateCcw, Save, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
-import { Input, Select, Textarea } from '@/components/ui/Field';
+import { Checkbox, Input, Select, Textarea } from '@/components/ui/Field';
+import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { useToast } from '@/context/ToastContext';
 import { CustomRuleRow } from '@/features/rules/CustomRuleRow';
+import { CustomRulesMobileList } from '@/features/rules/CustomRulesMobileList';
 import {
   NO_RESOLVE_TYPES,
   parseBatchRules,
@@ -197,14 +199,16 @@ export function CustomRulesEditor({
             <div className="sm:col-span-1">
               <Button variant="primary" className="w-full" onClick={addRule} aria-label="添加规则">
                 <Plus className="w-4 h-4" />
+                <span className="sm:hidden">添加规则</span>
               </Button>
             </div>
           </div>
           {NO_RESOLVE_TYPES.has(type) ? (
-            <label className="inline-flex items-center gap-2 text-xs text-ink-2 cursor-pointer">
-              <input type="checkbox" checked={noResolve} onChange={(e) => setNoResolve(e.target.checked)} />
-              <span>附加 <span className="mono">no-resolve</span>（推荐：IP/ASN/GEOIP 规则避免提前触发本地 DNS 解析）</span>
-            </label>
+            <Checkbox
+              checked={noResolve}
+              onCheckedChange={setNoResolve}
+              label={<span className="text-ink-2">附加 <span className="mono text-ink">no-resolve</span>（推荐：IP/ASN/GEOIP 规则避免提前触发本地 DNS 解析）</span>}
+            />
           ) : null}
         </div>
       ) : null}
@@ -212,12 +216,24 @@ export function CustomRulesEditor({
       {rules.length === 0 ? (
         <div className="text-sm text-quiet py-6 text-center border border-dashed border-line-strong rounded-md">暂无自定义置顶规则</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr><th>状态</th><th>规则表达式</th><th>备注</th>{!readOnly ? <th className="text-right">操作</th> : null}</tr>
-            </thead>
-            <tbody>
+        <>
+          <CustomRulesMobileList
+            rules={rules}
+            targetOptions={targetOptions}
+            readOnly={readOnly}
+            onToggle={(id) => onChange(rules.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x)))}
+            onMove={moveRule}
+            onUpdate={(next) => onChange(rules.map((x) => (x.id === next.id ? next : x)))}
+            onRemove={(id) => onChange(rules.filter((x) => x.id !== id))}
+          />
+          <Table wrapperClassName="hidden md:block">
+            <TableHeader>
+              <TableRow>
+                <TableHead>状态</TableHead><TableHead>规则表达式</TableHead><TableHead>备注</TableHead>
+                {!readOnly ? <TableHead className="text-right">操作</TableHead> : null}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rules.map((r, idx) => (
                 <CustomRuleRow
                   key={r.id}
@@ -232,9 +248,9 @@ export function CustomRulesEditor({
                   onRemove={() => onChange(rules.filter((x) => x.id !== r.id))}
                 />
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        </>
       )}
     </Card>
   );

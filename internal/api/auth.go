@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,11 +22,17 @@ const (
 	maxLoginFailuresInIP = 10
 )
 
+type cachedCookieDigest struct {
+	secret string
+	digest string
+}
+
 type authManager struct {
 	signingKey     []byte
 	getSecret      func() string
 	setupToken     string
 	trustedProxies []netip.Prefix
+	cookieCache    atomic.Pointer[cachedCookieDigest]
 
 	failMu sync.Mutex
 	fails  map[string][]time.Time
@@ -225,9 +232,15 @@ func (a *authManager) clearSessionCookie(w http.ResponseWriter, r *http.Request)
 }
 
 func (a *authManager) expectedCookieValue(secret string) string {
+	if cached := a.cookieCache.Load(); cached != nil && cached.secret == secret {
+		return cached.digest
+	}
 	mac := hmac.New(sha256.New, a.signingKey)
-	_, _ = mac.Write([]byte("glash-session:" + secret))
-	return hex.EncodeToString(mac.Sum(nil))
+	_, _ = mac.Write([]byte("glash-session:"))
+	_, _ = mac.Write([]byte(secret))
+	digest := hex.EncodeToString(mac.Sum(nil))
+	a.cookieCache.Store(&cachedCookieDigest{secret: secret, digest: digest})
+	return digest
 }
 
 func (a *authManager) clientIP(r *http.Request) string {

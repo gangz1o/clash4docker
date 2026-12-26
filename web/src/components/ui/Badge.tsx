@@ -1,4 +1,6 @@
 import type { MouseEventHandler, ReactNode } from 'react';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { cn } from '@/lib/cn';
 
 export type BadgeTone = 'ok' | 'warn' | 'err' | 'info' | 'ai' | 'mute' | 'brand';
 export type BadgeVariant = 'pill' | 'tag';
@@ -12,6 +14,7 @@ interface BadgeProps {
   children: ReactNode;
   className?: string;
   title?: string;
+  tooltip?: ReactNode;
   onClick?: MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   ariaExpanded?: boolean;
@@ -23,22 +26,21 @@ export function Badge({
   size = 'sm',
   dot = false,
   children,
-  className = '',
+  className,
   title,
+  tooltip,
   onClick,
   disabled,
   ariaExpanded,
 }: BadgeProps) {
-  const cls = [
+  const cls = cn(
     'ui-badge',
     `tone-${tone}`,
-    variant === 'tag' ? 'is-tag' : '',
-    size === 'xs' ? 'is-xs' : '',
-    onClick ? 'is-interactive' : '',
+    variant === 'tag' && 'is-tag',
+    size === 'xs' && 'is-xs',
+    onClick && 'is-interactive',
     className,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  );
 
   const content = (
     <>
@@ -47,24 +49,20 @@ export function Badge({
     </>
   );
 
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        title={title}
-        disabled={disabled}
-        aria-expanded={ariaExpanded}
-        onClick={onClick}
-        className={cls}
-      >
-        {content}
-      </button>
-    );
-  }
-
-  return (
-    <span title={title} className={cls}>
+  const tip = tooltip ?? title;
+  const el = onClick ? (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-expanded={ariaExpanded}
+      onClick={onClick}
+      className={cls}
+    >
       {content}
-    </span>
+    </button>
+  ) : (
+    <span className={cls}>{content}</span>
   );
+
+  return tip ? <Tooltip content={tip}>{el}</Tooltip> : el;
 }

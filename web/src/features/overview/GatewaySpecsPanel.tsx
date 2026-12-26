@@ -1,6 +1,8 @@
 import { ArrowUpRight, Check, Copy, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { buildPortItems, extractHost, resolveQuota } from '@/features/overview/overviewHelpers';
 import {
@@ -38,7 +40,7 @@ interface GatewaySpecsPanelProps {
   onOpenTunSettings?: () => void;
 }
 
-export function GatewaySpecsPanel({
+export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
   activeProfile,
   readOnly,
   isLocal,
@@ -100,7 +102,7 @@ export function GatewaySpecsPanel({
 
   return (
     <section className="instrument-panel flex-1 flex flex-col justify-between divide-y divide-line">
-      <div className="px-5 py-3.5 space-y-2.5">
+      <div className="px-4 sm:px-5 py-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
@@ -126,33 +128,24 @@ export function GatewaySpecsPanel({
           </div>
 
           {isLocal ? (
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               {!readOnly && activeProfile?.type === 'subscription' ? (
-                <button
-                  type="button"
-                  disabled={busyRefresh}
-                  onClick={onRefreshSub}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-ink hover:text-brand-ink bg-transparent border-0 p-0 cursor-pointer disabled:opacity-40"
-                >
+                <Button size="xs" variant="ghost" disabled={busyRefresh} onClick={onRefreshSub}>
                   <RefreshCw className={`w-3 h-3 ${busyRefresh ? 'animate-spin' : ''}`} />
                   更新
-                </button>
+                </Button>
               ) : null}
-              <button
-                type="button"
-                onClick={() => onNavigate('profiles')}
-                className="inline-flex items-center gap-0.5 text-xs font-medium text-brand-ink hover:underline bg-transparent border-0 p-0 cursor-pointer"
-              >
+              <Button size="xs" variant="ghost" onClick={() => onNavigate('profiles')} className="text-brand-ink hover:text-brand-ink">
                 订阅
                 <ArrowUpRight className="w-3.5 h-3.5" />
-              </button>
+              </Button>
             </div>
           ) : null}
         </div>
 
         {quota ? (
           <div className="space-y-1.5 pt-0.5">
-            <div className="flex items-center justify-between text-xs tabular">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs tabular">
               <span className="text-ink font-medium">
                 剩余 {formatBytes(remaining)}
                 <span className="text-quiet font-normal"> / {formatBytes(quota.total)}</span>
@@ -177,15 +170,15 @@ export function GatewaySpecsPanel({
             key={item.label}
             type="button"
             onClick={() => onNavigate(item.target)}
-            className="px-3.5 py-3 text-left bg-transparent hover:bg-shell border-0 cursor-pointer transition-colors"
+            className="px-2.5 py-2.5 sm:px-3.5 sm:py-3 text-left bg-transparent hover:bg-shell border-0 cursor-pointer transition-colors"
           >
-            <div className="text-xs font-medium text-ink-2">{item.label}</div>
-            <div className={`text-lg font-semibold tabular mt-0.5 ${item.accent}`}>{item.value}</div>
+            <div className="text-2xs sm:text-xs font-medium text-ink-2">{item.label}</div>
+            <div className={`text-md sm:text-lg font-semibold tabular mt-0.5 ${item.accent}`}>{item.value}</div>
           </button>
         ))}
       </div>
 
-      <div className="px-5 py-3.5 space-y-2.5">
+      <div className="px-4 sm:px-5 py-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="tag" size="xs" tone={allowLan ? 'ok' : 'mute'}>
             LAN {allowLan ? '开放' : allowLan === false ? '仅本机' : '--'}
@@ -216,25 +209,25 @@ export function GatewaySpecsPanel({
         </div>
 
         {portItems.length > 0 ? (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 pt-2 border-t border-line">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pt-2 border-t border-line">
             {portItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => void handleCopy(item.key, item.copy)}
-                title={`点击复制 ${item.copy}`}
-                className="flex items-center justify-between gap-2 py-1 px-1.5 -mx-1.5 rounded-xs bg-transparent hover:bg-well border-0 cursor-pointer text-left transition-colors"
-              >
-                <span className="text-xs font-medium text-ink-2 shrink-0">{item.label}</span>
-                <span className="inline-flex items-center gap-1.5 min-w-0">
-                  <span className="text-xs mono font-medium text-ink truncate">{item.display}</span>
-                  {copiedKey === item.key ? (
-                    <Check className="w-3.5 h-3.5 text-brand-ink shrink-0" />
-                  ) : (
-                    <Copy className="w-3 h-3 text-quiet shrink-0" />
-                  )}
-                </span>
-              </button>
+              <Tooltip key={item.key} content={`点击复制 ${item.copy}`}>
+                <button
+                  type="button"
+                  onClick={() => void handleCopy(item.key, item.copy)}
+                  className="flex items-center justify-between gap-2 py-1 px-1.5 -mx-1.5 rounded-xs bg-transparent hover:bg-well border-0 cursor-pointer text-left transition-colors"
+                >
+                  <span className="text-xs font-medium text-ink-2 shrink-0">{item.label}</span>
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs mono font-medium text-ink truncate">{item.display}</span>
+                    {copiedKey === item.key ? (
+                      <Check className="w-3.5 h-3.5 text-brand-ink shrink-0" />
+                    ) : (
+                      <Copy className="w-3 h-3 text-quiet shrink-0" />
+                    )}
+                  </span>
+                </button>
+              </Tooltip>
             ))}
           </div>
         ) : (
@@ -245,4 +238,4 @@ export function GatewaySpecsPanel({
       </div>
     </section>
   );
-}
+});

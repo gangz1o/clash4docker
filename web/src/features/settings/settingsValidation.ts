@@ -68,6 +68,14 @@ export function validateSettings(settings: Settings): string[] {
     errors.push('GitHub 加速镜像前缀必须以 http:// 或 https:// 开头');
   }
 
+  if (settings.autoUpdate?.cron && !isValidCron(settings.autoUpdate.cron)) {
+    errors.push('自动更新 Cron 格式无效，请输入标准 5 段 Cron（如 0 4 * * *）');
+  }
+
+  if (settings.autoUpdate?.watchtowerUrl?.trim() && !isValidHttpUrl(settings.autoUpdate.watchtowerUrl)) {
+    errors.push('Watchtower HTTP API 地址必须以 http:// 或 https:// 开头');
+  }
+
   for (const b of settings.remoteBackends ?? []) {
     if (!b.name.trim()) {
       errors.push('远端实例名称不能为空');

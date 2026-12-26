@@ -1,10 +1,13 @@
-import { Loader2, Pencil, RotateCcw } from 'lucide-react';
+import { Pencil, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { DelayPill } from '@/components/ui/DelayPill';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
+import { AllNodesMobileList, type UnifiedNodeRow } from '@/features/proxies/AllNodesMobileList';
 import { protocolBadgeTone, protocolLabel, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -26,17 +29,6 @@ interface AllNodesTableProps {
   onRestoreDeleted: (name: string) => void;
 }
 
-interface UnifiedRow {
-  name: string;
-  type: string;
-  server: string;
-  port: number;
-  udp?: boolean;
-  source: 'custom' | 'config' | 'runtime';
-  editable?: ProxyItemSummary;
-  runtime?: ProxyNode;
-}
-
 export function AllNodesTable({
   proxies,
   allProxies,
@@ -52,8 +44,8 @@ export function AllNodesTable({
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   useEffect(() => setVisibleLimit(PAGE_SIZE), [search]);
 
-  const rows = useMemo<UnifiedRow[]>(() => {
-    const map = new Map<string, UnifiedRow>();
+  const rows = useMemo<UnifiedNodeRow[]>(() => {
+    const map = new Map<string, UnifiedNodeRow>();
     for (const p of proxies) {
       const rt = allProxies[p.name];
       map.set(p.name, {
@@ -96,84 +88,76 @@ export function AllNodesTable({
   return (
     <div className="space-y-3">
       <Card className="p-0 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>节点名称（{filtered.length}）</th>
-                <th>协议</th>
-                <th>服务器与端口</th>
-                <th>延迟</th>
-                <th>状态</th>
-                {canEdit ? <th className="text-right">操作</th> : null}
-              </tr>
-            </thead>
-            <tbody>
-              {visibleRows.map((item) => {
-                const lastHist = item.runtime?.history?.slice(-1)[0]?.delay;
-                const d = delays[item.name] !== undefined ? delays[item.name] : lastHist;
-                const isTesting = Boolean(testingNodes[item.name]);
-                const delayCls = isTesting
-                  ? 'is-testing'
-                  : d !== undefined && d > 0
-                    ? d < 260 ? 'is-fast' : d < 450 ? 'is-warn' : 'is-err'
-                    : d === 0 ? 'is-err' : 'is-idle';
+        <AllNodesMobileList
+          rows={visibleRows}
+          totalCount={filtered.length}
+          delays={delays}
+          testingNodes={testingNodes}
+          canEdit={canEdit}
+          onTestNode={onTestNode}
+          onEdit={onEdit}
+        />
+        <Table wrapperClassName="hidden md:block">
+          <TableHeader>
+            <TableRow>
+              <TableHead>节点名称（{filtered.length}）</TableHead>
+              <TableHead>协议</TableHead>
+              <TableHead>服务器与端口</TableHead>
+              <TableHead>延迟</TableHead>
+              <TableHead>状态</TableHead>
+              {canEdit ? <TableHead className="text-right">操作</TableHead> : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visibleRows.map((item) => {
+              const lastHist = item.runtime?.history?.slice(-1)[0]?.delay;
+              const d = delays[item.name] !== undefined ? delays[item.name] : lastHist;
+              const isTesting = Boolean(testingNodes[item.name]);
 
-                return (
-                  <tr key={item.name}>
-                    <td className="font-medium text-ink">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ProxyAvatar name={item.name} nodeType={item.type} size="sm" interactive />
-                        <span className="truncate" title={item.name}>{stripLeadingDecorEmoji(item.name)}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-1.5">
-                        <Badge variant="tag" size="xs" tone={protocolBadgeTone(item.type)}>{protocolLabel(item.type)}</Badge>
-                        {item.udp ? <Badge variant="tag" size="xs" tone="mute">UDP</Badge> : null}
-                      </div>
-                    </td>
-                    <td className="mono text-xs text-ink-2">{item.server ? `${item.server}:${item.port}` : '-'}</td>
-                    <td>
-                      <button type="button" onClick={() => onTestNode(item.name)} className={`delay-pill ${delayCls}`} title="点击测速">
-                        {isTesting ? (
-                          <><Loader2 className="w-3 h-3 animate-spin" />测速中</>
-                        ) : d !== undefined && d > 0 ? (
-                          <><span className="delay-dot" />{d} ms</>
-                        ) : d === 0 ? (
-                          <><span className="delay-dot" />超时</>
-                        ) : (
-                          <span>测速</span>
-                        )}
-                      </button>
-                    </td>
-                    <td>
-                      {item.source === 'custom' ? (
-                        <Badge variant="tag" size="xs" tone="ai">已自定义</Badge>
-                      ) : item.source === 'runtime' ? (
-                        <Badge variant="tag" size="xs" tone="info">Provider / 运行态</Badge>
+              return (
+                <TableRow key={item.name}>
+                  <TableCell className="font-medium text-ink">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProxyAvatar name={item.name} nodeType={item.type} size="sm" interactive showTooltip={false} />
+                      <span className="truncate">{stripLeadingDecorEmoji(item.name)}</span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="tag" size="xs" tone={protocolBadgeTone(item.type)}>{protocolLabel(item.type)}</Badge>
+                      {item.udp ? <Badge variant="tag" size="xs" tone="mute">UDP</Badge> : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="mono text-xs text-ink-2">{item.server ? `${item.server}:${item.port}` : '-'}</TableCell>
+                  <TableCell>
+                    <DelayPill delay={d} testing={isTesting} tooltip={false} onClick={() => onTestNode(item.name)} />
+                  </TableCell>
+                  <TableCell>
+                    {item.source === 'custom' ? (
+                      <Badge variant="tag" size="xs" tone="ai">已自定义</Badge>
+                    ) : item.source === 'runtime' ? (
+                      <Badge variant="tag" size="xs" tone="info">Provider / 运行态</Badge>
+                    ) : (
+                      <Badge variant="tag" size="xs" tone="ok">订阅默认</Badge>
+                    )}
+                  </TableCell>
+                  {canEdit ? (
+                    <TableCell className="text-right">
+                      {item.editable ? (
+                        <Button size="sm" variant="ghost" onClick={() => onEdit(item.editable!)}>
+                          <Pencil className="w-3.5 h-3.5" />
+                          编辑
+                        </Button>
                       ) : (
-                        <Badge variant="tag" size="xs" tone="ok">订阅默认</Badge>
+                        <span className="text-2xs text-quiet">外部托管</span>
                       )}
-                    </td>
-                    {canEdit ? (
-                      <td className="text-right">
-                        {item.editable ? (
-                          <Button size="sm" variant="ghost" onClick={() => onEdit(item.editable!)}>
-                            <Pencil className="w-3.5 h-3.5" />
-                            编辑
-                          </Button>
-                        ) : (
-                          <span className="text-2xs text-quiet">外部托管</span>
-                        )}
-                      </td>
-                    ) : null}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </TableCell>
+                  ) : null}
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
         {remaining > 0 ? (
           <div className="px-4 py-3 border-t border-line flex items-center justify-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}>

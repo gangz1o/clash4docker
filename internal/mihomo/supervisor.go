@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/gangz1o/clash4docker/internal/memguard"
 )
 
 const (
@@ -191,7 +193,7 @@ func (s *Supervisor) startInternal(ctx context.Context, reason string, isAutoRes
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout = io.MultiWriter(os.Stdout, s.stderr)
 	cmd.Stderr = io.MultiWriter(os.Stderr, s.stderr)
-	env := os.Environ()
+	env := memguard.MihomoEnv(os.Environ())
 	if s.cfg.SafePaths != "" {
 		env = append(env, "SAFE_PATHS="+s.cfg.SafePaths)
 	}
@@ -524,15 +526,28 @@ func (r *stderrRing) Reset() {
 func (r *stderrRing) Write(p []byte) (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, b := range p {
-		if b == '\n' {
-			r.pushLineLocked(strings.TrimRight(r.partial.String(), "\r"))
-			r.partial.Reset()
-			continue
+	rem := p
+	for len(rem) > 0 {
+		nl := bytes.IndexByte(rem, '\n')
+		if nl < 0 {
+			if space := 1024 - r.partial.Len(); space > 0 {
+				if len(rem) > space {
+					rem = rem[:space]
+				}
+				r.partial.Write(rem)
+			}
+			break
 		}
-		if r.partial.Len() < 1024 {
-			r.partial.WriteByte(b)
+		chunk := rem[:nl]
+		if space := 1024 - r.partial.Len(); space > 0 && len(chunk) > 0 {
+			if len(chunk) > space {
+				chunk = chunk[:space]
+			}
+			r.partial.Write(chunk)
 		}
+		r.pushLineLocked(strings.TrimRight(r.partial.String(), "\r"))
+		r.partial.Reset()
+		rem = rem[nl+1:]
 	}
 	return len(p), nil
 }

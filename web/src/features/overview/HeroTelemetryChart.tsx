@@ -100,7 +100,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
 
   return (
     <div>
-      <div className="grid grid-cols-[58px_minmax(0,1fr)] gap-2.5 items-stretch">
+      <div className="grid grid-cols-[46px_minmax(0,1fr)] sm:grid-cols-[58px_minmax(0,1fr)] gap-1.5 sm:gap-2.5 items-stretch">
         <div className="flex flex-col justify-between text-right text-2xs mono text-quiet py-1 select-none">
           <span>{formatY(maxVal)}</span>
           <span>{formatY(maxVal / 2)}</span>
@@ -123,7 +123,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
         >
           <svg
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="w-full h-[180px] block overflow-visible"
+            className="w-full h-[148px] sm:h-[180px] block overflow-visible"
             preserveAspectRatio="none"
             aria-label="实时遥测曲线"
           >

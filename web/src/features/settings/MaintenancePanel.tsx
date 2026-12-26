@@ -1,18 +1,20 @@
 import { Download, Globe, RotateCcw, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { Field, Input } from '@/components/ui/Field';
+import { Field, FilePickerInput, Input } from '@/components/ui/Field';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
+import { AppMaintenanceCard } from '@/features/settings/AppMaintenanceCard';
 import { CoreMaintenanceCard } from '@/features/settings/CoreMaintenanceCard';
 import { formatRelativeTime } from '@/lib/format';
 import type { Settings } from '@/types/glash';
 
 interface MaintenancePanelProps {
   settings: Settings;
+  savedWatchtowerUrl?: string;
   readOnly: boolean;
   onChange: (next: Settings) => void;
   onReloadSettings?: () => void;
@@ -20,6 +22,7 @@ interface MaintenancePanelProps {
 
 export function MaintenancePanel({
   settings,
+  savedWatchtowerUrl = '',
   readOnly,
   onChange,
   onReloadSettings,
@@ -29,7 +32,6 @@ export function MaintenancePanel({
   const [busy, setBusy] = useState('');
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleUpdateGeo = async () => {
     setBusy('geo');
@@ -94,6 +96,12 @@ export function MaintenancePanel({
 
   return (
     <div className="space-y-4">
+      <AppMaintenanceCard
+        settings={settings}
+        savedWatchtowerUrl={savedWatchtowerUrl}
+        readOnly={readOnly}
+        onChange={onChange}
+      />
       <CoreMaintenanceCard readOnly={readOnly} />
 
       <Card>
@@ -152,27 +160,14 @@ export function MaintenancePanel({
             导出控制面备份
           </Button>
           {!readOnly ? (
-            <>
-              <Button
-                size="sm"
-                disabled={busy === 'import'}
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload className="w-3.5 h-3.5" />
-                {busy === 'import' ? '导入中...' : '导入备份'}
-              </Button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) setPendingImportFile(file);
-                  e.target.value = '';
-                }}
-              />
-            </>
+            <FilePickerInput
+              accept="application/json"
+              disabled={busy === 'import'}
+              onSelectFile={(file) => setPendingImportFile(file)}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {busy === 'import' ? '导入中...' : '导入备份'}
+            </FilePickerInput>
           ) : null}
           <Button
             size="sm"

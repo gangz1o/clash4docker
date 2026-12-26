@@ -1,7 +1,6 @@
 import { Upload } from 'lucide-react';
-import { useRef, useState, type DragEvent } from 'react';
-import { Button } from '@/components/ui/Button';
-import { Field, Input, Select, Textarea } from '@/components/ui/Field';
+import { useState, type DragEvent } from 'react';
+import { Field, FilePickerInput, Input, Select, Textarea } from '@/components/ui/Field';
 import type { ProfileType } from '@/types/glash';
 
 interface SetupSourceFieldsProps {
@@ -34,7 +33,6 @@ export function SetupSourceFields({
   onLoadFile,
 }: SetupSourceFieldsProps) {
   const [dragging, setDragging] = useState(false);
-  const fileRef = useRef<HTMLInputElement | null>(null);
 
   if (profileType === 'subscription') {
     return (
@@ -85,23 +83,10 @@ export function SetupSourceFields({
       label="Mihomo YAML 配置内容"
       hint="支持直接粘贴或将 .yaml / .yml 文件拖拽至下方输入框"
       actions={
-        <>
-          <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}>
-            <Upload className="w-3.5 h-3.5" />
-            选择 .yaml 文件
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".yaml,.yml,text/yaml,text/plain"
-            className="hidden"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onLoadFile(file);
-              e.target.value = '';
-            }}
-          />
-        </>
+        <FilePickerInput accept=".yaml,.yml,text/yaml,text/plain" onSelectFile={onLoadFile}>
+          <Upload className="w-3.5 h-3.5" />
+          选择 .yaml 文件
+        </FilePickerInput>
       }
     >
       <div

@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 	"strconv"
@@ -67,6 +68,8 @@ func ApplyProxyAndGroupOverrides(root *yaml.Node, ov config.Overrides) error {
 }
 
 // ExtractInventory parses ordered proxies and proxy-groups from the compiled YAML.
+// Uses top-level YAML slicing to skip unrelated sections (e.g. tens of thousands of rules)
+// and reuses a single encoding buffer without cloning AST nodes.
 func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, error) {
 	inv := Inventory{
 		Proxies:        []ProxyItemSummary{},
@@ -77,12 +80,16 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 	if len(compiledYAML) == 0 {
 		return inv, nil
 	}
-	_, root, err := parseMappingDoc(compiledYAML)
+	_, root, err := parseSelectedMappingDoc(compiledYAML, "proxies", "proxy-groups")
 	if err != nil {
 		return inv, err
 	}
 
+	var encBuf bytes.Buffer
+	encBuf.Grow(1024)
+
 	if proxiesNode, _ := findMapValue(root, "proxies"); proxiesNode != nil && proxiesNode.Kind == yaml.SequenceNode {
+		inv.Proxies = make([]ProxyItemSummary, 0, len(proxiesNode.Content))
 		for _, item := range proxiesNode.Content {
 			if item.Kind != yaml.MappingNode {
 				continue
@@ -91,20 +98,21 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 			if name == "" {
 				continue
 			}
-			rawItem, _ := encodeMappingNode(item)
+			rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
 			_, isCustom := ov.ProxyPatches[name]
 			inv.Proxies = append(inv.Proxies, ProxyItemSummary{
 				Name:       name,
 				Type:       readStrKey(item, "type"),
 				Server:     readStrKey(item, "server"),
 				Port:       readIntKey(item, "port"),
-				YAML:       strings.TrimSpace(string(rawItem)),
+				YAML:       rawItem,
 				Customized: isCustom,
 			})
 		}
 	}
 
 	if groupsNode, _ := findMapValue(root, "proxy-groups"); groupsNode != nil && groupsNode.Kind == yaml.SequenceNode {
+		inv.Groups = make([]GroupItemSummary, 0, len(groupsNode.Content))
 		for _, item := range groupsNode.Content {
 			if item.Kind != yaml.MappingNode {
 				continue
@@ -113,7 +121,7 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 			if name == "" || name == ProbeGroupName {
 				continue
 			}
-			rawItem, _ := encodeMappingNode(item)
+			rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
 			_, isPatched := ov.GroupPatches[name]
 			isCustom := isPatched || len(ov.GroupMemberAdds[name]) > 0 || len(ov.GroupMemberRemovals[name]) > 0
 			inv.Groups = append(inv.Groups, GroupItemSummary{
@@ -124,7 +132,7 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 				URL:        readStrKey(item, "url"),
 				Interval:   readRawIntKey(item, "interval"),
 				Tolerance:  readRawIntKey(item, "tolerance"),
-				YAML:       strings.TrimSpace(string(rawItem)),
+				YAML:       rawItem,
 				Customized: isCustom,
 			})
 		}
@@ -395,8 +403,24 @@ func ReplaceMemberInGroupYAML(groupYAML, oldName, newName string) (string, bool,
 }
 
 func encodeMappingNode(node *yaml.Node) ([]byte, error) {
-	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{cloneNode(node)}}
+	// yaml.Encoder.Encode is read-only; no cloneNode deep copy is needed.
+	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{node}}
 	return encodeDoc(doc)
+}
+
+func encodeMappingNodeToBuf(buf *bytes.Buffer, node *yaml.Node) (string, error) {
+	buf.Reset()
+	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{node}}
+	enc := yaml.NewEncoder(buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(doc); err != nil {
+		_ = enc.Close()
+		return "", err
+	}
+	if err := enc.Close(); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(buf.String()), nil
 }
 
 func readStrKey(mapping *yaml.Node, key string) string {
