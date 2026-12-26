@@ -23,7 +23,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/selfupdate"
 )
 
-var version = "3.3.0"
+var version = "3.4.0"
 
 func main() {
 	// Fast-path healthcheck / version before initializing HTTP stack or extra runtime threads
