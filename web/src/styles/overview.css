@@ -30,6 +30,19 @@
       var(--card);
   }
 
+  .flag-rect {
+    border-radius: calc(var(--r-xs) * 0.45);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .flag-rect-xs { width: 15px; height: 11px; }
+  .flag-rect-sm { width: 18px; height: 13px; }
+  .flag-rect-md { width: 24px; height: 18px; }
+
   .skeleton-bar {
     border-radius: var(--r-xs);
     background: linear-gradient(

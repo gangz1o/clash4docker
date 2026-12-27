@@ -7,6 +7,12 @@ import { defineConfig, type Plugin } from 'vite';
 
 const ISO_FLAG_RE = /^[a-z]{2}\.svg$/;
 const PRECOMPRESS_EXT_RE = /\.(js|css|svg|html|webmanifest)$/i;
+const RECT_FLAG_CODES = new Set([
+  'cn', 'hk', 'tw', 'mo', 'jp', 'kr', 'sg', 'us', 'ca', 'gb', 'de', 'fr', 'nl', 'eu', 'au', 'nz',
+  'in', 'ru', 'br', 'ar', 'mx', 'cl', 'co', 'my', 'th', 'vn', 'ph', 'id', 'ae', 'tr', 'il', 'sa',
+  'za', 'eg', 'ng', 'ch', 'se', 'no', 'fi', 'dk', 'ie', 'it', 'es', 'pt', 'pl', 'at', 'be', 'cz',
+  'lu', 'ua', 'gr', 'hu', 'ro', 'bg', 'is', 'pk', 'kz', 'bd', 'kh', 'la', 'mm', 'np', 'lk', 'uy',
+]);
 
 function precompressEmbeddedAssets(): Plugin {
   let outDir = path.resolve(__dirname, 'dist');
@@ -75,9 +81,52 @@ function bundleCircleFlags(): Plugin {
   };
 }
 
+function ensureSvgDimensions(raw: string): string {
+  // Firefox requires explicit width/height on SVG <img> for reliable CanvasRenderingContext2D.drawImage.
+  if (/<svg\b[^>]*\bwidth=/.test(raw)) return raw;
+  return raw.replace('<svg ', '<svg width="640" height="480" ');
+}
+
+function bundleRectFlags(): Plugin {
+  const srcDir = path.resolve(__dirname, 'node_modules/flag-icons/flags/4x3');
+  let outDir = path.resolve(__dirname, 'dist');
+
+  return {
+    name: 'bundle-rect-flags',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    configureServer(server) {
+      server.middlewares.use('/flags-rect', (req, res, next) => {
+        const clean = path.basename((req.url ?? '').split('?')[0]);
+        if (!ISO_FLAG_RE.test(clean)) return next();
+        const filePath = path.join(srcDir, clean);
+        if (!fs.existsSync(filePath)) return next();
+        res.setHeader('Content-Type', 'image/svg+xml');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.end(ensureSvgDimensions(fs.readFileSync(filePath, 'utf8')));
+      });
+    },
+    closeBundle() {
+      if (!fs.existsSync(srcDir) || !fs.existsSync(outDir)) return;
+      const targetDir = path.join(outDir, 'flags-rect');
+      fs.mkdirSync(targetDir, { recursive: true });
+      for (const code of RECT_FLAG_CODES) {
+        const src = path.join(srcDir, `${code}.svg`);
+        if (fs.existsSync(src)) {
+          fs.writeFileSync(
+            path.join(targetDir, `${code}.svg`),
+            ensureSvgDimensions(fs.readFileSync(src, 'utf8')),
+          );
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), bundleCircleFlags(), precompressEmbeddedAssets()],
+  plugins: [react(), tailwindcss(), bundleCircleFlags(), bundleRectFlags(), precompressEmbeddedAssets()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

@@ -178,7 +178,7 @@ func acceptsGzip(r *http.Request) bool {
 }
 
 func setAssetCacheControl(w http.ResponseWriter, clean string) {
-	if strings.HasPrefix(clean, "assets/") || strings.HasPrefix(clean, "flags/") {
+	if strings.HasPrefix(clean, "assets/") || strings.HasPrefix(clean, "flags/") || strings.HasPrefix(clean, "flags-rect/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "public, max-age=3600")

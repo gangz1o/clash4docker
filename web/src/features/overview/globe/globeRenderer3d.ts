@@ -1,5 +1,7 @@
-import { arcColor, drawBeaconCore, drawLabelPill, makeArcHit, makeBeaconHit, pickBestHit, type HitEntry } from '@/features/overview/globe/globeDrawUtils';
-import { latLonToVec3, project3D, rotateVec3, sampleGreatCircle3D, type Projected3D, type Vec3 } from '@/features/overview/globe/globeProjection';
+import { drawGlobeBackdrop3D } from '@/features/overview/globe/globeBackdrop3d';
+import { drawCountryBorders3D } from '@/features/overview/globe/globeCountriesDraw';
+import { arcColor, beaconColor, drawBeaconCore, drawFlagPill, drawSecondaryFlagPills, makeArcHit, makeBeaconHit, pickBestHit, type HitEntry, type LabelRect } from '@/features/overview/globe/globeDrawUtils';
+import { latLonToVec3, makeTrig3D, sampleGreatCircle3D, type Vec3 } from '@/features/overview/globe/globeProjection';
 import { rgba, type GlobePalette } from '@/features/overview/globe/globeTheme';
 import type { HoverTarget, RouteRadarModel } from '@/features/overview/globe/routeTypes';
 import { getSphereLandDots } from '@/features/overview/globe/worldLandMask';
@@ -19,6 +21,7 @@ export interface Render3DInput {
 }
 
 const ARC_STEPS = 44;
+const CAM_DIST = 3.1;
 
 interface Model3DCache {
   active3D: Vec3[];
@@ -27,6 +30,8 @@ interface Model3DCache {
 }
 
 const modelCache = new WeakMap<RouteRadarModel, Model3DCache>();
+const dotBuckets: number[][] = Array.from({ length: 7 }, () => []);
+const arcProjBuf = new Float32Array((ARC_STEPS + 1) * 3);
 
 function getModel3DCache(model: RouteRadarModel): Model3DCache {
   const hit = modelCache.get(model);
@@ -41,54 +46,15 @@ function getModel3DCache(model: RouteRadarModel): Model3DCache {
   return entry;
 }
 
-// Reusable flat coordinate buckets [x, y, r, ...] to batch ~3,000 dots into 7 fill() calls with zero GC churn.
-const dotBuckets: number[][] = Array.from({ length: 7 }, () => []);
-
 function flushCircleBucket(ctx: CanvasRenderingContext2D, buf: number[], fillStyle: string) {
   if (buf.length === 0) return;
   ctx.fillStyle = fillStyle;
   ctx.beginPath();
   for (let i = 0; i < buf.length; i += 3) {
-    const x = buf[i];
-    const y = buf[i + 1];
-    const r = buf[i + 2];
-    ctx.moveTo(x + r, y);
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.moveTo(buf[i] + buf[i + 2], buf[i + 1]);
+    ctx.arc(buf[i], buf[i + 1], buf[i + 2], 0, Math.PI * 2);
   }
   ctx.fill();
-}
-
-function drawGraticule(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  yaw: number,
-  pitch: number,
-  p: GlobePalette,
-) {
-  ctx.lineWidth = 0.75;
-  ctx.strokeStyle = rgba(p.gridLine, p.isDark ? 0.14 : 0.24);
-  ctx.beginPath();
-  for (const lat of [-30, 0, 30, 60]) {
-    let started = false;
-    for (let lon = -180; lon <= 180; lon += 6) {
-      const rv = rotateVec3(latLonToVec3(lat, lon), yaw, pitch);
-      if (rv.z < -0.02) { started = false; continue; }
-      const pt = project3D(rv, cx, cy, radius);
-      if (!started) { ctx.moveTo(pt.x, pt.y); started = true; } else ctx.lineTo(pt.x, pt.y);
-    }
-  }
-  for (let lon = -180; lon < 180; lon += 45) {
-    let started = false;
-    for (let lat = -75; lat <= 75; lat += 6) {
-      const rv = rotateVec3(latLonToVec3(lat, lon), yaw, pitch);
-      if (rv.z < -0.02) { started = false; continue; }
-      const pt = project3D(rv, cx, cy, radius);
-      if (!started) { ctx.moveTo(pt.x, pt.y); started = true; } else ctx.lineTo(pt.x, pt.y);
-    }
-  }
-  ctx.stroke();
 }
 
 export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
@@ -98,57 +64,41 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
   const radius = Math.min(width * 0.32, height * 0.388);
   if (radius < 30) return null;
 
+  const trig = makeTrig3D(yaw, pitch);
+  const { cy: cosY, sy: sinY, cp: cosP, sp: sinP } = trig;
   const hits: HitEntry[] = [];
   const cached = getModel3DCache(model);
 
-  // 1. Atmospheric halo + ocean silhouette + horizon rim.
-  const halo = ctx.createRadialGradient(cx, cy, radius * 0.72, cx, cy, radius * 1.48);
-  halo.addColorStop(0, rgba(p.brand, p.isDark ? 0.095 : 0.055));
-  halo.addColorStop(0.65, rgba(p.brand, p.isDark ? 0.03 : 0.015));
-  halo.addColorStop(1, rgba(p.brand, 0));
-  ctx.fillStyle = halo;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.48, 0, Math.PI * 2);
-  ctx.fill();
+  // 1. Atmospheric halo, ocean silhouette, horizon rim & precomputed graticule.
+  drawGlobeBackdrop3D(ctx, cx, cy, radius, trig, p);
 
-  const sphereGrad = ctx.createRadialGradient(cx - radius * 0.28, cy - radius * 0.28, radius * 0.1, cx, cy, radius * 1.06);
-  sphereGrad.addColorStop(0, rgba(p.globeTint, p.isDark ? 0.92 : 0.72));
-  sphereGrad.addColorStop(1, rgba(p.canvasBg, p.isDark ? 0.98 : 0.95));
-  ctx.fillStyle = sphereGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.015, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = rgba(p.brand, p.isDark ? 0.24 : 0.18);
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.018, 0, Math.PI * 2);
-  ctx.stroke();
-
-  drawGraticule(ctx, cx, cy, radius, yaw, pitch, p);
-
-  // 2. Batched pixel-dot continents (7 fill() calls total instead of ~3,000).
+  // 2. Zero-alloc inline scalar pixel-dot continents (7 batched fill() calls).
   for (let b = 0; b < 7; b++) dotBuckets[b].length = 0;
   const dots = getSphereLandDots();
   const active3D = cached.active3D;
 
   for (let i = 0; i < dots.length; i++) {
     const d = dots[i];
-    const rv = rotateVec3(d, yaw, pitch);
-    const pt = project3D(rv, cx, cy, radius);
-    if (rv.z < -0.05) {
-      dotBuckets[0].push(pt.x, pt.y, 1.05 * pt.scale);
+    const x1 = d.x * cosY - d.z * sinY;
+    const z1 = d.x * sinY + d.z * cosY;
+    const y2 = d.y * cosP - z1 * sinP;
+    const z2 = d.y * sinP + z1 * cosP;
+    const scale = CAM_DIST / (CAM_DIST - z2);
+    const sx = cx + x1 * radius * scale;
+    const sy = cy - y2 * radius * scale;
+    if (z2 < -0.05) {
+      dotBuckets[0].push(sx, sy, 1.05 * scale);
       continue;
     }
-    const depth = Math.max(0, Math.min(1, (rv.z + 0.08) / 1.08));
+    const depth = Math.max(0, Math.min(1, (z2 + 0.08) / 1.08));
     let near = false;
     for (let j = 0; j < active3D.length; j++) {
       const b = active3D[j];
       if (d.x * b.x + d.y * b.y + d.z * b.z > 0.992) { near = true; break; }
     }
-    const r = (d.coastal ? 0.96 : 0.8) * (0.76 + depth * 0.36) * pt.scale;
+    const r = (d.coastal ? 0.96 : 0.8) * (0.76 + depth * 0.36) * scale;
     const idx = near ? 6 : d.coastal ? (depth > 0.5 ? 5 : 4) : depth > 0.66 ? 3 : depth > 0.33 ? 2 : 1;
-    dotBuckets[idx].push(pt.x, pt.y, r);
+    dotBuckets[idx].push(sx, sy, r);
   }
 
   const backBuf = dotBuckets[0];
@@ -169,8 +119,10 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
   flushCircleBucket(ctx, dotBuckets[5], rgba(p.dotCoast, dk ? 0.86 : 0.78));
   flushCircleBucket(ctx, dotBuckets[6], rgba(p.brand, dk ? 0.9 : 0.82));
 
-  // 3. Cached elevated 3D great-circle arcs + traveling light-packets.
-  const projBuf: Projected3D[] = new Array(ARC_STEPS + 1);
+  // 2.5 Crisp 3D country borders + active country outlines (zero alloc).
+  drawCountryBorders3D(ctx, cx, cy, radius, trig, model, p);
+
+  // 3. Cached elevated 3D great-circle arcs (flat typed buffer, zero heap allocs).
   for (let ai = 0; ai < model.arcs.length; ai++) {
     const arc = model.arcs[ai];
     const pts3 = cached.arcPts[ai];
@@ -178,22 +130,31 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
     const dimmed = activeRouteId !== null && !isFocus;
     const color = arcColor(arc.kind, p);
     for (let i = 0; i <= ARC_STEPS; i++) {
-      projBuf[i] = project3D(rotateVec3(pts3[i], yaw, pitch), cx, cy, radius);
+      const v = pts3[i];
+      const x1 = v.x * cosY - v.z * sinY;
+      const z1 = v.x * sinY + v.z * cosY;
+      const y2 = v.y * cosP - z1 * sinP;
+      const z2 = v.y * sinP + z1 * cosP;
+      const persp = (CAM_DIST / (CAM_DIST - z2)) * radius;
+      const o = i * 3;
+      arcProjBuf[o] = cx + x1 * persp;
+      arcProjBuf[o + 1] = cy - y2 * persp;
+      arcProjBuf[o + 2] = z2;
     }
     const baseAlpha = dimmed ? 0.1 : arc.standby ? 0.36 : isFocus ? 0.92 : 0.42 + arc.weight * 0.44;
     const lineW = isFocus ? 2.2 : arc.standby ? 1.1 : 1.15 + arc.weight * 1.15;
 
     ctx.lineCap = 'round';
     for (let i = 0; i < ARC_STEPS; i++) {
-      const p0 = projBuf[i];
-      const p1 = projBuf[i + 1];
-      const mz = (p0.z + p1.z) * 0.5;
+      const o0 = i * 3;
+      const o1 = o0 + 3;
+      const mz = (arcProjBuf[o0 + 2] + arcProjBuf[o1 + 2]) * 0.5;
       const vis = mz < -0.1 ? 0.14 : Math.min(1, 0.25 + (mz + 0.1) * 0.85);
       ctx.strokeStyle = rgba(color, baseAlpha * vis);
       ctx.lineWidth = lineW * (mz < 0 ? 0.75 : 1);
       ctx.beginPath();
-      ctx.moveTo(p0.x, p0.y);
-      ctx.lineTo(p1.x, p1.y);
+      ctx.moveTo(arcProjBuf[o0], arcProjBuf[o0 + 1]);
+      ctx.lineTo(arcProjBuf[o1], arcProjBuf[o1 + 1]);
       ctx.stroke();
     }
 
@@ -208,11 +169,11 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
           if (idxF < 0 || idxF >= ARC_STEPS) continue;
           const i0 = Math.floor(idxF);
           const frac = idxF - i0;
-          const q0 = projBuf[i0];
-          const q1 = projBuf[Math.min(ARC_STEPS, i0 + 1)];
-          if (q0.z + (q1.z - q0.z) * frac < -0.05) continue;
-          const px = q0.x + (q1.x - q0.x) * frac;
-          const py = q0.y + (q1.y - q0.y) * frac;
+          const o0 = i0 * 3;
+          const o1 = Math.min(ARC_STEPS, i0 + 1) * 3;
+          if (arcProjBuf[o0 + 2] + (arcProjBuf[o1 + 2] - arcProjBuf[o0 + 2]) * frac < -0.05) continue;
+          const px = arcProjBuf[o0] + (arcProjBuf[o1] - arcProjBuf[o0]) * frac;
+          const py = arcProjBuf[o0 + 1] + (arcProjBuf[o1 + 1] - arcProjBuf[o0 + 1]) * frac;
           const ratio = 1 - t / 7;
           ctx.fillStyle = t === 0 ? rgba(dk ? p.ink : color, 0.98) : rgba(color, ratio * 0.82);
           ctx.beginPath();
@@ -222,24 +183,42 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
       }
     }
 
-    const mid = projBuf[ARC_STEPS >> 1];
-    if (mid.z > -0.05) hits.push(makeArcHit(mid.x, mid.y, arc));
+    const mo = (ARC_STEPS >> 1) * 3;
+    if (arcProjBuf[mo + 2] > -0.05) hits.push(makeArcHit(arcProjBuf[mo], arcProjBuf[mo + 1], arc));
   }
 
-  // 4. Glowing beacons & origin/exit floating badges.
+  // 4. Pass 1: all glowing beacon cores; Pass 2: all flag pills on top so dots never cover text.
+  const bounds = { w: width, h: height };
+  const placed: LabelRect[] = [];
+  const primaryLabels: { x: number; y: number; b: RouteRadarModel['beacons'][number]; isOrigin: boolean }[] = [];
+  const secondaryLabels: { x: number; y: number; b: RouteRadarModel['beacons'][number] }[] = [];
+
   for (let i = 0; i < model.beacons.length; i++) {
     const b = model.beacons[i];
-    const rv = rotateVec3(cached.beacon3D[i], yaw, pitch);
-    if (rv.z < -0.08) continue;
-    const pt = project3D(rv, cx, cy, radius);
-    drawBeaconCore(ctx, pt.x, pt.y, b, timeSec, reducedMotion, model.rejectCount, p);
-    if (b.role === 'origin') {
-      drawLabelPill(ctx, pt.x, pt.y - 12, `本机 · ${b.label}`, p.ink, p, pt.x < cx);
-    } else if (model.primaryProxy && b.id === model.primaryProxy.id) {
-      drawLabelPill(ctx, pt.x, pt.y + 12, `出口 · ${b.label}`, p.brand, p, pt.x >= cx);
-    }
-    hits.push(makeBeaconHit(pt.x, pt.y, b));
+    const v = cached.beacon3D[i];
+    const x1 = v.x * cosY - v.z * sinY;
+    const z1 = v.x * sinY + v.z * cosY;
+    const z2 = v.y * sinP + z1 * cosP;
+    if (z2 < -0.08) continue;
+    const y2 = v.y * cosP - z1 * sinP;
+    const persp = (CAM_DIST / (CAM_DIST - z2)) * radius;
+    const sx = cx + x1 * persp;
+    const sy = cy - y2 * persp;
+    drawBeaconCore(ctx, sx, sy, b, timeSec, reducedMotion, model.rejectCount, p);
+    if (b.role === 'origin') primaryLabels.push({ x: sx, y: sy - 12, b, isOrigin: true });
+    else if (model.primaryProxy && b.id === model.primaryProxy.id) primaryLabels.push({ x: sx, y: sy + 12, b, isOrigin: false });
+    else if (z2 > 0.12) secondaryLabels.push({ x: sx, y: sy, b });
+    hits.push(makeBeaconHit(sx, sy, b));
   }
+
+  for (const item of primaryLabels) {
+    drawFlagPill(ctx, {
+      x: item.x, y: item.y, tag: item.isOrigin ? '本机' : '出口', text: item.b.label, flagCode: item.b.code,
+      accent: item.isOrigin ? p.ink : p.brand, palette: p,
+      placeRight: item.isOrigin ? item.x < cx : item.x >= cx, bounds, placed, force: true,
+    });
+  }
+  drawSecondaryFlagPills(ctx, secondaryLabels, model, cx, bounds, placed, p, (r) => beaconColor(r, p));
 
   return pickBestHit(hits, pointer);
 }

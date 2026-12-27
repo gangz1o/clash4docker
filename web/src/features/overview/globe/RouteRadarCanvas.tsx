@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { subscribeFlagLoaded } from '@/features/overview/globe/globeFlagCache';
 import { renderMap2D } from '@/features/overview/globe/globeRenderer2d';
 import { renderGlobe3D } from '@/features/overview/globe/globeRenderer3d';
 import { readGlobePalette, type GlobePalette } from '@/features/overview/globe/globeTheme';
@@ -54,7 +55,8 @@ export function RouteRadarCanvas({
     syncPalette();
     const obs = new MutationObserver(syncPalette);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    return () => obs.disconnect();
+    const unsubFlag = subscribeFlagLoaded(() => drawNowRef.current());
+    return () => { obs.disconnect(); unsubFlag(); };
   }, []);
 
   useEffect(() => {

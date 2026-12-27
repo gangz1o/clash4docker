@@ -1,4 +1,5 @@
 import { resolveHostCoord, resolveNodeNameCoord, type GeoCoord } from '@/features/overview/globe/geoCatalog';
+import { localizePlaceName, shortPlaceName, stripFlagEmojis } from '@/features/overview/globe/placeFormat';
 import { coordKey, isSameRegion, resolveOriginAndProxy } from '@/features/overview/globe/routeOriginHelpers';
 import { appendStandbyBaseline, pushHostSample, upsertRadarArc, upsertRadarBeacon } from '@/features/overview/globe/routeStandby';
 import type { LiveRouteRow, RadarArc, RadarBeacon, RouteRadarModel } from '@/features/overview/globe/routeTypes';
@@ -70,7 +71,7 @@ export function buildRouteModel(params: BuildRouteModelParams): RouteRadarModel 
       ? {
           lat: geo.lat,
           lon: geo.lon,
-          label: geo.city || geo.region || geo.country || geo.countryCode || destIP,
+          label: localizePlaceName(geo.city || geo.region || geo.country, geo.countryCode) || destIP,
           code: geo.countryCode?.toLowerCase(),
         }
       : resolveHostCoord(host, c.rule, c.rulePayload);
@@ -140,7 +141,7 @@ export function buildRouteModel(params: BuildRouteModelParams): RouteRadarModel 
       const hId = `${isLast ? 'proxy' : 'relay'}:${coordKey(hop.coord.lat, hop.coord.lon)}`;
       upsertRadarBeacon(
         beaconMap,
-        { id: hId, role: isLast ? 'proxy' : 'relay', label: hop.coord.label, sublabel: hop.name, lat: hop.coord.lat, lon: hop.coord.lon, code: hop.coord.code, proxyName: hop.name },
+        { id: hId, role: isLast ? 'proxy' : 'relay', label: hop.coord.label, sublabel: stripFlagEmojis(hop.name), lat: hop.coord.lat, lon: hop.coord.lon, code: hop.coord.code, proxyName: hop.name },
         spd.downSpeed,
         spd.upSpeed,
         host,
@@ -188,9 +189,11 @@ export function buildRouteModel(params: BuildRouteModelParams): RouteRadarModel 
       id: routeId,
       kind: 'proxy',
       originLabel: originCoord.label,
-      hops: geoHops.map((h) => h.coord.label),
-      destLabel: hasDest && destCoord ? destCoord.label : `${exitHop.coord.label} 出口`,
+      hops: geoHops.map((h) => shortPlaceName(h.coord.label, h.coord.code)),
+      destLabel: hasDest && destCoord ? destCoord.label : shortPlaceName(exitHop.coord.label, exitHop.coord.code),
       destCode: finalTarget.code,
+      exitCode: exitHop.coord.code,
+      exitOnly: !hasDest,
       destLat: finalTarget.lat,
       destLon: finalTarget.lon,
       focusLat: exitHop.coord.lat,

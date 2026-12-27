@@ -33,6 +33,22 @@ export function latLonToVec3(lat: number, lon: number): Vec3 {
   };
 }
 
+export interface Trig3D {
+  cy: number;
+  sy: number;
+  cp: number;
+  sp: number;
+}
+
+export function makeTrig3D(yaw: number, pitch: number): Trig3D {
+  return {
+    cy: Math.cos(yaw),
+    sy: Math.sin(yaw),
+    cp: Math.cos(pitch),
+    sp: Math.sin(pitch),
+  };
+}
+
 /**
  * Rotate unit vector so longitude `yaw` (rad) and latitude `pitch` (rad) face +Z.
  */

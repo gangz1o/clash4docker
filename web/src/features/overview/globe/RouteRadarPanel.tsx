@@ -1,10 +1,12 @@
-import { ArrowRight, ChevronDown, ChevronUp, Compass, Globe } from 'lucide-react';
-import { Suspense, lazy, memo, useCallback, useState } from 'react';
+import { ChevronDown, ChevronUp, Compass, Globe } from 'lucide-react';
+import { Suspense, lazy, memo, useCallback, useMemo, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import type { GeoCoord } from '@/features/overview/globe/geoCatalog';
+import { shortPlaceName } from '@/features/overview/globe/placeFormat';
+import { RoutePathRibbon } from '@/features/overview/globe/RoutePathRibbon';
 import { RouteRadarSidebar } from '@/features/overview/globe/RouteRadarSidebar';
 import { readManualOrigin, saveManualOrigin } from '@/features/overview/globe/routeOriginHelpers';
 import type { LiveRouteRow, RadarViewMode } from '@/features/overview/globe/routeTypes';
@@ -29,19 +31,11 @@ const MODE_OPTIONS: SegmentedOption<RadarViewMode>[] = [
 ];
 
 function readViewMode(): RadarViewMode {
-  try {
-    return localStorage.getItem(VIEW_MODE_KEY) === '2d' ? '2d' : '3d';
-  } catch {
-    return '3d';
-  }
+  try { return localStorage.getItem(VIEW_MODE_KEY) === '2d' ? '2d' : '3d'; } catch { return '3d'; }
 }
 
 function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED_KEY) === '1';
-  } catch {
-    return false;
-  }
+  try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
 }
 
 export interface RouteRadarPanelProps {
@@ -70,14 +64,7 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
   const [focusTarget, setFocusTarget] = useState<{ lat: number; lon: number; seq: number } | null>(null);
 
   const model = useRouteRadarData({
-    isLocal,
-    proxyRunning,
-    egress,
-    connectivity,
-    conn,
-    proxies,
-    activeGroupName,
-    manualOrigin,
+    isLocal, proxyRunning, egress, connectivity, conn, proxies, activeGroupName, manualOrigin,
   });
 
   const handleModeChange = (next: RadarViewMode) => {
@@ -118,35 +105,41 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
     }));
   }, []);
 
+  const headerDests = useMemo(() => {
+    const proxyShort = model.primaryProxy
+      ? shortPlaceName(model.primaryProxy.label, model.primaryProxy.code)
+      : '';
+    const seen = new Set<string>(proxyShort ? [proxyShort] : []);
+    const out: { label: string; code?: string }[] = [];
+    for (const r of model.routes) {
+      const label = shortPlaceName(r.destLabel, r.destCode);
+      if (!label || seen.has(label)) continue;
+      seen.add(label);
+      out.push({ label, code: r.destCode });
+    }
+    return out;
+  }, [model.primaryProxy, model.routes]);
+
   const liveActive = !model.isStandby && (model.proxyConns > 0 || model.directConns > 0);
-  const topDestLabels = model.routes.slice(0, 3).map((r) => r.destLabel);
+  const originChip = { label: shortPlaceName(model.origin.label, model.origin.code), code: model.origin.code };
+  const proxyChip = model.primaryProxy
+    ? { label: shortPlaceName(model.primaryProxy.label, model.primaryProxy.code), code: model.primaryProxy.code }
+    : null;
 
   return (
     <section className="instrument-panel">
       <div className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 border-b border-line">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold tracking-[-0.015em] text-ink shrink-0">
             <Globe className="w-4 h-4 text-brand-ink" />
             全球路由雷达
           </span>
           <span className={`status-dot ${liveActive ? 'is-ok' : proxyRunning ? 'is-info' : 'is-mute'}`} />
-          <div className="hidden md:flex items-center gap-1.5 text-xs text-ink-2 min-w-0 truncate">
-            <span className="font-medium text-ink">{model.origin.label}</span>
-            {model.primaryProxy ? (
-              <>
-                <ArrowRight className="w-3 h-3 text-faint shrink-0" />
-                <span className="font-medium text-brand-ink">{model.primaryProxy.label}</span>
-              </>
-            ) : null}
-            {topDestLabels.length > 0 ? (
-              <>
-                <ArrowRight className="w-3 h-3 text-faint shrink-0" />
-                <span className="text-quiet truncate">{topDestLabels.join(' · ')}</span>
-              </>
-            ) : null}
-          </div>
+
+          <RoutePathRibbon origin={originChip} proxy={proxyChip} dests={headerDests} responsiveHeader />
+
           {liveActive && model.totalDownSpeed > 128 ? (
-            <Badge variant="tag" size="xs" tone="ok" className="hidden lg:inline-flex mono tabular">
+            <Badge variant="tag" size="xs" tone="ok" className="hidden lg:inline-flex mono tabular shrink-0">
               ↓ {formatSpeed(model.totalDownSpeed)}
             </Badge>
           ) : null}
@@ -182,15 +175,9 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
             tooltip={collapsed ? '展开全球路由地球' : '收起为精简路由条'}
           >
             {collapsed ? (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">展开</span>
-              </>
+              <><ChevronDown className="w-3.5 h-3.5" /><span className="hidden sm:inline">展开</span></>
             ) : (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">收起</span>
-              </>
+              <><ChevronUp className="w-3.5 h-3.5" /><span className="hidden sm:inline">收起</span></>
             )}
           </Button>
         </div>
@@ -198,23 +185,7 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
 
       {collapsed ? (
         <div className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-shell">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <Badge variant="tag" size="xs" tone="mute">本机</Badge>
-            <span className="font-medium text-ink">{model.origin.label}</span>
-            {model.primaryProxy ? (
-              <>
-                <ArrowRight className="w-3.5 h-3.5 text-faint" />
-                <Badge variant="tag" size="xs" tone="ok">出口</Badge>
-                <span className="font-medium text-brand-ink">{model.primaryProxy.label}</span>
-              </>
-            ) : null}
-            {topDestLabels.length > 0 ? (
-              <>
-                <ArrowRight className="w-3.5 h-3.5 text-faint" />
-                <span className="text-ink-2 truncate">{topDestLabels.join(' / ')}</span>
-              </>
-            ) : null}
-          </div>
+          <RoutePathRibbon origin={originChip} proxy={proxyChip} dests={headerDests} />
           <span className="text-2xs mono text-quiet tabular">
             代理 {model.proxyConns} · 直连 {model.directConns}
           </span>

@@ -48,6 +48,8 @@ export interface LiveRouteRow {
   hops: string[];
   destLabel: string;
   destCode?: string;
+  exitCode?: string;
+  exitOnly?: boolean;
   destLat: number;
   destLon: number;
   focusLat: number;

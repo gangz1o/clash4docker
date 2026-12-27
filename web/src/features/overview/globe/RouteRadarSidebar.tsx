@@ -3,8 +3,9 @@ import { useRef, useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Popover } from '@/components/ui/Popover';
-import { FlagCircle } from '@/features/overview/EgressFlag';
+import { FlagRect } from '@/features/overview/EgressFlag';
 import { ORIGIN_PRESETS, type GeoCoord } from '@/features/overview/globe/geoCatalog';
+import { shortPlaceName, stripFlagEmojis } from '@/features/overview/globe/placeFormat';
 import type { LiveRouteRow, RouteRadarModel } from '@/features/overview/globe/routeTypes';
 import { formatSpeed } from '@/lib/format';
 
@@ -48,13 +49,13 @@ export function RouteRadarSidebar({
 
         <div className="flex items-center gap-1.5 text-xs min-w-0">
           <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-sm bg-well text-ink font-medium truncate max-w-[44%]">
-            <FlagCircle code={model.origin.code} size="sm" />
+            <FlagRect code={model.origin.code} size="sm" />
             <span className="truncate">{model.origin.label}</span>
           </span>
           <ArrowRight className="w-3.5 h-3.5 text-faint shrink-0" />
           {model.primaryProxy ? (
             <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-sm bg-brand-wash border border-brand-bd text-brand-ink font-medium truncate flex-1 min-w-0">
-              <FlagCircle code={model.primaryProxy.code} size="sm" />
+              <FlagRect code={model.primaryProxy.code} size="sm" />
               <span className="truncate">{model.primaryProxy.label}</span>
             </span>
           ) : (
@@ -66,7 +67,7 @@ export function RouteRadarSidebar({
 
         <div className="text-2xs text-quiet truncate">
           {model.origin.sublabel}
-          {model.primaryProxy?.proxyName ? ` · 节点 ${model.primaryProxy.proxyName}` : ''}
+          {model.primaryProxy?.proxyName ? ` · 节点 ${stripFlagEmojis(model.primaryProxy.proxyName)}` : ''}
         </div>
       </div>
 
@@ -89,10 +90,13 @@ export function RouteRadarSidebar({
           ) : (
             model.routes.map((row) => {
               const active = activeRouteId === row.id;
+              const destShort = shortPlaceName(row.destLabel, row.destCode);
               const chainText =
-                row.hops.length > 0
-                  ? `${row.hops.join(' → ')} → ${row.destLabel}`
-                  : `直连 → ${row.destLabel}`;
+                row.kind === 'direct'
+                  ? `直连 → ${destShort}`
+                  : row.exitOnly
+                    ? `${row.hops.join(' → ')} · 出站`
+                    : `${row.hops.join(' → ')} → ${destShort}`;
               return (
                 <button
                   key={row.id}
@@ -108,17 +112,13 @@ export function RouteRadarSidebar({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className={`status-dot ${
-                          row.kind === 'proxy' ? 'is-ok' : 'is-info'
-                        }`}
-                      />
+                      <FlagRect code={row.destCode || row.exitCode} size="xs" />
                       <span className="text-xs font-medium text-ink truncate">
                         {chainText}
                       </span>
                     </div>
                     {row.sampleHosts.length > 0 ? (
-                      <div className="text-2xs mono text-quiet truncate pl-3 mt-0.5">
+                      <div className="text-2xs mono text-quiet truncate pl-5 mt-0.5">
                         {row.sampleHosts[0]}
                         {row.sampleHosts.length > 1 ? ` +${row.sampleHosts.length - 1}` : ''}
                       </div>
@@ -204,7 +204,7 @@ export function RouteRadarSidebar({
                     onChangeManualOrigin(city);
                     setOriginOpen(false);
                   }}
-                  className={`px-2 py-1.5 rounded-sm border text-xs cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-pill border text-xs cursor-pointer transition-colors ${
                     selected
                       ? 'bg-brand-wash border-brand-bd text-brand-ink font-medium'
                       : 'bg-well border-transparent text-ink hover:bg-well-hover'

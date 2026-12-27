@@ -83,7 +83,7 @@ let cachedFlatDots: FlatDot[] | null = null;
 
 export function getSphereLandDots(): SphereDot[] {
   if (cachedSphereDots) return cachedSphereDots;
-  const total = 10800;
+  const total = 12800;
   const golden = Math.PI * (3 - Math.sqrt(5));
   const dots: SphereDot[] = [];
   for (let i = 0; i < total; i++) {
@@ -109,8 +109,8 @@ export function getSphereLandDots(): SphereDot[] {
 
 export function getFlatLandDots(): FlatDot[] {
   if (cachedFlatDots) return cachedFlatDots;
-  const cols = 126;
-  const rows = 56;
+  const cols = 148;
+  const rows = 66;
   const minLat = -56;
   const maxLat = 76;
   const dots: FlatDot[] = [];

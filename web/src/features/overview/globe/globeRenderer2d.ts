@@ -1,11 +1,18 @@
 import {
+  drawActiveCountries2D,
+  drawCountryBase2D,
+} from '@/features/overview/globe/globeCountriesDraw';
+import {
   arcColor,
+  beaconColor,
   drawBeaconCore,
-  drawLabelPill,
+  drawFlagPill,
+  drawSecondaryFlagPills,
   makeArcHit,
   makeBeaconHit,
   pickBestHit,
   type HitEntry,
+  type LabelRect,
 } from '@/features/overview/globe/globeDrawUtils';
 import {
   computeMap2DRect,
@@ -89,27 +96,29 @@ function getStaticBaseMap(width: number, height: number, dpr: number, p: GlobePa
     }
     c.restore();
 
-    // 2. Batched dot-matrix continents (2 fill() calls total).
-    const landDots = getFlatLandDots();
-    const dotR = Math.max(1.15, Math.min(2.1, rect.w / 320));
+    // 2. Country silhouettes & borders underneath crisp pixel-dot continents.
+    drawCountryBase2D(c, rect, p);
 
-    c.fillStyle = rgba(p.dotFront, 0.28);
+    const landDots = getFlatLandDots();
+    const dotR = Math.max(1.0, Math.min(1.75, rect.w / 390));
+
+    c.fillStyle = rgba(p.dotFront, p.isDark ? 0.34 : 0.32);
     c.beginPath();
     for (let i = 0; i < landDots.length; i++) {
       if (landDots[i].coastal) continue;
       const pt = project2D(landDots[i].lat, landDots[i].lon, rect);
-      const r = dotR * 0.92;
+      const r = dotR * 0.9;
       c.moveTo(pt.x + r, pt.y);
       c.arc(pt.x, pt.y, r, 0, Math.PI * 2);
     }
     c.fill();
 
-    c.fillStyle = rgba(p.dotCoast, p.isDark ? 0.55 : 0.52);
+    c.fillStyle = rgba(p.dotCoast, p.isDark ? 0.62 : 0.56);
     c.beginPath();
     for (let i = 0; i < landDots.length; i++) {
       if (!landDots[i].coastal) continue;
       const pt = project2D(landDots[i].lat, landDots[i].lon, rect);
-      const r = dotR * 1.05;
+      const r = dotR * 1.04;
       c.moveTo(pt.x + r, pt.y);
       c.arc(pt.x, pt.y, r, 0, Math.PI * 2);
     }
@@ -135,6 +144,7 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
   const { ctx, width, height, dpr, timeSec, reducedMotion, palette: p, model, activeRouteId, pointer } = input;
   const { canvas: baseCanvas, rect } = getStaticBaseMap(width, height, dpr, p);
   ctx.drawImage(baseCanvas, 0, 0, width, height);
+  drawActiveCountries2D(ctx, rect, model, p);
 
   const cachedArcs = getCachedArcs2D(model, rect);
   const hits: HitEntry[] = [];
@@ -190,9 +200,13 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
     hits.push(makeArcHit(mid.x, mid.y, arc));
   }
 
+  const bounds = { w: width, h: height };
+  const placed: LabelRect[] = [];
+  const primaryLabels: { x: number; y: number; b: RouteRadarModel['beacons'][number]; isOrigin: boolean }[] = [];
+  const secondaryLabels: { x: number; y: number; b: RouteRadarModel['beacons'][number] }[] = [];
+
   for (const b of model.beacons) {
     const pt = project2D(b.lat, b.lon, rect);
-    // Subtle emerald land glow halo beneath active beacons.
     if (b.role === 'proxy' || b.count > 0) {
       const halo = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, 16);
       halo.addColorStop(0, rgba(p.brand, p.isDark ? 0.22 : 0.14));
@@ -204,12 +218,24 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
     }
     drawBeaconCore(ctx, pt.x, pt.y, b, timeSec, reducedMotion, model.rejectCount, p);
     if (b.role === 'origin') {
-      drawLabelPill(ctx, pt.x, pt.y - 13, `本机 · ${b.label}`, p.ink, p, false);
+      primaryLabels.push({ x: pt.x, y: pt.y - 13, b, isOrigin: true });
     } else if (model.primaryProxy && b.id === model.primaryProxy.id) {
-      drawLabelPill(ctx, pt.x, pt.y + 13, `出口 · ${b.label}`, p.brand, p, true);
+      primaryLabels.push({ x: pt.x, y: pt.y + 13, b, isOrigin: false });
+    } else {
+      secondaryLabels.push({ x: pt.x, y: pt.y, b });
     }
     hits.push(makeBeaconHit(pt.x, pt.y, b));
   }
+
+  for (const item of primaryLabels) {
+    drawFlagPill(ctx, {
+      x: item.x, y: item.y, tag: item.isOrigin ? '本机' : '出口',
+      text: item.b.label, flagCode: item.b.code,
+      accent: item.isOrigin ? p.ink : p.brand, palette: p,
+      placeRight: !item.isOrigin, bounds, placed, force: true,
+    });
+  }
+  drawSecondaryFlagPills(ctx, secondaryLabels, model, width * 0.5, bounds, placed, p, (r) => beaconColor(r, p));
 
   return pickBestHit(hits, pointer);
 }

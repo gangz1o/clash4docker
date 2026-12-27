@@ -1,6 +1,8 @@
 import { rgba, type GlobePalette, type RGB } from '@/features/overview/globe/globeTheme';
 import type { ArcKind, HoverTarget, RadarArc, RadarBeacon } from '@/features/overview/globe/routeTypes';
 
+export { drawFlagPill, drawSecondaryFlagPills, type FlagPillOptions, type LabelRect } from '@/features/overview/globe/globeFlagPill';
+
 export interface HitEntry {
   x: number;
   y: number;
@@ -27,62 +29,6 @@ export function beaconColor(role: RadarBeacon['role'], p: GlobePalette): RGB {
   if (role === 'proxy') return p.brand;
   if (role === 'relay') return p.relay;
   return p.direct;
-}
-
-function roundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  const rad = Math.min(r, w * 0.5, h * 0.5);
-  ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.lineTo(x + w - rad, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
-  ctx.lineTo(x + w, y + h - rad);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
-  ctx.lineTo(x + rad, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
-  ctx.lineTo(x, y + rad);
-  ctx.quadraticCurveTo(x, y, x + rad, y);
-  ctx.closePath();
-}
-
-export function drawLabelPill(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  text: string,
-  dotColor: RGB,
-  p: GlobePalette,
-  placeRight: boolean,
-) {
-  ctx.font = '500 11px "Geist", "Inter", "PingFang SC", sans-serif';
-  ctx.textAlign = 'left';
-  const tw = ctx.measureText(text).width;
-  const w = tw + 22;
-  const h = 20;
-  const bx = placeRight ? x + 10 : x - 10 - w;
-  const by = y - h / 2;
-
-  ctx.fillStyle = rgba(p.canvasBg, p.isDark ? 0.88 : 0.94);
-  ctx.strokeStyle = rgba(dotColor, p.isDark ? 0.48 : 0.36);
-  ctx.lineWidth = 1;
-  roundedRectPath(ctx, bx, by, w, h, 5);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = rgba(dotColor, 0.96);
-  ctx.beginPath();
-  ctx.arc(bx + 8, y, 2.4, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = rgba(p.ink, 0.95);
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, bx + 14.5, y + 0.5);
 }
 
 export function drawBeaconCore(

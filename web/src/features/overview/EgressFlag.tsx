@@ -21,14 +21,15 @@ export function formatIpLocation(p?: IPProfile | null): string {
   return list.join(' · ');
 }
 
-export function FlagCircle({ code, size = 'md' }: { code?: string; size?: 'sm' | 'md' }) {
+export function FlagCircle({ code, size = 'md' }: { code?: string; size?: 'xs' | 'sm' | 'md' }) {
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setFailed(false);
   }, [code]);
   const lower = (code || '').toLowerCase();
-  const cls = size === 'md' ? 'w-8 h-8' : 'w-5 h-5';
+  const cls = size === 'md' ? 'w-8 h-8' : size === 'sm' ? 'w-5 h-5' : 'w-3.5 h-3.5';
+  const iconCls = size === 'md' ? 'w-4 h-4' : size === 'sm' ? 'w-3 h-3' : 'w-2.5 h-2.5';
   if (/^[a-z]{2}$/.test(lower) && !failed) {
     return (
       <span className={`flag-avatar ${cls} rounded-full overflow-hidden shrink-0 inline-flex`}>
@@ -46,7 +47,40 @@ export function FlagCircle({ code, size = 'md' }: { code?: string; size?: 'sm' |
     <span
       className={`${cls} rounded-full shrink-0 inline-flex items-center justify-center bg-well text-quiet`}
     >
-      <Globe className={size === 'md' ? 'w-4 h-4' : 'w-3 h-3'} />
+      <Globe className={iconCls} />
+    </span>
+  );
+}
+
+export function FlagRect({ code, size = 'xs' }: { code?: string; size?: 'xs' | 'sm' | 'md' }) {
+  const [stage, setStage] = useState<'rect' | 'circle' | 'fallback'>('rect');
+
+  useEffect(() => {
+    setStage('rect');
+  }, [code]);
+
+  const lower = (code || '').toLowerCase();
+  const sizeCls =
+    size === 'md' ? 'flag-rect-md' : size === 'sm' ? 'flag-rect-sm' : 'flag-rect-xs';
+
+  if (/^[a-z]{2}$/.test(lower) && stage !== 'fallback') {
+    const src = stage === 'rect' ? `./flags-rect/${lower}.svg` : `./flags/${lower}.svg`;
+    return (
+      <span className={`flag-rect ${sizeCls}`}>
+        <img
+          src={src}
+          alt={code}
+          loading="lazy"
+          decoding="async"
+          onError={() => setStage((s) => (s === 'rect' ? 'circle' : 'fallback'))}
+          className="w-full h-full object-cover block"
+        />
+      </span>
+    );
+  }
+  return (
+    <span className={`flag-rect ${sizeCls} bg-well text-quiet`}>
+      <Globe className="w-2.5 h-2.5" />
     </span>
   );
 }

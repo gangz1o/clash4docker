@@ -4,6 +4,7 @@ import {
   resolveNodeNameCoord,
   type GeoCoord,
 } from '@/features/overview/globe/geoCatalog';
+import { localizePlaceName, stripFlagEmojis } from '@/features/overview/globe/placeFormat';
 import type { RadarBeacon } from '@/features/overview/globe/routeTypes';
 import { resolveExitChain } from '@/features/overview/overviewHelpers';
 import type { ProxyNode } from '@/types/mihomo';
@@ -97,7 +98,9 @@ export function resolveOriginAndProxy(params: {
       resolveNodeNameCoord(directProf.city || directProf.region || '') ??
       resolveCountryCoord(directProf.countryCode) ??
       inferBrowserOrigin();
-    const label = directProf.city || directProf.region || directProf.country || fb.label;
+    const label =
+      localizePlaceName(directProf.city || directProf.region || directProf.country, directProf.countryCode) ||
+      fb.label;
     originCoord = {
       lat: directProf.hasCoords && typeof directProf.lat === 'number' ? directProf.lat : fb.lat,
       lon: directProf.hasCoords && typeof directProf.lon === 'number' ? directProf.lon : fb.lon,
@@ -143,7 +146,10 @@ export function resolveOriginAndProxy(params: {
             proxyProf.hasCoords && typeof proxyProf.lon === 'number'
               ? proxyProf.lon
               : (resolveCountryCoord(proxyProf.countryCode)?.lon ?? fromName?.lon ?? 114.17),
-          label: proxyProf.city || proxyProf.country || fromName?.label || '代理出口',
+          label:
+            localizePlaceName(proxyProf.city || proxyProf.country, proxyProf.countryCode) ||
+            fromName?.label ||
+            '代理出口',
           code: (proxyProf.countryCode || fromName?.code || '').toLowerCase() || undefined,
         }
       : fromName;
@@ -152,7 +158,7 @@ export function resolveOriginAndProxy(params: {
         id: `proxy:${coordKey(fromEgress.lat, fromEgress.lon)}`,
         role: 'proxy',
         label: fromEgress.label,
-        sublabel: leafNode?.name || proxyProf?.org || '主力代理出口',
+        sublabel: (leafNode?.name ? stripFlagEmojis(leafNode.name) : '') || proxyProf?.org || '主力代理出口',
         lat: fromEgress.lat,
         lon: fromEgress.lon,
         code: fromEgress.code,
