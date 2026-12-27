@@ -2,6 +2,7 @@
 @import "./tokens.css";
 @import "./theme.css";
 @import "./pills.css";
+@import "./tabs.css";
 @import "./overlays.css";
 @import "./shell.css";
 @import "./rail-controls.css";
@@ -127,8 +128,8 @@
     justify-content: center;
     height: 20px;
     min-width: 20px;
-    padding: 0 5px;
-    border-radius: var(--r-xs);
+    padding: 0 6px;
+    border-radius: var(--r-pill);
     border: 1px solid var(--line-strong);
     background: var(--canvas);
     color: var(--quiet);

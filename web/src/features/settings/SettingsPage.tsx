@@ -190,9 +190,7 @@ export function SettingsPage({
         }
       />
 
-      <div className="overflow-x-auto no-scrollbar pb-1">
-        <SegmentedControl options={TABS} value={tab} onChange={setTab} />
-      </div>
+      <SegmentedControl options={TABS} value={tab} onChange={setTab} fullWidth />
 
       {tab === 'general' ? <GeneralSettingsForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}
       {tab === 'dns' ? <DnsSettingsForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}

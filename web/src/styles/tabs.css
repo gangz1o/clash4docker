@@ -1,0 +1,141 @@
+@layer components {
+  /* Base UI Tabs with Animated Sliding Underline (clean borderless bar) */
+  .ui-tabs-list {
+    position: relative;
+    z-index: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
+
+  .ui-tabs-indicator {
+    position: absolute;
+    z-index: 2;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: var(--active-tab-width);
+    transform: translateX(var(--active-tab-left));
+    border-radius: var(--r-pill);
+    background: var(--ink);
+    transition: transform 0.2s var(--ease), width 0.2s var(--ease);
+    pointer-events: none;
+  }
+
+  .ui-tabs-tab {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: var(--h-ctrl-bar);
+    padding: 0 12px 2px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.15s var(--ease);
+  }
+  .ui-tabs-tab::before {
+    content: "";
+    position: absolute;
+    inset: 2px 2px 5px;
+    border-radius: var(--r-pill);
+    background: transparent;
+    transition: background-color 0.14s var(--ease);
+    z-index: -1;
+  }
+  .ui-tabs-tab:hover:not([data-disabled]):not([data-active]) { color: var(--ink); }
+  .ui-tabs-tab:hover:not([data-disabled]):not([data-active])::before { background: var(--well); }
+  .ui-tabs-tab[data-active] { color: var(--ink); }
+  .ui-tabs-tab[data-disabled] { opacity: 0.5; cursor: not-allowed; }
+  .ui-tabs-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+
+  .ui-tabs-list.is-soft .ui-tabs-tab {
+    height: var(--h-pill-md);
+    padding: 0 10px 2px;
+    font-size: var(--fs-xs);
+  }
+  .ui-tabs-list.is-soft .ui-tabs-tab::before { inset: 1px 1px 4px; }
+
+  /* Topbar Proxy Mode Pill Switcher */
+  .mode-seg {
+    position: relative;
+    z-index: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: var(--h-ctrl-bar);
+    padding: 3px;
+    border-radius: var(--r-pill);
+    background: var(--well);
+    border: 1px solid var(--line);
+  }
+  .mode-seg-indicator {
+    position: absolute;
+    z-index: 0;
+    top: 3px;
+    bottom: 3px;
+    left: 0;
+    width: var(--active-tab-width);
+    transform: translateX(var(--active-tab-left));
+    border-radius: var(--r-pill);
+    background: var(--card);
+    border: 1px solid var(--line-strong);
+    box-shadow: var(--sh-card);
+    transition: transform 0.18s var(--ease), width 0.18s var(--ease);
+    pointer-events: none;
+  }
+  .mode-seg-tab {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--ink-2);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.15s var(--ease);
+  }
+  .mode-seg-tab:hover:not([data-disabled]):not([data-active]) { color: var(--ink); }
+  .mode-seg-tab[data-disabled] { opacity: 0.5; cursor: not-allowed; }
+  .mode-seg-tab:focus-visible { outline: 2px solid var(--brand); outline-offset: -1px; }
+  .mode-seg-tab.is-rule[data-active] { color: var(--st-ok-tx); }
+  .mode-seg-tab.is-global[data-active] { color: var(--st-ai-tx); }
+  .mode-seg-tab.is-direct[data-active] { color: var(--st-info-tx); }
+
+  .mode-seg-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-pill);
+    background: currentColor;
+    flex-shrink: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-tabs-indicator,
+  .ui-tabs-tab,
+  .ui-tabs-tab::before,
+  .mode-seg-indicator,
+  .mode-seg-tab {
+    transition: none !important;
+  }
+}

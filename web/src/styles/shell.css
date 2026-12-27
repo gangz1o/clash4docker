@@ -71,7 +71,7 @@
     height: 40px;
     padding: 0 6px;
     border: 0;
-    border-radius: var(--r-md);
+    border-radius: var(--r-pill);
     background: transparent;
     cursor: pointer;
     text-align: left;
@@ -105,7 +105,7 @@
     position: relative;
     width: 40px;
     height: 36px;
-    border-radius: var(--r-md);
+    border-radius: var(--r-pill);
     border: 1px solid transparent;
     background: transparent;
     color: var(--ink-2);
@@ -205,7 +205,7 @@
     gap: 3px;
     min-height: 46px;
     padding: 4px 2px;
-    border-radius: var(--r-md);
+    border-radius: var(--r-pill);
     border: 0;
     background: transparent;
     color: var(--quiet);

@@ -23,12 +23,12 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  xs: 'h-7 px-2.5 text-2xs gap-1 rounded-sm',
-  sm: 'h-8 px-3 text-xs gap-1.5 rounded-sm',
-  md: 'h-9 px-3.5 text-sm gap-1.5 rounded-md',
-  icon: 'h-9 w-9 p-0 rounded-md shrink-0',
-  'icon-sm': 'h-8 w-8 p-0 rounded-sm shrink-0',
-  'icon-xs': 'h-7 w-7 p-0 rounded-xs shrink-0',
+  xs: 'h-7 px-3 text-2xs gap-1 rounded-pill',
+  sm: 'h-8 px-3.5 text-xs gap-1.5 rounded-pill',
+  md: 'h-9 px-4 text-sm gap-1.5 rounded-pill',
+  icon: 'h-9 w-9 p-0 rounded-pill shrink-0',
+  'icon-sm': 'h-8 w-8 p-0 rounded-pill shrink-0',
+  'icon-xs': 'h-7 w-7 p-0 rounded-pill shrink-0',
 };
 
 export function Button({
@@ -50,7 +50,7 @@ export function Button({
       type={rest.type ?? 'button'}
       disabled={disabled}
       className={cn(
-        'inline-flex items-center justify-center font-medium border transition-all cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 whitespace-nowrap select-none',
+        'inline-flex items-center justify-center font-medium border transition-[color,background-color,border-color,opacity,transform] cursor-pointer active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 whitespace-nowrap select-none',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

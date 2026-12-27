@@ -52,7 +52,7 @@ export function Input({
   className,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
-  return <input ref={ref} className={cn('h-9', INPUT_BASE, className)} {...props} />;
+  return <input ref={ref} className={cn(INPUT_BASE, 'h-9', className)} {...props} />;
 }
 
 interface SearchInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'onChange'> {
@@ -81,9 +81,9 @@ export function SearchInput({
         value={value}
         onChange={(e) => onValueChange(e.target.value)}
         className={cn(
-          compact ? 'h-8 text-xs' : 'h-9 text-sm',
-          'pl-8 pr-7',
           INPUT_BASE,
+          compact ? 'h-8 text-xs' : 'h-9 text-sm',
+          'pl-8 pr-7 [&::-webkit-search-cancel-button]:appearance-none',
           className,
         )}
         {...props}
@@ -116,7 +116,7 @@ export function PasswordInput({
         {...props}
         type={visible ? 'text' : 'password'}
         disabled={disabled}
-        className={cn('h-9 pr-9', INPUT_BASE, className)}
+        className={cn(INPUT_BASE, 'h-9 pr-9', className)}
       />
       <Button
         size="icon-xs"
@@ -139,7 +139,7 @@ export function Textarea({
   className,
   ...props
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
-  return <textarea ref={ref} className={cn('py-2.5 leading-relaxed', INPUT_BASE, className)} {...props} />;
+  return <textarea ref={ref} className={cn(INPUT_BASE, 'py-2.5 leading-relaxed', className)} {...props} />;
 }
 
 interface FilePickerInputProps {

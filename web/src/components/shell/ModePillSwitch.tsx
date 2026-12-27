@@ -47,7 +47,7 @@ export function ModePillSwitch() {
         if (typeof next === 'string') void handleChange(next);
       }}
     >
-      <Tabs.List aria-label="代理运行模式" className="ui-tabs-list mode-seg">
+      <Tabs.List aria-label="代理运行模式" className="mode-seg">
         {MODE_OPTIONS.map((opt) => {
           const active = currentMode === opt.value;
           const isSwitching = pendingMode === opt.value;
@@ -56,7 +56,7 @@ export function ModePillSwitch() {
               <Tabs.Tab
                 value={opt.value}
                 disabled={pendingMode !== null}
-                className={`ui-tabs-tab is-${opt.value}`}
+                className={`mode-seg-tab is-${opt.value}`}
               >
                 {isSwitching ? (
                   <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
@@ -68,7 +68,7 @@ export function ModePillSwitch() {
             </Tooltip>
           );
         })}
-        <Tabs.Indicator className="ui-tabs-indicator" />
+        <Tabs.Indicator className="mode-seg-indicator" />
       </Tabs.List>
     </Tabs.Root>
   );

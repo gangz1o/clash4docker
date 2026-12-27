@@ -12,6 +12,7 @@ interface SegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   soft?: boolean;
+  fullWidth?: boolean;
   disabled?: boolean;
   className?: string;
   'aria-label'?: string;
@@ -22,6 +23,7 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   soft = false,
+  fullWidth = false,
   disabled = false,
   className,
   'aria-label': ariaLabel,
@@ -34,11 +36,15 @@ export function SegmentedControl<T extends string>({
           onChange(next as T);
         }
       }}
-      className={cn('inline-block max-w-full', className)}
+      className={cn(fullWidth ? 'block w-full' : 'inline-block max-w-full', className)}
     >
       <Tabs.List
         aria-label={ariaLabel}
-        className={cn('ui-tabs-list max-w-full overflow-x-auto no-scrollbar', soft && 'is-soft')}
+        className={cn(
+          'ui-tabs-list max-w-full overflow-x-auto no-scrollbar',
+          fullWidth && 'w-full',
+          soft && 'is-soft',
+        )}
       >
         {options.map((opt) => (
           <Tabs.Tab

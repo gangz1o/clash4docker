@@ -80,8 +80,8 @@
   .ui-select-trigger.is-pill {
     width: auto;
     height: var(--h-ctrl-bar);
-    padding: 0 9px 0 10px;
-    border-radius: var(--r-md);
+    padding: 0 10px 0 12px;
+    border-radius: var(--r-pill);
     border-color: var(--line);
     background: var(--well);
     font-size: var(--fs-xs);

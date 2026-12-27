@@ -129,9 +129,7 @@ export function ProxyIconPickerDrawer({
             ) : null}
           </div>
 
-          <div className="overflow-x-auto no-scrollbar">
-            <SegmentedControl options={TAB_OPTIONS} value={tab} onChange={setTab} soft />
-          </div>
+          <SegmentedControl options={TAB_OPTIONS} value={tab} onChange={setTab} soft fullWidth />
 
           {tab === 'flag' || tab === 'cat' ? (
             <SearchInput

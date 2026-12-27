@@ -51,8 +51,8 @@
     align-items: center;
     gap: 5px;
     height: var(--h-pill-sm);
-    padding: 0 7px;
-    border-radius: var(--r-xs);
+    padding: 0 8px;
+    border-radius: var(--r-pill);
     font-family: var(--ff-mono);
     font-size: var(--fs-2xs);
     font-weight: var(--fw-medium);

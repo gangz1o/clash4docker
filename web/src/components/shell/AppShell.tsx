@@ -190,7 +190,7 @@ export function AppShell({
                 size="sm"
                 variant="secondary"
                 onClick={openCmd}
-                className="h-8 px-2.5 text-quiet hover:text-ink gap-2 font-normal"
+                className="h-8 pl-3 pr-2 text-quiet hover:text-ink gap-2 font-normal"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span className="text-xs">快速命令...</span>
