@@ -162,3 +162,53 @@ func TestBuildCoreUpdateInfoDetectsUpdate(t *testing.T) {
 		t.Fatalf("expected UpdateAvailable=false for same version: %+v", sameInfo)
 	}
 }
+
+func TestManagedMihomoBinEnvOverrideAndSymlinkGeodata(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+
+	cfgDir := t.TempDir()
+	ramDir := t.TempDir()
+	ramBin := filepath.Join(ramDir, "bin", "mihomo")
+	ramGeo := filepath.Join(ramDir, "geodata")
+	if err := os.MkdirAll(ramGeo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ramGeo, "geoip.metadb"), []byte("fake-geoip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeFakeMihomo(t, ramBin, "v1.19.33")
+	t.Setenv("GLASH_MANAGED_MIHOMO_BIN", ramBin)
+
+	svc, err := NewService(Options{
+		ConfigDir:      cfgDir,
+		GeodataDir:     ramGeo,
+		MihomoBin:      ramBin,
+		SymlinkGeodata: true,
+	}, "3.5.0")
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	if got := managedMihomoBinPath(svc.store); got != ramBin {
+		t.Fatalf("expected managedMihomoBinPath=%q, got %q", ramBin, got)
+	}
+	if got := svc.geodataWriteDir(); got != ramGeo {
+		t.Fatalf("expected geodataWriteDir=%q when SymlinkGeodata=true, got %q", ramGeo, got)
+	}
+
+	// Verify bundled geodata in RAM dir was linked (NOT copied) into cfgDir.
+	svc.installBundledGeodata()
+	targetGeo := filepath.Join(cfgDir, "geoip.metadb")
+	info, err := os.Lstat(targetGeo)
+	if err != nil {
+		t.Fatalf("expected geoip.metadb symlink in cfgDir: %v", err)
+	}
+	if info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected geoip.metadb to be a zero-copy symlink, got mode %v", info.Mode())
+	}
+	linkTarget, err := os.Readlink(targetGeo)
+	if err != nil || linkTarget != filepath.Join(ramGeo, "geoip.metadb") {
+		t.Fatalf("unexpected symlink target: %q (err=%v)", linkTarget, err)
+	}
+}

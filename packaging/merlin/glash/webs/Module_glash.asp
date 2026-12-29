@@ -449,6 +449,7 @@ var iframe_visible = false;
 var FIELD_TEXT = [
 	"glash_listen_port",
 	"glash_data_dir",
+	"glash_core_storage",
 	"glash_core_variant",
 	"glash_github_mirror",
 	"glash_start_timeout",
@@ -594,8 +595,9 @@ function conf2obj() {
 		glash_enable: "1",
 		glash_listen_port: "9090",
 		glash_data_dir: "/koolshare/glash",
+		glash_core_storage: "tmp",
 		glash_core_variant: "official",
-		glash_auto_download_core: "0",
+		glash_auto_download_core: "1",
 		glash_geodata_lite: "1",
 		glash_github_mirror: "",
 		glash_start_timeout: "30s",
@@ -752,13 +754,16 @@ function renderStatus(st) {
 	E("g_sub_fw").textContent = dnsDesc + " · 内核能力：" + capDesc;
 
 	// Card 4: Router Hardware & Storage
+	var storageTag = (st.core_storage === "tmp")
+		? ("无 U 盘内存盘模式 · /tmp 剩 " + (st.tmp_avail_mb || "?") + " MB")
+		: ("数据目录剩 " + (st.data_avail_mb || "?") + " MB");
 	E("g_val_sys").textContent = (st.router_model || "ASUS") + " (" + (st.mem_total_mb || "?") + " MB RAM)";
-	E("g_sub_sys").textContent = "JFFS 剩余 " + (st.jffs_avail_mb || "?") + " MB · 数据目录剩余 " + (st.data_avail_mb || "?") + " MB · Kernel " + (st.kernel || "?");
+	E("g_sub_sys").textContent = "JFFS 剩余 " + (st.jffs_avail_mb || "?") + " MB · " + storageTag + " · Kernel " + (st.kernel || "?");
 
 	// Contextual Alerts
 	E("g_alert_no_core").classList.toggle("g-hidden", !!st.mihomo_installed || !!st.core_downloading);
 	E("g_alert_jffs_scripts").classList.toggle("g-hidden", st.jffs_scripts_enabled === "1" || st.dns_mode !== "dnsmasq");
-	E("g_alert_low_space").classList.toggle("g-hidden", !(typeof st.data_avail_mb === "number" && st.data_avail_mb < 40 && st.usb_mounts && st.usb_mounts.length > 0));
+	E("g_alert_low_space").classList.toggle("g-hidden", st.core_storage === "tmp" || !(typeof st.data_avail_mb === "number" && st.data_avail_mb < 40));
 
 	// Render USB mount quick-select chips in Settings
 	var chipsBox = E("g_usb_chips");
@@ -970,7 +975,7 @@ function clearRunLogs() {
 												<b>提示：</b>已开启 <code>dnsmasq</code> 上游转发，但检测到路由器尚未开启 <b>Enable JFFS custom scripts and configs</b>（系统管理 → 系统设置）。请开启并应用，以便 <code>dnsmasq.postconf</code> 实现断电自动恢复。
 											</div>
 											<div id="g_alert_low_space" class="g-alert g-alert-warn g-hidden">
-												<b>存储空间提醒：</b>当前数据目录剩余空间不足 40 MB，检测到已挂载 USB 存储，建议在「透明代理与存储设置」中一键切换到 USB 目录存放内核与 GeoData。
+												<b>存储空间提醒：</b>当前数据目录剩余空间不足 40 MB。若不插 U 盘，请切到「透明代理与存储设置」将 <b>内核存放位置</b> 选为 <b>无 U 盘内存盘模式（/tmp）</b>；或点选 USB 目录存放。
 											</div>
 
 											<div class="g-grid">
@@ -1038,11 +1043,22 @@ function clearRunLogs() {
 												</div>
 
 												<div class="g-form-row">
-													<div class="g-form-label">数据与内核存储目录</div>
+													<div class="g-form-label">内核与 GeoData 存放位置</div>
+													<div>
+														<select id="glash_core_storage" class="g-select">
+															<option value="tmp">无 U 盘内存盘模式（/tmp/glash-runtime，不占 JFFS，开机自动拉取 · RT-BE88U 推荐）</option>
+															<option value="data">持久化到数据目录（适合插 U 盘或大 JFFS 机型）</option>
+														</select>
+														<div class="g-form-help">无 U 盘模式：订阅/规则/设置永久保存在 JFFS（仅占 ~1MB），Mihomo 内核、GeoData 与规则集缓存在 RAM 内存盘中，绝不撑爆 44MB JFFS；路由器重启后自动后台恢复。</div>
+													</div>
+												</div>
+
+												<div class="g-form-row">
+													<div class="g-form-label">配置数据目录</div>
 													<div>
 														<input type="text" id="glash_data_dir" class="g-input" placeholder="/koolshare/glash" />
 														<div id="g_usb_chips" class="g-usb-chips"></div>
-														<div class="g-form-help">存放订阅配置、Mihomo 内核与 GeoData。若 JFFS 空间紧张，建议点击上方芯片选择 USB 外置存储目录。</div>
+														<div class="g-form-help">默认 <code>/koolshare/glash</code> 持久化保存订阅与规则；若已插 U 盘且希望内核也永久保存，可点选上方 USB 芯片并将存放位置改为「持久化到数据目录」。</div>
 													</div>
 												</div>
 

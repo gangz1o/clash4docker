@@ -413,7 +413,25 @@ pidof glashd >/dev/null 2>&1
 echo "PASS: Test 8"
 
 echo ""
-echo "=== [Test 9] Real uninstall.sh clean removal (preserving user config data) ==="
+echo "=== [Test 9] Diskless RAM-core mode (no USB, zero JFFS bloat) ==="
+dbus set glash_proxy_mode=off
+dbus set glash_dns_mode=none
+dbus set glash_core_storage=tmp
+dbus set glash_auto_download_core=0
+mkdir -p /tmp/glash-runtime/bin /tmp/glash-runtime/geodata
+printf 'fake-geoip-ram' > /tmp/glash-runtime/geodata/geoip.metadb
+/koolshare/scripts/glash_config.sh restart
+sleep 1
+test -L /koolshare/glash/config/ruleset
+test -L /koolshare/glash/config/cache.db
+test -L /koolshare/glash/config/geoip.metadb
+test "$(readlink /koolshare/glash/config/geoip.metadb)" = "/tmp/glash-runtime/geodata/geoip.metadb"
+/koolshare/scripts/glash_status.sh 888099
+jq -e '.core_storage == "tmp" and .mihomo_bin == "/tmp/glash-runtime/bin/mihomo" and (.tmp_avail_mb > 0)' /tmp/upload/glash_status.json >/dev/null
+echo "PASS: Test 9"
+
+echo ""
+echo "=== [Test 10] Real uninstall.sh clean removal (preserving user config data) ==="
 mkdir -p /koolshare/glash/config
 touch /koolshare/glash/config/user-keep-marker
 /koolshare/scripts/uninstall_glash.sh
@@ -425,11 +443,12 @@ test ! -e /koolshare/res/icon-glash.png
 test ! -e /koolshare/scripts/glash_config.sh
 test ! -e /koolshare/init.d/S99glash.sh
 test ! -e /koolshare/init.d/N99glash.sh
+test ! -d /tmp/glash-runtime
 ! grep -q "glash_watchdog" /tmp/mock-cru.list
 ! grep -q "glash_dnsmasq.sh" /jffs/scripts/dnsmasq.postconf
 test -z "$(dbus get softcenter_module_glash_install)"
 test -f /koolshare/glash/config/user-keep-marker
-echo "PASS: Test 9"
+echo "PASS: Test 10"
 
 killall dnsmasq 2>/dev/null || true
 echo ""

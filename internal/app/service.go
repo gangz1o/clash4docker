@@ -48,6 +48,7 @@ type Options struct {
 	ForceTProxyPort        int
 	ForceTUNDevice         string
 	DisableTUNAutoRedirect bool
+	SymlinkGeodata         bool
 	EnsureDNSListen        string
 	LifecycleHook          string
 }
@@ -1007,6 +1008,29 @@ func (s *Service) syncScheduler() {
 	)
 }
 
+func (s *Service) geodataWriteDir() string {
+	if s.opts.SymlinkGeodata && strings.TrimSpace(s.opts.GeodataDir) != "" {
+		return s.opts.GeodataDir
+	}
+	return s.opts.ConfigDir
+}
+
+func (s *Service) ensureGeodataSymlink(name string) {
+	if strings.TrimSpace(s.opts.GeodataDir) == "" || strings.TrimSpace(name) == "" {
+		return
+	}
+	src := filepath.Join(s.opts.GeodataDir, name)
+	target := filepath.Join(s.opts.ConfigDir, name)
+	if filepath.Clean(src) == filepath.Clean(target) {
+		return
+	}
+	if cur, err := os.Readlink(target); err == nil && filepath.Clean(cur) == filepath.Clean(src) {
+		return
+	}
+	_ = os.Remove(target)
+	_ = os.Symlink(src, target)
+}
+
 func (s *Service) installBundledGeodata() {
 	if s.opts.GeodataDir == "" || s.store.IsDirReadOnly() {
 		return
@@ -1015,21 +1039,35 @@ func (s *Service) installBundledGeodata() {
 	if err != nil {
 		return
 	}
-	singleFileRO := s.store.IsConfigReadOnly()
+	useSymlink := s.opts.SymlinkGeodata || s.store.IsConfigReadOnly()
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
 		src := filepath.Join(s.opts.GeodataDir, entry.Name())
 		target := filepath.Join(s.opts.ConfigDir, entry.Name())
-		if _, err := os.Stat(target); err == nil {
-			continue
-		}
-		if singleFileRO {
-			// For single-file `:ro` config.yaml mounts with writable configDir, prefer zero-copy symlinks.
+		if useSymlink {
+			// Replace broken symlinks or missing files with zero-copy symlinks (saves router JFFS flash).
+			if info, statErr := os.Lstat(target); statErr == nil {
+				if info.Mode()&os.ModeSymlink != 0 {
+					if cur, rErr := os.Readlink(target); rErr == nil && filepath.Clean(cur) == filepath.Clean(src) {
+						continue
+					}
+					_ = os.Remove(target)
+				} else {
+					// Preserve explicit regular file unless SymlinkGeodata forces RAM-backed links.
+					if !s.opts.SymlinkGeodata {
+						continue
+					}
+					_ = os.Remove(target)
+				}
+			}
 			if err := os.Symlink(src, target); err == nil {
 				continue
 			}
+		}
+		if _, err := os.Stat(target); err == nil {
+			continue
 		}
 		f, openErr := os.Open(src)
 		if openErr != nil {

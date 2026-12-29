@@ -104,6 +104,7 @@ func main() {
 		ForceTProxyPort:        envIntOrZero("GLASH_TPROXY_PORT"),
 		ForceTUNDevice:         strings.TrimSpace(os.Getenv("GLASH_TUN_DEVICE")),
 		DisableTUNAutoRedirect: envBool("GLASH_TUN_NO_AUTO_REDIRECT"),
+		SymlinkGeodata:         envBool("GLASH_SYMLINK_GEODATA"),
 		EnsureDNSListen:        strings.TrimSpace(os.Getenv("GLASH_ENSURE_DNS_LISTEN")),
 		LifecycleHook:          strings.TrimSpace(os.Getenv("GLASH_LIFECYCLE_HOOK")),
 	}, version)

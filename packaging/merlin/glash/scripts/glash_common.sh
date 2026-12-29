@@ -12,6 +12,7 @@ if [ -f /koolshare/scripts/base.sh ]; then
 fi
 
 GLASH_BIN="/koolshare/bin/glashd"
+GLASH_TMP_RUNTIME="/tmp/glash-runtime"
 GLASH_PID_FILE="/var/run/glashd.pid"
 GLASH_MIHOMO_PID_FILE="/var/run/glash-mihomo.pid"
 GLASH_LOG_FILE="/tmp/glash-merlin.log"
@@ -112,8 +113,9 @@ glash_load_config() {
 	ENABLED="$(glash_db_get glash_enable 1)"
 	LISTEN_PORT="$(glash_db_get glash_listen_port 9090)"
 	DATA_DIR="$(glash_sanitize_path "$(glash_db_get glash_data_dir /koolshare/glash)" /koolshare/glash)"
+	CORE_STORAGE="$(glash_db_get glash_core_storage tmp)"
 	CORE_VARIANT="$(glash_db_get glash_core_variant official)"
-	AUTO_DOWNLOAD_CORE="$(glash_db_get glash_auto_download_core 0)"
+	AUTO_DOWNLOAD_CORE="$(glash_db_get glash_auto_download_core 1)"
 	GEODATA_LITE="$(glash_db_get glash_geodata_lite 1)"
 	GITHUB_MIRROR="$(glash_db_get glash_github_mirror '')"
 	START_TIMEOUT="$(glash_db_get glash_start_timeout 30s)"
@@ -142,8 +144,14 @@ glash_load_config() {
 	DNS_PORT="$(glash_db_get glash_dns_port 1053)"
 	DNS_HIJACK="$(glash_db_get glash_dns_hijack 1)"
 
+	case "$CORE_STORAGE" in tmp|data) ;; *) CORE_STORAGE=tmp ;; esac
+
 	CONFIG_DIR="${DATA_DIR}/config"
-	GEODATA_DIR="${DATA_DIR}/geodata"
+	if [ "$CORE_STORAGE" = "tmp" ]; then
+		GEODATA_DIR="${GLASH_TMP_RUNTIME}/geodata"
+	else
+		GEODATA_DIR="${DATA_DIR}/geodata"
+	fi
 
 	# Sanitize numeric / enum fields to prevent shell or iptables syntax issues.
 	case "$ENABLED" in 0|1) ;; *) ENABLED=1 ;; esac
@@ -176,6 +184,10 @@ glash_load_config() {
 glash_resolve_mihomo_bin() {
 	local cfg_dir="${1:-$CONFIG_DIR}"
 	local data_dir="${2:-$DATA_DIR}"
+	if [ "${CORE_STORAGE:-tmp}" = "tmp" ]; then
+		printf '%s' "${GLASH_TMP_RUNTIME}/bin/mihomo"
+		return 0
+	fi
 	if [ -x "${cfg_dir}/glash/bin/mihomo" ]; then
 		printf '%s' "${cfg_dir}/glash/bin/mihomo"
 	elif [ -x "${data_dir}/bin/mihomo" ]; then
@@ -184,6 +196,14 @@ glash_resolve_mihomo_bin() {
 		printf '%s' "/koolshare/bin/mihomo"
 	else
 		printf '%s' "${cfg_dir}/glash/bin/mihomo"
+	fi
+}
+
+glash_core_storage_avail_mb() {
+	if [ "${CORE_STORAGE:-tmp}" = "tmp" ]; then
+		glash_df_avail_mb /tmp
+	else
+		glash_df_avail_mb "$DATA_DIR"
 	fi
 }
 

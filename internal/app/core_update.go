@@ -108,11 +108,14 @@ func resolveInitialMihomoBin(bundledBin string, store *config.Store) (string, st
 }
 
 func managedMihomoBinPath(store *config.Store) string {
+	if override := strings.TrimSpace(os.Getenv("GLASH_MANAGED_MIHOMO_BIN")); override != "" {
+		return override
+	}
 	return filepath.Join(store.StateDir(), "bin", "mihomo")
 }
 
 func managedCoreMetaPath(store *config.Store) string {
-	return filepath.Join(store.StateDir(), "bin", "meta.json")
+	return filepath.Join(filepath.Dir(managedMihomoBinPath(store)), "meta.json")
 }
 
 func readManagedCoreMeta(store *config.Store) (managedCoreMeta, bool) {

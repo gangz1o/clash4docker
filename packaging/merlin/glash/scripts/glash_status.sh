@@ -85,6 +85,7 @@ kernel="$(uname -r 2>/dev/null || echo unknown)"
 mem_total_mb="$(glash_mem_total_mb)"
 jffs_avail_mb="$(glash_df_avail_mb /jffs)"
 data_avail_mb="$(glash_df_avail_mb "$DATA_DIR")"
+tmp_avail_mb="$(glash_df_avail_mb /tmp)"
 lan_ip="$(glash_lan_ip)"
 
 # Build JSON array of mounted USB paths so the UI can offer one-click USB storage selection.
@@ -101,7 +102,7 @@ for mp in $(glash_list_usb_mounts); do
 done
 usb_json="${usb_json}]"
 
-printf '{"glashd_running":%s,"glashd_pid":"%s","glashd_mem_kb":%s,"glashd_version":"%s","plugin_version":"%s","mihomo_installed":%s,"mihomo_running":%s,"mihomo_pid":"%s","mihomo_mem_kb":%s,"mihomo_version":"%s","mihomo_bin":"%s","core_downloading":%s,"fw_active":%s,"fw_mode":"%s","dns_active":%s,"dns_backend":"%s","tun_supported":%s,"tproxy_supported":%s,"jffs_scripts_enabled":"%s","router_model":"%s","arch":"%s","kernel":"%s","mem_total_mb":%s,"jffs_avail_mb":%s,"data_dir":"%s","data_avail_mb":%s,"listen_port":%s,"lan_ip":"%s","proxy_mode":"%s","dns_mode":"%s","usb_mounts":%s}\n' \
+printf '{"glashd_running":%s,"glashd_pid":"%s","glashd_mem_kb":%s,"glashd_version":"%s","plugin_version":"%s","mihomo_installed":%s,"mihomo_running":%s,"mihomo_pid":"%s","mihomo_mem_kb":%s,"mihomo_version":"%s","mihomo_bin":"%s","core_downloading":%s,"core_storage":"%s","fw_active":%s,"fw_mode":"%s","dns_active":%s,"dns_backend":"%s","tun_supported":%s,"tproxy_supported":%s,"jffs_scripts_enabled":"%s","router_model":"%s","arch":"%s","kernel":"%s","mem_total_mb":%s,"jffs_avail_mb":%s,"data_dir":"%s","data_avail_mb":%s,"tmp_avail_mb":%s,"listen_port":%s,"lan_ip":"%s","proxy_mode":"%s","dns_mode":"%s","usb_mounts":%s}\n' \
 	"$glashd_running" \
 	"$(jesc "$glashd_pid")" \
 	"$glashd_mem_kb" \
@@ -114,6 +115,7 @@ printf '{"glashd_running":%s,"glashd_pid":"%s","glashd_mem_kb":%s,"glashd_versio
 	"$(jesc "$mihomo_ver")" \
 	"$(jesc "$mihomo_bin")" \
 	"$core_downloading" \
+	"$(jesc "$CORE_STORAGE")" \
 	"$fw_active" \
 	"$(jesc "$fw_mode")" \
 	"$dns_active" \
@@ -128,6 +130,7 @@ printf '{"glashd_running":%s,"glashd_pid":"%s","glashd_mem_kb":%s,"glashd_versio
 	"${jffs_avail_mb:-0}" \
 	"$(jesc "$DATA_DIR")" \
 	"${data_avail_mb:-0}" \
+	"${tmp_avail_mb:-0}" \
 	"$LISTEN_PORT" \
 	"$(jesc "$lan_ip")" \
 	"$(jesc "$PROXY_MODE")" \

@@ -90,6 +90,9 @@ func (s *Service) UpdateGeodata(ctx context.Context) error {
 		files["Model.bin"] = mihomo.SmartModelDownloadURL
 	}
 
+	destDir := s.geodataWriteDir()
+	_ = os.MkdirAll(destDir, 0o755)
+
 	// Stage all downloads to disk first so partial failures never corrupt existing geodata.
 	stagedPaths := make(map[string]string, len(files))
 	defer func() {
@@ -99,7 +102,7 @@ func (s *Service) UpdateGeodata(ctx context.Context) error {
 	}()
 
 	for name, dlURL := range files {
-		tmpPath, _, err := streamDownloadToTemp(ctx, s.opts.ConfigDir, ".glash-geo-"+name, netutil.FetchOptions{
+		tmpPath, _, err := streamDownloadToTemp(ctx, destDir, ".glash-geo-"+name, netutil.FetchOptions{
 			URL:          dlURL,
 			ProxyURL:     proxyURL,
 			GithubMirror: settings.Geodata.GithubMirror,
@@ -119,10 +122,13 @@ func (s *Service) UpdateGeodata(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		_, writeErr := config.WriteReaderAtomic(filepath.Join(s.opts.ConfigDir, name), f, 0o644)
+		_, writeErr := config.WriteReaderAtomic(filepath.Join(destDir, name), f, 0o644)
 		_ = f.Close()
 		if writeErr != nil {
 			return writeErr
+		}
+		if filepath.Clean(destDir) != filepath.Clean(s.opts.ConfigDir) {
+			s.ensureGeodataSymlink(name)
 		}
 	}
 
@@ -161,7 +167,9 @@ func (s *Service) UpdateSmartModel(ctx context.Context) error {
 		proxyURL = s.localHTTPProxyURL()
 	}
 
-	tmpPath, size, err := streamDownloadToTemp(ctx, s.opts.ConfigDir, ".glash-smart-model", netutil.FetchOptions{
+	destDir := s.geodataWriteDir()
+	_ = os.MkdirAll(destDir, 0o755)
+	tmpPath, size, err := streamDownloadToTemp(ctx, destDir, ".glash-smart-model", netutil.FetchOptions{
 		URL:          mihomo.SmartModelDownloadURL,
 		ProxyURL:     proxyURL,
 		GithubMirror: settings.Geodata.GithubMirror,
@@ -179,10 +187,13 @@ func (s *Service) UpdateSmartModel(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, writeErr := config.WriteReaderAtomic(filepath.Join(s.opts.ConfigDir, "Model.bin"), f, 0o644)
+	_, writeErr := config.WriteReaderAtomic(filepath.Join(destDir, "Model.bin"), f, 0o644)
 	_ = f.Close()
 	if writeErr != nil {
 		return writeErr
+	}
+	if filepath.Clean(destDir) != filepath.Clean(s.opts.ConfigDir) {
+		s.ensureGeodataSymlink("Model.bin")
 	}
 	s.invalidateDiagnosticsCache()
 	if s.supervisor.Status().Running {

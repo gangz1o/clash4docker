@@ -117,7 +117,7 @@
 | :--- | :--- | :--- | :--- |
 | 🐳 **NAS / 服务器 / VPS**<br/><sub>群晖 · 飞牛OS · 威联通 · Unraid · PVE</sub> | **[Docker Compose](#docker)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 150MB | **最省心首选**，自动匹配 `amd64/arm64/armv7`，无需手动挑包 |
 | 📡 **OpenWrt / iStoreOS**<br/><sub>22.03 / 23.05 / 24.10 / 25.12+ (`fw4`)</sub> | **[官方签名软件源](#openwrt)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 100MB | 一键加源自动识别 `opkg/apk` 与芯片架构，LuCI 直接装与升级 |
-| 🛡️ **华硕梅林 / 官改**<br/><sub>Koolcenter 软件中心</sub> | **[离线安装包 `.tar.gz`](#merlin)** | 内存 ≥ 512MB（推荐 1GB+）<br/>JFFS ≥ 25MB（插 U 盘更佳） | 下载对应平台 **1 个 `.tar.gz`** 上传即可；不支持老款 AC68U/AC88U |
+| 🛡️ **华硕梅林 / 官改**<br/><sub>Koolcenter 软件中心</sub> | **[离线安装包 `.tar.gz`](#merlin)** | 内存 ≥ 512MB（推荐 1GB+）<br/>JFFS ≥ 15MB（**免插 U 盘**） | 下载对应平台 **1 个 `.tar.gz`** 上传即可，自动启用无 U 盘内存盘模式；不支持老款 AC68U/AC88U |
 | 🐧 **纯 Linux 裸机 / 单板机**<br/><sub>Debian · Ubuntu · Alpine · 树莓派 · N1</sub> | **[Systemd 一键脚本](#linux)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 150MB | 无 Docker 环境直装静态二进制与 `glashd.service` |
 
 > [!TIP]
@@ -294,7 +294,7 @@ apk add luci-app-glash        # OpenWrt 25.12+（完整签名，免 --allow-untr
 
 1. 在华硕后台 **系统管理 → 系统设置** 开启 **Enable JFFS custom scripts and configs**；
 2. 直接点击下载对应平台最新离线包（主流 64 位博通如 **RT-BE88U / AX88U Pro / GT-AX6000 / AX86U**：[⬇️ GitHub 直链](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) ｜ [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz)，其他平台见上方速查表），进入 **软件中心 → 离线安装** 上传安装；
-3. 打开 **Glash** 插件页：可选将存储目录切到 USB U 盘 → 点 **下载 Mihomo 内核** → 打开 `:9090` 导入订阅 → 开启 **TUN（BE88U 推荐）** 或 **TCP REDIRECT + UDP TProxy** 与 **`dnsmasq.postconf`（断电自动恢复）**。
+3. 打开 **Glash** 插件页：**无需插 U 盘**（JFFS 剩余 < 45MB 时自动启用「内存盘内核模式」，配置永久存 JFFS、内核与 GeoData 放 `/tmp` 内存盘且重启自动后台恢复；插 U 盘也可一键切换持久化）→ 打开 `:9090` 导入订阅 → 开启 **TUN（BE88U 推荐）** 或 **TCP REDIRECT + UDP TProxy** 与 **`dnsmasq.postconf`（断电自动恢复）**。
 
 > 完整机型清单、防断网机制与本地打包见 [`packaging/merlin/README.md`](./packaging/merlin/README.md)。
 

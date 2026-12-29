@@ -82,13 +82,24 @@ install_now() {
 	chmod 0644 "/koolshare/webs/Module_${module}.asp" "/koolshare/res/icon-${module}.png" 2>/dev/null || true
 
 	# Initialize safe zero-outage defaults on first install (preserve existing settings on upgrade).
-	local mem_mb
+	local mem_mb jffs_avail_mb def_core_storage def_auto_dl
 	mem_mb="$(awk '/^MemTotal:/ { printf "%d", int($2 / 1024); exit }' /proc/meminfo 2>/dev/null || echo 512)"
+	jffs_avail_mb="$(df -k /jffs 2>/dev/null | awk 'NR==2 { printf "%d", int($4 / 1024) }' || echo 0)"
+	if [ "${jffs_avail_mb:-0}" -lt 45 ]; then
+		def_core_storage="tmp"
+		def_auto_dl="1"
+		echo_date "检测到 JFFS 剩余约 ${jffs_avail_mb}MB，已自动启用「无 U 盘内存盘内核模式」（配置永久存 JFFS，内核与 GeoData 放 /tmp 内存盘，开机自动恢复）！"
+	else
+		def_core_storage="data"
+		def_auto_dl="0"
+	fi
+
 	set_default_db glash_enable "1"
 	set_default_db glash_listen_port "9090"
 	set_default_db glash_data_dir "/koolshare/glash"
+	set_default_db glash_core_storage "${def_core_storage}"
 	set_default_db glash_core_variant "official"
-	set_default_db glash_auto_download_core "0"
+	set_default_db glash_auto_download_core "${def_auto_dl}"
 	set_default_db glash_geodata_lite "1"
 	set_default_db glash_start_timeout "30s"
 	set_default_db glash_allow_iframe "1"

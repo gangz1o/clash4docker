@@ -100,10 +100,35 @@ start_glash() {
 	wait_for_storage
 	mkdir -p "${CONFIG_DIR}/hooks.d" "$GEODATA_DIR"
 
+	# In diskless RAM-core mode, keep large Mihomo runtime assets (binary, geodata, rulesets, cache.db)
+	# in /tmp tmpfs while persistent YAML configs stay safely on JFFS (< 2MB).
+	if [ "$CORE_STORAGE" = "tmp" ]; then
+		mkdir -p "${GLASH_TMP_RUNTIME}/bin" "${GLASH_TMP_RUNTIME}/geodata" "${GLASH_TMP_RUNTIME}/ruleset"
+		# Link ruleset directory to RAM tmpfs when not already a non-empty persistent directory.
+		if [ -L "${CONFIG_DIR}/ruleset" ] || [ ! -e "${CONFIG_DIR}/ruleset" ]; then
+			rm -f "${CONFIG_DIR}/ruleset"
+			ln -sf "${GLASH_TMP_RUNTIME}/ruleset" "${CONFIG_DIR}/ruleset"
+		fi
+		if [ -L "${CONFIG_DIR}/cache.db" ] || [ ! -e "${CONFIG_DIR}/cache.db" ]; then
+			rm -f "${CONFIG_DIR}/cache.db"
+			ln -sf "${GLASH_TMP_RUNTIME}/cache.db" "${CONFIG_DIR}/cache.db"
+		fi
+		# Symlink any downloaded geodata files into CONFIG_DIR with zero JFFS writes.
+		local gf
+		for gf in geoip.metadb geosite.dat country.mmdb Model.bin; do
+			if [ -s "${GEODATA_DIR}/${gf}" ]; then
+				rm -f "${CONFIG_DIR}/${gf}"
+				ln -sf "${GEODATA_DIR}/${gf}" "${CONFIG_DIR}/${gf}"
+			elif [ -L "${CONFIG_DIR}/${gf}" ] && [ ! -e "${CONFIG_DIR}/${gf}" ]; then
+				rm -f "${CONFIG_DIR}/${gf}"
+			fi
+		done
+	fi
+
 	local mihomo_bin
 	mihomo_bin="$(glash_resolve_mihomo_bin "$CONFIG_DIR" "$DATA_DIR")"
 	if [ ! -x "$mihomo_bin" ] && [ "$AUTO_DOWNLOAD_CORE" = "1" ]; then
-		glash_log info "未检测到 Mihomo 内核，已在后台触发自动下载 (${CORE_VARIANT})..."
+		glash_log info "未检测到 Mihomo 内核 (${mihomo_bin})，已在后台触发自动下载 (${CORE_VARIANT})..."
 		/koolshare/scripts/glash_core.sh ensure >/dev/null 2>&1 &
 	fi
 
@@ -132,6 +157,13 @@ start_glash() {
 	export GLASH_MANAGED_BY="merlin-pkg"
 	export GLASH_LIFECYCLE_HOOK="/koolshare/scripts/glash_lifecycle.sh"
 	export GLASH_PROXY_MODE="${PROXY_MODE}"
+
+	if [ "$CORE_STORAGE" = "tmp" ]; then
+		export GLASH_MANAGED_MIHOMO_BIN="${GLASH_TMP_RUNTIME}/bin/mihomo"
+		export GLASH_SYMLINK_GEODATA="1"
+	else
+		unset GLASH_MANAGED_MIHOMO_BIN GLASH_SYMLINK_GEODATA
+	fi
 
 	if [ -n "$ca_file" ]; then
 		export SSL_CERT_FILE="$ca_file"

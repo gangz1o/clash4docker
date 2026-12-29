@@ -6,6 +6,7 @@
 MIHOMO_OFFICIAL_FALLBACK="v1.19.33"
 MIHOMO_SMART_TAG="Prerelease-Alpha"
 MIHOMO_SMART_MODEL_URL="https://github.com/vernesong/mihomo/releases/download/LightGBM-Model/Model.bin"
+DEFAULT_FALLBACK_MIRROR="https://ghfast.top"
 
 acquire_lock() {
 	if mkdir "$GLASH_CORE_LOCK" 2>/dev/null; then
@@ -40,7 +41,18 @@ fetch_url() {
 		ca_opt="--cacert ${ca_file}"
 	fi
 	# shellcheck disable=SC2086
-	curl -fsSL ${ca_opt} --connect-timeout 15 --max-time 240 --retry 2 --retry-delay 2 "$dl_url" -o "$out_file"
+	if curl -fsSL ${ca_opt} --connect-timeout 15 --max-time 240 --retry 2 --retry-delay 2 "$dl_url" -o "$out_file"; then
+		return 0
+	fi
+	# If direct GitHub failed and no mirror was configured, automatically fall back to China mirror.
+	if [ -z "$mirror" ]; then
+		local fb_url
+		fb_url="$(glash_apply_mirror "$raw_url" "$DEFAULT_FALLBACK_MIRROR")"
+		# shellcheck disable=SC2086
+		curl -fsSL ${ca_opt} --connect-timeout 15 --max-time 240 --retry 2 --retry-delay 2 "$fb_url" -o "$out_file"
+		return $?
+	fi
+	return 1
 }
 
 resolve_official_url() {
@@ -101,18 +113,28 @@ download_core() {
 		return 1
 	fi
 
-	local avail_mb
-	avail_mb="$(glash_df_avail_mb "$DATA_DIR")"
+	local dest_bin dest_dir avail_mb storage_label
+	dest_bin="$(glash_resolve_mihomo_bin "$CONFIG_DIR" "$DATA_DIR")"
+	dest_dir="$(dirname "$dest_bin")"
+	if [ "$CORE_STORAGE" = "tmp" ]; then
+		storage_label="内存盘 (/tmp/glash-runtime)"
+		avail_mb="$(glash_df_avail_mb /tmp)"
+	else
+		storage_label="数据目录 (${DATA_DIR})"
+		avail_mb="$(glash_df_avail_mb "$DATA_DIR")"
+	fi
+
 	if [ "${avail_mb:-0}" -lt 32 ]; then
-		glash_log err "数据目录 ${DATA_DIR} 可用空间仅 ${avail_mb}MB（至少需要 32MB），建议改用 USB 外置存储目录"
-		echo "错误：数据目录 ${DATA_DIR} 可用空间仅 ${avail_mb}MB（至少需要 32MB），请在设置中改用 USB 存储路径！"
+		glash_log err "${storage_label} 可用空间仅 ${avail_mb}MB（至少需要 32MB），建议切换为「无 U 盘内存盘模式」或 USB 存储目录"
+		echo "错误：${storage_label} 可用空间仅 ${avail_mb}MB（至少需要 32MB），请切换为「无 U 盘内存盘模式」或 USB 存储路径！"
 		return 1
 	fi
 
-	mkdir -p "${CONFIG_DIR}/glash/bin" "$GEODATA_DIR"
-	local dest_bin="${CONFIG_DIR}/glash/bin/mihomo"
+	mkdir -p "$dest_dir" "$GEODATA_DIR" "$CONFIG_DIR"
 	local tmp_gz="/tmp/glash-mihomo-$$.gz"
 	local tmp_bin="${dest_bin}.tmp.$$"
+
+	echo "内核目标位置：${storage_label} -> ${dest_bin}（剩余 ${avail_mb}MB）"
 
 	local core_url=""
 	if [ "$variant" = "smart" ]; then
@@ -168,12 +190,16 @@ download_core() {
 
 	local f geo_url geo_tmp
 	for f in $geo_list; do
-		if [ ! -s "${GEODATA_DIR}/${f}" ] && [ ! -s "${CONFIG_DIR}/${f}" ]; then
+		if [ ! -s "${GEODATA_DIR}/${f}" ] && { [ "$CORE_STORAGE" = "tmp" ] || [ ! -s "${CONFIG_DIR}/${f}" ]; }; then
 			echo "正在下载 GeoData：${f}..."
 			geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${f}"
 			geo_tmp="${GEODATA_DIR}/${f}.tmp.$$"
 			if fetch_url "$geo_url" "$geo_tmp" "$mirror"; then
 				mv -f "$geo_tmp" "${GEODATA_DIR}/${f}"
+				if [ "$CORE_STORAGE" = "tmp" ]; then
+					rm -f "${CONFIG_DIR}/${f}"
+					ln -sf "${GEODATA_DIR}/${f}" "${CONFIG_DIR}/${f}"
+				fi
 				glash_log info "已下载 GeoData: ${f}"
 			else
 				rm -f "$geo_tmp"
@@ -183,11 +209,15 @@ download_core() {
 		fi
 	done
 
-	if [ "$variant" = "smart" ] && [ ! -s "${GEODATA_DIR}/Model.bin" ] && [ ! -s "${CONFIG_DIR}/Model.bin" ]; then
+	if [ "$variant" = "smart" ] && [ ! -s "${GEODATA_DIR}/Model.bin" ] && { [ "$CORE_STORAGE" = "tmp" ] || [ ! -s "${CONFIG_DIR}/Model.bin" ]; }; then
 		echo "正在下载 Smart LightGBM Model.bin..."
 		geo_tmp="${GEODATA_DIR}/Model.bin.tmp.$$"
 		if fetch_url "$MIHOMO_SMART_MODEL_URL" "$geo_tmp" "$mirror"; then
 			mv -f "$geo_tmp" "${GEODATA_DIR}/Model.bin"
+			if [ "$CORE_STORAGE" = "tmp" ]; then
+				rm -f "${CONFIG_DIR}/Model.bin"
+				ln -sf "${GEODATA_DIR}/Model.bin" "${CONFIG_DIR}/Model.bin"
+			fi
 			glash_log info "已下载 Smart LightGBM Model.bin"
 		else
 			rm -f "$geo_tmp"
