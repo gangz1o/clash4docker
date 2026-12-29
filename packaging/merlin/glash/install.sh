@@ -49,13 +49,15 @@ install_now() {
 
 	mkdir -p /koolshare/bin /koolshare/scripts /koolshare/webs /koolshare/res /koolshare/init.d /tmp/upload
 
-	# Check JFFS free space: if >= 12MB free, stage atomically to glashd.new first;
-	# if tight (< 12MB) during an upgrade, back up old glashd to /tmp RAM so in-place upgrade needs 0 extra JFFS.
-	local pre_jffs_mb swap_mode="atomic"
+	# Check JFFS free space dynamically against the incoming glashd size (+4MB safety margin).
+	# When tight during an upgrade, back up old glashd to /tmp RAM so in-place upgrade needs 0 extra JFFS.
+	local pre_jffs_mb new_bin_mb need_atomic_mb swap_mode="atomic"
 	pre_jffs_mb="$(df -k /jffs 2>/dev/null | awk 'NR==2 { printf "%d", int($4 / 1024) }' || echo 0)"
-	if [ -f "/koolshare/bin/glashd" ] && [ "${pre_jffs_mb:-0}" -lt 12 ]; then
+	new_bin_mb="$(du -k "${DIR}/bin/glashd" 2>/dev/null | awk '{ printf "%d", int(($1 + 1023) / 1024) }' || echo 18)"
+	need_atomic_mb=$((new_bin_mb + 4))
+	if [ -f "/koolshare/bin/glashd" ] && [ "${pre_jffs_mb:-0}" -lt "${need_atomic_mb}" ]; then
 		swap_mode="inplace"
-		echo_date "检测到 JFFS 剩余 ${pre_jffs_mb}MB，升级将启用「零额外空间原地替换」模式..."
+		echo_date "检测到 JFFS 剩余 ${pre_jffs_mb}MB（新版约 ${new_bin_mb}MB），自动启用「零额外空间原地替换」模式..."
 	fi
 
 	if [ "${swap_mode}" = "atomic" ]; then
