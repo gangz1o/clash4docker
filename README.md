@@ -26,7 +26,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/overview-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screenshots/overview-light.png" />
-    <img src="./docs/assets/screenshots/overview-light.png" alt="glash 运行概览控制台（支持浅色与深色模式）" width="100%" />
+    <img src="./docs/assets/screenshots/overview-light.png" alt="glash v3.4 控制台概览与 3D 全球路由雷达（自动适配浅色与深色模式）" width="100%" />
   </picture>
 </p>
 
@@ -109,32 +109,42 @@
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/overview-dark.png" alt="深色模式运行概览" /><br/>
-      <sub><b>深色模式 · 运行概览、双栈出口纯净度与 NAS 宿主机体检</b></sub>
+      <img src="./docs/assets/screenshots/overview-dark.png" alt="深色模式 3D 全球路由雷达与运行概览" /><br/>
+      <sub><b>深色模式 · 3D 像素地球路由雷达、实时吞吐波形与双栈出口纯净度</b></sub>
     </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/overview-radar-2d.png" alt="深色模式 2D 世界地图路由雷达" /><br/>
+      <sub><b>2D 世界地图实时路由雷达与跨国活跃流量链路追踪</b></sub>
+    </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/proxies-autoswitch.png" alt="延迟与IP风控智能选路" /><br/>
       <sub><b>独家「延迟 + IP 风控」隔离探测智能选路评分榜</b></sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/proxies-groups.png" alt="代理策略组与节点视图" /><br/>
       <sub><b>策略组视图（含 Smart 智能组）、国旗徽章与在线编辑</b></sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/devices-telemetry.png" alt="局域网设备与历史流量统计" /><br/>
       <sub><b>持久化历史流量统计、局域网设备别名与单设备一键分流</b></sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/rules-lab.png" alt="规则命中模拟与实时DNS查询实验室" /><br/>
       <sub><b>排障实验室：规则命中模拟（穿透 RULE-SET）与实时 DNS / Fake-IP 查询</b></sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/settings-tun.png" alt="TUN透明代理与防回环配置" /><br/>
       <sub><b>TUN 旁路由与防回环排除网段/接口（配合 Sniffer 与 5 通道告警）</b></sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/assets/screenshots/settings-maintenance.png" alt="免 docker.sock 面板内在线热更新与内核升级" /><br/>
+      <sub><b>系统维护：免 docker.sock 面板内原地热更新、定时更新与 Smart 内核管理</b></sub>
     </td>
   </tr>
 </table>
