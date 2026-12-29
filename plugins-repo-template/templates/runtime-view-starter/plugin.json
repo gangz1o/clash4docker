@@ -1,0 +1,41 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "__PLUGIN_ID__",
+  "name": "__PLUGIN_NAME__",
+  "description": "定时巡检与声明式状态面板插件起步模板：演示 onCron、onAction、getView、storage 与 mihomo:read。",
+  "icon": "icon.svg",
+  "author": "__AUTHOR__",
+  "authorUrl": "__AUTHOR_URL__",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/__PLUGIN_ID__",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["监控", "模板"],
+  "capabilities": ["cron", "action", "view"],
+  "permissions": ["mihomo:read", "storage", "notify"],
+  "defaultCron": "0 */6 * * *",
+  "actions": [
+    {
+      "id": "run-now",
+      "label": "立即执行一次",
+      "description": "刷新巡检数据并更新状态面板"
+    }
+  ],
+  "history": {
+    "1.0.0": "初始版本发布"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "观察策略组",
+      "type": "proxy_group_select",
+      "required": true,
+      "description": "选择需要巡检的策略组"
+    },
+    {
+      "key": "notifyWhenDone",
+      "label": "执行完成后推送通知",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

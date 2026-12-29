@@ -1,0 +1,40 @@
+{
+  "id": "notify-dingtalk",
+  "name": "钉钉自定义机器人通知",
+  "description": "将 Glash 内核崩溃、订阅异常、智能选路切换及其他插件告警推送至钉钉群机器人，支持加签安全校验。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/notify-dingtalk",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["通知", "运维"],
+  "capabilities": ["notify"],
+  "permissions": ["http"],
+  "history": {
+    "1.0.0": "首发：支持钉钉群 Webhook 推送与可选 SEC 密钥加签校验"
+  },
+  "configSchema": [
+    {
+      "key": "webhookUrl",
+      "label": "钉钉机器人 Webhook URL",
+      "type": "string",
+      "required": true,
+      "placeholder": "https://oapi.dingtalk.com/robot/send?access_token=..."
+    },
+    {
+      "key": "secret",
+      "label": "加签密钥 SEC（可选）",
+      "type": "password",
+      "secret": true,
+      "placeholder": "SEC..."
+    },
+    {
+      "key": "keyword",
+      "label": "自定义关键词前缀（可选）",
+      "type": "string",
+      "default": "glash",
+      "description": "若机器人安全设置启用了自定义关键词，请在此填写"
+    }
+  ]
+}

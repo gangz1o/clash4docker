@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gangz1o/glash-plugins/main/schemas/plugin.schema.json",
+  "title": "Glash Plugin Manifest (plugin.json)",
+  "description": "Glash 插件元数据、权限、动态表单 configSchema 与更新日志规范（Spec v1）",
+  "type": "object",
+  "required": ["id", "name", "description", "author", "version", "capabilities"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "可选：指向 plugin.schema.json 以在编辑器中启用自动补全与实时校验"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,48}$",
+      "description": "插件唯一 ID（必须与 plugins/<id>/ 目录名完全一致，2-49 位小写字母/数字/短横线）"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "插件在商店中展示的显示名称"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "简明扼要的一句话/两行功能描述"
+    },
+    "icon": {
+      "type": "string",
+      "description": "图标文件名（如 icon.svg，放在当前插件目录）、仓库相对路径（如 icons/demo.svg）或 HTTPS 图片 URL，≤128KB"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "作者昵称或组织名"
+    },
+    "authorUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "作者主页链接（如 GitHub 主页或个人博客），商店卡片支持直接点击跳转"
+    },
+    "homepage": {
+      "type": "string",
+      "format": "uri",
+      "description": "插件源码或文档主页链接"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$",
+      "description": "语义化版本号（如 1.0.0），必须与 history 中最新键名保持一致"
+    },
+    "minGlashVersion": {
+      "type": "string",
+      "description": "最低兼容的 Glash 版本号（如 3.2.0）"
+    },
+    "labels": {
+      "type": "array",
+      "maxItems": 8,
+      "items": { "type": "string", "minLength": 1, "maxLength": 24 },
+      "description": "分类标签（如 分流、去广告、AI、探测、通知、巡检）"
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["compile", "cron", "action", "notify", "view"]
+      },
+      "description": "声明插件实现的生命周期钩子：compile(onCompile) / cron(onCron) / action(onAction) / notify(onNotify) / view(getView)"
+    },
+    "permissions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "storage",
+          "notify",
+          "mihomo:read",
+          "mihomo:select",
+          "http",
+          "http:lan",
+          "proxy_http",
+          "config:add_proxies"
+        ]
+      },
+      "description": "运行时权限声明；纯编译插件建议留空 []（零网络权限徽章）"
+    },
+    "defaultCron": {
+      "type": "string",
+      "description": "当 capabilities 包含 cron 时的默认 5 段 Cron 表达式（如 0 */6 * * *）"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 48 },
+          "label": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "description": { "type": "string", "maxLength": 160 },
+          "confirm": { "type": "string", "maxLength": 160 }
+        }
+      },
+      "description": "当 capabilities 包含 action 时，在状态页与卡片上暴露的手动触发按钮列表"
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "版本更新日志映射，key 为版本号（需包含当前 version），value 为更新说明"
+    },
+    "configSchema": {
+      "type": "array",
+      "description": "可视化配置表单定义，Glash 前端将据此自动渲染表单控件",
+      "items": {
+        "type": "object",
+        "required": ["key", "label", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "type": {
+            "type": "string",
+            "enum": [
+              "string",
+              "password",
+              "number",
+              "boolean",
+              "textarea",
+              "select",
+              "multiselect",
+              "tags",
+              "cron",
+              "proxy_group_select",
+              "proxy_select",
+              "profile_select"
+            ]
+          },
+          "description": { "type": "string", "maxLength": 240 },
+          "placeholder": { "type": "string", "maxLength": 160 },
+          "default": {},
+          "required": { "type": "boolean" },
+          "secret": { "type": "boolean" },
+          "min": { "type": "number" },
+          "max": { "type": "number" },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["label", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "label": { "type": "string" },
+                "value": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

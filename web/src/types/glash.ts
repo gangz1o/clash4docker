@@ -8,7 +8,7 @@ import type {
 import type { RuleSetBinding } from '@/types/rulesets';
 
 export type AppMode = 'setup' | 'managed' | 'readonly';
-export type NavSection = 'overview' | 'proxies' | 'profiles' | 'rules' | 'activity' | 'settings';
+export type NavSection = 'overview' | 'proxies' | 'profiles' | 'rules' | 'plugins' | 'activity' | 'settings';
 
 export interface AuthStatus {
   authEnabled: boolean;

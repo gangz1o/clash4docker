@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gangz1o/glash-plugins/main/schemas/alliance.schema.json",
+  "title": "Glash Plugin Alliance Directory (alliance.json)",
+  "description": "官方收录的社区插件联盟仓库名录，Glash 用户可在「仓库管理」中一键订阅",
+  "type": "object",
+  "required": ["schemaVersion", "repos"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "url", "branch"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,48}$" },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "url": { "type": "string", "format": "uri" },
+          "branch": { "type": "string", "default": "main" },
+          "description": { "type": "string", "maxLength": 200 },
+          "author": { "type": "string", "maxLength": 64 },
+          "authorUrl": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  }
+}

@@ -19,16 +19,12 @@ ipt_del_comment() {
 	local chain="$3"
 	local tag="$4"
 	command -v "$cmd" >/dev/null 2>&1 || return 0
-	local rules line
-	rules="$($cmd -t "$table" -S "$chain" 2>/dev/null | grep -F -- "$tag" || true)"
-	[ -n "$rules" ] || return 0
-	printf '%s\n' "$rules" | while IFS= read -r line; do
-		[ -n "$line" ] || continue
-		# Replace leading "-A " with "-D " and execute safely.
-		local del_args
-		del_args="${line#-A }"
-		# shellcheck disable=SC2086
-		$cmd -t "$table" -D $del_args 2>/dev/null || true
+	# Delete by line number in reverse order to avoid shell quote/word-splitting mismatches across iptables versions.
+	local nums num
+	nums="$($cmd -t "$table" -L "$chain" --line-numbers -n 2>/dev/null | awk -v t="$tag" 'NR>2 && $1 ~ /^[0-9]+$/ && index($0, t) > 0 { print $1 }' | sort -rn)"
+	[ -n "$nums" ] || return 0
+	for num in $nums; do
+		$cmd -t "$table" -D "$chain" "$num" 2>/dev/null || true
 	done
 }
 
@@ -63,11 +59,21 @@ cleanup_tun_bypass_rules() {
 	done
 }
 
+cleanup_tun_lan_protect_rules() {
+	local list="$1"
+	[ -n "$list" ] || return 0
+	local cidr
+	for cidr in $list; do
+		while ip -4 rule del to "$cidr" lookup main pref 80 2>/dev/null; do :; done
+	done
+}
+
 cleanup_firewall() {
 	glash_load_config
 	local prev_mark="$FW_MARK"
 	local prev_table="$ROUTE_TABLE"
 	local prev_tun_bypass=""
+	local prev_tun_lan_protect=""
 
 	if [ -f "$GLASH_FW_STATE" ]; then
 		# shellcheck disable=SC1090
@@ -75,6 +81,7 @@ cleanup_firewall() {
 		[ -n "${STATE_FW_MARK:-}" ] && prev_mark="$STATE_FW_MARK"
 		[ -n "${STATE_ROUTE_TABLE:-}" ] && prev_table="$STATE_ROUTE_TABLE"
 		prev_tun_bypass="${STATE_TUN_BYPASS:-}"
+		prev_tun_lan_protect="${STATE_TUN_LAN_PROTECT:-}"
 	fi
 
 	for cmd in iptables ip6tables; do
@@ -99,6 +106,7 @@ cleanup_firewall() {
 		cleanup_policy_routes "$FW_MARK" "$ROUTE_TABLE"
 	fi
 	cleanup_tun_bypass_rules "$prev_tun_bypass"
+	cleanup_tun_lan_protect_rules "$prev_tun_lan_protect"
 
 	if command -v ipset >/dev/null 2>&1; then
 		ipset destroy "$IPSET_BYPASS_V4" 2>/dev/null || true
@@ -141,24 +149,39 @@ collect_lan_ifaces() {
 }
 
 setup_bypass_ipsets_v4() {
+	modprobe ip_set >/dev/null 2>&1 || true
+	modprobe ip_set_hash_net >/dev/null 2>&1 || true
+	modprobe xt_set >/dev/null 2>&1 || true
+	modprobe xt_comment >/dev/null 2>&1 || true
+
 	local has_ipset=0
 	if command -v ipset >/dev/null 2>&1; then
 		if ipset create "$IPSET_BYPASS_V4" hash:net -exist 2>/dev/null; then
-			has_ipset=1
 			ipset flush "$IPSET_BYPASS_V4" 2>/dev/null || true
 			local cidr
-			for cidr in $DEFAULT_BYPASS_V4 $(collect_wan_ipv4) $(sanitize_cidr_list "$BYPASS_DST_IPS"); do
+			for cidr in $DEFAULT_BYPASS_V4 $(glash_lan_cidrs) $(collect_wan_ipv4) $(sanitize_cidr_list "$BYPASS_DST_IPS"); do
 				ipset add "$IPSET_BYPASS_V4" "$cidr" -exist 2>/dev/null || true
 			done
 
-			local src_list
-			src_list="$(sanitize_cidr_list "$BYPASS_LAN_IPS")"
-			if [ -n "$src_list" ]; then
-				if ipset create "$IPSET_BYPASS_SRC_V4" hash:net -exist 2>/dev/null; then
-					ipset flush "$IPSET_BYPASS_SRC_V4" 2>/dev/null || true
-					for cidr in $src_list; do
-						ipset add "$IPSET_BYPASS_SRC_V4" "$cidr" -exist 2>/dev/null || true
-					done
+			# Verify xt_set actually works in iptables; otherwise fall back to explicit CIDR rules
+			# so a missing xt_set module can never leave chains without LAN lockout protection.
+			ipt_drop_chain iptables nat GLASH_SET_TEST
+			if iptables -t nat -N GLASH_SET_TEST >/dev/null 2>&1 && \
+			   iptables -t nat -A GLASH_SET_TEST -m set --match-set "$IPSET_BYPASS_V4" dst -j RETURN >/dev/null 2>&1; then
+				has_ipset=1
+			fi
+			ipt_drop_chain iptables nat GLASH_SET_TEST
+
+			if [ "$has_ipset" = "1" ]; then
+				local src_list
+				src_list="$(sanitize_cidr_list "$BYPASS_LAN_IPS")"
+				if [ -n "$src_list" ]; then
+					if ipset create "$IPSET_BYPASS_SRC_V4" hash:net -exist 2>/dev/null; then
+						ipset flush "$IPSET_BYPASS_SRC_V4" 2>/dev/null || true
+						for cidr in $src_list; do
+							ipset add "$IPSET_BYPASS_SRC_V4" "$cidr" -exist 2>/dev/null || true
+						done
+					fi
 				fi
 			fi
 		fi
@@ -173,16 +196,33 @@ add_bypass_v4_rules() {
 	local include_src="$4"
 	local cidr
 
+	# Unconditional, zero-dependency router & LAN anti-lockout rules first.
+	iptables -t "$table" -A "$chain" -d 127.0.0.0/8 -j RETURN
+	iptables -t "$table" -A "$chain" -m addrtype --dst-type LOCAL -j RETURN 2>/dev/null || true
+	for cidr in $(glash_lan_cidrs); do
+		iptables -t "$table" -A "$chain" -d "$cidr" -j RETURN
+	done
+
+	local dst_set_ok=0
 	if [ "$has_ipset" = "1" ]; then
-		iptables -t "$table" -A "$chain" -m set --match-set "$IPSET_BYPASS_V4" dst -j RETURN
-		if [ "$include_src" = "1" ] && ipset list "$IPSET_BYPASS_SRC_V4" >/dev/null 2>&1; then
-			iptables -t "$table" -A "$chain" -m set --match-set "$IPSET_BYPASS_SRC_V4" src -j RETURN
+		if iptables -t "$table" -A "$chain" -m set --match-set "$IPSET_BYPASS_V4" dst -j RETURN 2>/dev/null; then
+			dst_set_ok=1
 		fi
-	else
+	fi
+	if [ "$dst_set_ok" != "1" ]; then
 		for cidr in $DEFAULT_BYPASS_V4 $(collect_wan_ipv4) $(sanitize_cidr_list "$BYPASS_DST_IPS"); do
 			iptables -t "$table" -A "$chain" -d "$cidr" -j RETURN
 		done
-		if [ "$include_src" = "1" ]; then
+	fi
+
+	if [ "$include_src" = "1" ]; then
+		local src_set_ok=0
+		if [ "$has_ipset" = "1" ] && ipset list "$IPSET_BYPASS_SRC_V4" >/dev/null 2>&1; then
+			if iptables -t "$table" -A "$chain" -m set --match-set "$IPSET_BYPASS_SRC_V4" src -j RETURN 2>/dev/null; then
+				src_set_ok=1
+			fi
+		fi
+		if [ "$src_set_ok" != "1" ]; then
 			for cidr in $(sanitize_cidr_list "$BYPASS_LAN_IPS"); do
 				iptables -t "$table" -A "$chain" -s "$cidr" -j RETURN
 			done
@@ -260,9 +300,20 @@ apply_tun_mode() {
 		ip6tables -I FORWARD -o "${TUN_DEVICE}" -j ACCEPT -m comment --comment "glash-tun" 2>/dev/null || true
 	fi
 
+	# Pin router LAN IP and local bridge subnets to main table at pref 80 (ahead of Mihomo auto-route)
+	# so router WebUI (:80/:8443), Glash (:9090), and SSH (:22) can never be swallowed by TUN.
+	local tun_lan_protect="" cidr
+	for cidr in $(glash_lan_cidrs); do
+		while ip -4 rule del to "$cidr" lookup main pref 80 2>/dev/null; do :; done
+		if ip -4 rule add to "$cidr" lookup main pref 80 2>/dev/null; then
+			tun_lan_protect="${tun_lan_protect} ${cidr}"
+		fi
+	done
+
 	# Allow explicit LAN client bypass in TUN mode via high-priority main-table policy rule.
-	local tun_bypass_applied="" cidr
+	local tun_bypass_applied=""
 	for cidr in $(sanitize_cidr_list "$BYPASS_LAN_IPS"); do
+		while ip -4 rule del from "$cidr" lookup main pref 90 2>/dev/null; do :; done
 		if ip -4 rule add from "$cidr" lookup main pref 90 2>/dev/null; then
 			tun_bypass_applied="${tun_bypass_applied} ${cidr}"
 		fi
@@ -276,6 +327,7 @@ STATE_TUN_DEVICE=${TUN_DEVICE}
 STATE_FW_MARK=${FW_MARK}
 STATE_ROUTE_TABLE=${ROUTE_TABLE}
 STATE_TUN_BYPASS="${tun_bypass_applied}"
+STATE_TUN_LAN_PROTECT="${tun_lan_protect}"
 EOF
 	glash_log info "已启用梅林 TUN 透明代理放行规则 (device=${TUN_DEVICE}, ipv6=${IPV6_PROXY})"
 }
@@ -285,6 +337,7 @@ apply_redir_tcp_chains() {
 
 	iptables -t nat -N GLASH_TCP
 	iptables -t nat -A GLASH_TCP -m mark --mark "${ROUTING_MARK}" -j RETURN
+	iptables -t nat -A GLASH_TCP -p tcp --dport 53 -j RETURN
 	add_bypass_v4_rules nat GLASH_TCP "$has_ipset" 1
 	iptables -t nat -A GLASH_TCP -p tcp -j REDIRECT --to-ports "${REDIR_PORT}"
 
@@ -422,6 +475,13 @@ apply_tproxy_mode() {
 		iptables -t mangle -N GLASH_TPROXY_OUT
 		iptables -t mangle -A GLASH_TPROXY_OUT -m mark --mark "${ROUTING_MARK}" -j RETURN
 		iptables -t mangle -A GLASH_TPROXY_OUT -o lo -j RETURN
+		# Never remark reply packets from router admin UI (default + custom nvram ports), Glash console, or SSH.
+		local admin_http admin_https p
+		admin_http="$(nvram get http_lanport 2>/dev/null || true)"
+		admin_https="$(nvram get https_lanport 2>/dev/null || true)"
+		for p in $(printf '%s\n' "${LISTEN_PORT}" 80 443 8443 22 "${admin_http}" "${admin_https}" | awk '/^[0-9]+$/ && $1>=1 && $1<=65535 && !seen[$1]++'); do
+			iptables -t mangle -A GLASH_TPROXY_OUT -p tcp --sport "$p" -j RETURN
+		done
 		iptables -t mangle -A GLASH_TPROXY_OUT -p udp --dport 53 -j RETURN
 		iptables -t mangle -A GLASH_TPROXY_OUT -p tcp --dport 53 -j RETURN
 		iptables -t mangle -A GLASH_TPROXY_OUT -p udp --dport 67:68 -j RETURN

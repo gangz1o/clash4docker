@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 1,
+  "repoName": "Glash 官方插件仓",
+  "description": "Glash 官方精选与社区共创插件仓库，自动经 CI 校验与 SHA256 哈希签名",
+  "updatedAt": "2026-12-29T14:38:57.852Z",
+  "plugins": [
+    {
+      "$schema": "../../schemas/plugin.schema.json",
+      "id": "adguard-adblock",
+      "name": "AdGuard 去广告与 DNS 净化",
+      "description": "一键注入 AdGuard 官方 DNS Filter (.mrs)、秋风国产 App 去广告与隐私拦截规则，支持 DNS 层 0ms 拦截 (rcode://success)、三档强度、白名单双层穿透及 AdGuard Home 上游联动。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/adguard-adblock",
+      "version": "1.1.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "去广告",
+        "AdGuard",
+        "分流",
+        "隐私"
+      ],
+      "capabilities": [
+        "compile"
+      ],
+      "permissions": [],
+      "history": {
+        "1.1.0": "新增 DNS 层 0ms 极速拦截 (rcode://success)，带防断网安全护栏（仅在有效 DNS 启用时生效，且白名单自动双层放行）",
+        "1.0.0": "首发：支持 AdGuard DNS Filter (.mrs) + 秋风 AWAvenue 三档去广告、白/黑名单及可选 AdGuard Home 上游 DNS 联动"
+      },
+      "configSchema": [
+        {
+          "key": "level",
+          "label": "去广告强度",
+          "type": "select",
+          "default": "standard",
+          "options": [
+            {
+              "label": "精简防误杀（仅 AdGuard DNS .mrs，256MB 路由器首选）",
+              "value": "lite"
+            },
+            {
+              "label": "标准推荐（AdGuard DNS + 秋风国产 App 开屏去广告）",
+              "value": "standard"
+            },
+            {
+              "label": "强力拦截（标准 + 全量广告库 + 隐私追踪与劫持拦截）",
+              "value": "strict"
+            }
+          ],
+          "description": "内置二进制 .mrs 与高频维护开源规则，自动按天更新"
+        },
+        {
+          "key": "dnsBlock",
+          "label": "开启 DNS 层 0ms 极速拦截（推荐网关模式开启）",
+          "type": "boolean",
+          "default": true,
+          "description": "命中广告域名时在 DNS 解析阶段直接返回空记录 (rcode://success)，省电不卡顿；若未开启 Mihomo DNS 会自动安全降级，不影响正常上网"
+        },
+        {
+          "key": "rejectAction",
+          "label": "连接层拦截动作",
+          "type": "select",
+          "default": "REJECT",
+          "options": [
+            {
+              "label": "REJECT（立即拒绝，推荐）",
+              "value": "REJECT"
+            },
+            {
+              "label": "REJECT-DROP（静默丢包，减少部分 App 重试）",
+              "value": "REJECT-DROP"
+            }
+          ]
+        },
+        {
+          "key": "blockPrivacy",
+          "label": "额外拦截隐私追踪与运营商劫持",
+          "type": "boolean",
+          "default": false,
+          "description": "标准/精简模式下也可单独开启 Privacy + Hijacking 规则"
+        },
+        {
+          "key": "whitelistDomains",
+          "label": "防误杀白名单域名（每行一个）",
+          "type": "tags",
+          "default": [],
+          "placeholder": "s.click.taobao.com\nmp.weixin.qq.com",
+          "description": "自动同时穿透 DNS 层与连接层，优先级最高，误杀时直接把域名加到这里"
+        },
+        {
+          "key": "whitelistTarget",
+          "label": "白名单放行策略",
+          "type": "proxy_group_select",
+          "default": "DIRECT",
+          "description": "白名单命中的域名默认直连（DIRECT），也可指定走某个策略组"
+        },
+        {
+          "key": "blacklistDomains",
+          "label": "自定义黑名单域名（每行一个）",
+          "type": "tags",
+          "default": [],
+          "placeholder": "ad.example.com"
+        },
+        {
+          "key": "adguardHomeDns",
+          "label": "联动本地 AdGuard Home DNS（可选）",
+          "type": "string",
+          "default": "",
+          "placeholder": "127.0.0.1:5353 或 https://dns.adguard-dns.com/dns-query",
+          "description": "填写后自动加入 Mihomo dns.nameserver 首位（需关闭「设置 → DNS」强制接管生效）"
+        },
+        {
+          "key": "githubMirror",
+          "label": "规则集 GitHub 加速镜像前缀（可选）",
+          "type": "string",
+          "default": "",
+          "placeholder": "https://ghfast.top"
+        }
+      ],
+      "mainPath": "plugins/adguard-adblock/main.js",
+      "readmePath": "plugins/adguard-adblock/README.md",
+      "iconPath": "plugins/adguard-adblock/icon.svg",
+      "sha256": "e88497776253f314b33b8ffd8963e274bb08b9ba14972757f6f48cd55f5c7a7d",
+      "updatedAt": "2026-12-29T14:38:33.956Z"
+    },
+    {
+      "id": "ai-chain-proxy",
+      "name": "AI 专属分流与家宽链式落地",
+      "description": "将 OpenAI、Claude、Gemini、Perplexity 独立分流，并支持一键把住宅/家宽落地节点通过 dialer-proxy 绑定到机场前置组。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/ai-chain-proxy",
+      "version": "1.0.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "AI",
+        "分流",
+        "链式代理"
+      ],
+      "capabilities": [
+        "compile"
+      ],
+      "permissions": [],
+      "history": {
+        "1.0.0": "首发：支持 AI 全家桶规则前置注入与家宽落地节点 dialer-proxy 一键链式绑定"
+      },
+      "configSchema": [
+        {
+          "key": "aiGroupName",
+          "label": "AI 策略组名称",
+          "type": "string",
+          "default": "🤖 AI 专属",
+          "required": true
+        },
+        {
+          "key": "landingNode",
+          "label": "家宽 / 住宅 IP 落地节点（可选）",
+          "type": "proxy_select",
+          "description": "若指定落地节点，将自动为其设置 dialer-proxy 并设为 AI 组默认首选"
+        },
+        {
+          "key": "dialerGroup",
+          "label": "中转前置策略组",
+          "type": "proxy_group_select",
+          "description": "落地节点通过哪个策略组/机场节点进行中转"
+        },
+        {
+          "key": "extraDomains",
+          "label": "附加 AI 域名（每行一个）",
+          "type": "tags",
+          "default": [
+            "cursor.sh",
+            "perplexity.ai",
+            "poe.com"
+          ]
+        }
+      ],
+      "mainPath": "plugins/ai-chain-proxy/main.js",
+      "readmePath": "plugins/ai-chain-proxy/README.md",
+      "iconPath": "plugins/ai-chain-proxy/icon.svg",
+      "sha256": "0cd2036876fb3af2ac1746e115770dd3aeb3d4250f74c8a7050beaae322ca50a",
+      "updatedAt": "2026-12-29T13:44:11.693Z"
+    },
+    {
+      "id": "media-unlock-check",
+      "name": "流媒体与 AI 解锁检测",
+      "description": "通过 Glash 隔离探测通道无感检测指定策略组内节点的 ChatGPT、Claude、Netflix、Disney+ 解锁状态，并生成可视化矩阵状态页。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/media-unlock-check",
+      "version": "1.0.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "探测",
+        "AI",
+        "流媒体"
+      ],
+      "capabilities": [
+        "cron",
+        "action",
+        "view"
+      ],
+      "permissions": [
+        "proxy_http",
+        "mihomo:read",
+        "storage",
+        "notify"
+      ],
+      "defaultCron": "0 */6 * * *",
+      "actions": [
+        {
+          "id": "run-check",
+          "label": "立即检测解锁",
+          "description": "通过隔离探测通道逐节点检测所选服务解锁状态"
+        }
+      ],
+      "history": {
+        "1.0.0": "首发：支持 ChatGPT / Claude / Netflix / YouTube 隔离探测与可视化解锁矩阵"
+      },
+      "configSchema": [
+        {
+          "key": "targetGroup",
+          "label": "待检测策略组",
+          "type": "proxy_group_select",
+          "required": true,
+          "description": "选择要检测其成员节点的策略组"
+        },
+        {
+          "key": "maxNodes",
+          "label": "单次最多检测节点数",
+          "type": "number",
+          "default": 10,
+          "min": 1,
+          "max": 25
+        },
+        {
+          "key": "services",
+          "label": "检测平台",
+          "type": "multiselect",
+          "default": [
+            "chatgpt",
+            "claude",
+            "netflix",
+            "youtube"
+          ],
+          "options": [
+            {
+              "label": "ChatGPT",
+              "value": "chatgpt"
+            },
+            {
+              "label": "Claude",
+              "value": "claude"
+            },
+            {
+              "label": "Netflix",
+              "value": "netflix"
+            },
+            {
+              "label": "YouTube",
+              "value": "youtube"
+            }
+          ]
+        },
+        {
+          "key": "notifyOnComplete",
+          "label": "检测完成后发送通知摘要",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "mainPath": "plugins/media-unlock-check/main.js",
+      "readmePath": "plugins/media-unlock-check/README.md",
+      "iconPath": "plugins/media-unlock-check/icon.svg",
+      "sha256": "0e75dd355f4c83363e60fed28476bc43bfe8a00bac28b8f2523db955230e35be",
+      "updatedAt": "2026-12-29T13:44:55.009Z"
+    },
+    {
+      "id": "node-cleaner",
+      "name": "节点清洗与高倍率过滤",
+      "description": "保留机场原有分组与规则结构，仅剔除无效信息节点与超高倍率节点，批量开启 UDP 并自动清理悬空分组引用。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/node-cleaner",
+      "version": "1.0.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "节点加工",
+        "工具"
+      ],
+      "capabilities": [
+        "compile"
+      ],
+      "permissions": [],
+      "history": {
+        "1.0.0": "首发：支持自定义关键词、倍率上限过滤与自动清理空组引用"
+      },
+      "configSchema": [
+        {
+          "key": "maxMultiplier",
+          "label": "允许最高倍率（设为 0 不限制）",
+          "type": "number",
+          "default": 3,
+          "min": 0,
+          "max": 100,
+          "description": "自动过滤名称中超过该倍率的节点（如 5x / 10倍）"
+        },
+        {
+          "key": "excludeKeywords",
+          "label": "自定义排除关键词",
+          "type": "tags",
+          "default": [
+            "剩余",
+            "到期",
+            "官网",
+            "流量",
+            "重置",
+            "过期",
+            "套餐",
+            "频道"
+          ],
+          "description": "每行一个关键词，节点名包含任一词将被过滤"
+        },
+        {
+          "key": "forceUDP",
+          "label": "批量开启节点 UDP",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "mainPath": "plugins/node-cleaner/main.js",
+      "readmePath": "plugins/node-cleaner/README.md",
+      "iconPath": "plugins/node-cleaner/icon.svg",
+      "sha256": "c741cb47f2ceaf3e14bf66bb010655507528196df9007359730feefa6b689ccf",
+      "updatedAt": "2026-12-29T13:44:11.637Z"
+    },
+    {
+      "id": "notify-dingtalk",
+      "name": "钉钉自定义机器人通知",
+      "description": "将 Glash 内核崩溃、订阅异常、智能选路切换及其他插件告警推送至钉钉群机器人，支持加签安全校验。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/notify-dingtalk",
+      "version": "1.0.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "通知",
+        "运维"
+      ],
+      "capabilities": [
+        "notify"
+      ],
+      "permissions": [
+        "http"
+      ],
+      "history": {
+        "1.0.0": "首发：支持钉钉群 Webhook 推送与可选 SEC 密钥加签校验"
+      },
+      "configSchema": [
+        {
+          "key": "webhookUrl",
+          "label": "钉钉机器人 Webhook URL",
+          "type": "string",
+          "required": true,
+          "placeholder": "https://oapi.dingtalk.com/robot/send?access_token=..."
+        },
+        {
+          "key": "secret",
+          "label": "加签密钥 SEC（可选）",
+          "type": "password",
+          "secret": true,
+          "placeholder": "SEC..."
+        },
+        {
+          "key": "keyword",
+          "label": "自定义关键词前缀（可选）",
+          "type": "string",
+          "default": "glash",
+          "description": "若机器人安全设置启用了自定义关键词，请在此填写"
+        }
+      ],
+      "mainPath": "plugins/notify-dingtalk/main.js",
+      "readmePath": "plugins/notify-dingtalk/README.md",
+      "iconPath": "plugins/notify-dingtalk/icon.svg",
+      "sha256": "a629d0a273ff22d10700e5c08d947f6c79f26990bd183a98e674c734da582bb2",
+      "updatedAt": "2026-12-29T13:44:55.084Z"
+    },
+    {
+      "id": "region-auto-routing",
+      "name": "全地区自动分组与主流分流",
+      "description": "按国旗与地区关键词自动归类节点（跳过空地区零报错），一键生成 AI、流媒体、Telegram 与国内直连分流模板。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/region-auto-routing",
+      "version": "1.0.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "分流",
+        "分组",
+        "新手必备"
+      ],
+      "capabilities": [
+        "compile"
+      ],
+      "permissions": [],
+      "history": {
+        "1.0.0": "首发：支持全地区正则动态建组、排除无效节点、UDP 开关与主流服务分流"
+      },
+      "configSchema": [
+        {
+          "key": "excludePattern",
+          "label": "排除节点正则",
+          "type": "string",
+          "default": "剩余|到期|官网|流量|重置|过期|套餐|频道|群组|通知|维护",
+          "description": "匹配到的信息/广告节点将被自动忽略"
+        },
+        {
+          "key": "enableUDP",
+          "label": "为全部节点开启 UDP",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "aiExcludeHK",
+          "label": "AI 策略组自动排除香港节点",
+          "type": "boolean",
+          "default": true,
+          "description": "避免 OpenAI / Claude / Gemini 因香港出口触发区域封锁"
+        },
+        {
+          "key": "testUrl",
+          "label": "测速 URL",
+          "type": "string",
+          "default": "https://www.gstatic.com/generate_204"
+        },
+        {
+          "key": "interval",
+          "label": "自动测速间隔（秒）",
+          "type": "number",
+          "default": 300,
+          "min": 60,
+          "max": 3600
+        }
+      ],
+      "mainPath": "plugins/region-auto-routing/main.js",
+      "readmePath": "plugins/region-auto-routing/README.md",
+      "iconPath": "plugins/region-auto-routing/icon.svg",
+      "sha256": "fde14c71e681ea103f76e3e5e9e248676c36a187df7c6121aeec42825fc41b91",
+      "updatedAt": "2026-12-29T13:44:11.586Z"
+    },
+    {
+      "id": "sub-expiry-digest",
+      "name": "节点健康每日巡检日报",
+      "description": "定时巡检指定策略组的在线节点率与平均延迟，在状态面板生成健康概览，并在可用节点数低于阈值时自动发送告警。",
+      "icon": "icon.svg",
+      "author": "gangz1o",
+      "authorUrl": "https://github.com/gangz1o",
+      "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/sub-expiry-digest",
+      "version": "1.0.0",
+      "minGlashVersion": "3.2.0",
+      "labels": [
+        "巡检",
+        "监控",
+        "通知"
+      ],
+      "capabilities": [
+        "cron",
+        "action",
+        "view"
+      ],
+      "permissions": [
+        "mihomo:read",
+        "storage",
+        "notify"
+      ],
+      "defaultCron": "0 9 * * *",
+      "actions": [
+        {
+          "id": "inspect-now",
+          "label": "立即执行巡检",
+          "description": "测速并更新当前节点健康报告"
+        }
+      ],
+      "history": {
+        "1.0.0": "首发：支持策略组节点存活率巡检、低存活阈值告警与状态页报表"
+      },
+      "configSchema": [
+        {
+          "key": "targetGroup",
+          "label": "巡检策略组",
+          "type": "proxy_group_select",
+          "required": true
+        },
+        {
+          "key": "minAliveNodes",
+          "label": "最低存活告警阈值",
+          "type": "number",
+          "default": 3,
+          "min": 1,
+          "max": 100,
+          "description": "可用节点数低于此值时立即发送警告通知"
+        },
+        {
+          "key": "alwaysNotify",
+          "label": "每次巡检都推送日报",
+          "type": "boolean",
+          "default": false
+        }
+      ],
+      "mainPath": "plugins/sub-expiry-digest/main.js",
+      "readmePath": "plugins/sub-expiry-digest/README.md",
+      "iconPath": "plugins/sub-expiry-digest/icon.svg",
+      "sha256": "54647892ab16c55fca6b6215deff2cf474f458a99357f9474e7dee996a9ad01f",
+      "updatedAt": "2026-12-29T13:44:55.154Z"
+    }
+  ]
+}

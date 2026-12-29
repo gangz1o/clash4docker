@@ -445,6 +445,8 @@ var status_timer = null;
 var log_poll_timer = null;
 var toast_timer = null;
 var iframe_visible = false;
+var last_usb_chips_html = "";
+var last_modal_log_text = "";
 
 var FIELD_TEXT = [
 	"glash_listen_port",
@@ -566,26 +568,34 @@ function updateProxyVisibility() {
 	E("row_ipv6_proxy").classList.toggle("g-hidden", mode === "off" || mode === "redir" || mode === "redir-tproxy");
 	E("row_dns_port").classList.toggle("g-hidden", dnsMode === "none");
 	E("row_dns_hijack").classList.toggle("g-hidden", dnsMode === "none");
+	if (E("g_warn_dns_no_proxy")) {
+		E("g_warn_dns_no_proxy").classList.toggle("g-hidden", !(mode === "off" && dnsMode === "dnsmasq"));
+	}
 }
 
 function initial() {
 	set_skin();
 	show_menu(menu_hook);
-	get_dbus_data();
-	updateProxyVisibility();
-	pollStatus();
+	get_dbus_data(function() {
+		updateProxyVisibility();
+		pollStatus();
+	});
 }
 
-function get_dbus_data() {
+function get_dbus_data(onDone) {
 	$.ajax({
 		type: "GET",
 		url: "/_api/glash",
 		dataType: "json",
 		cache: false,
-		async: false,
+		async: true,
 		success: function(data) {
 			db_glash = (data && data.result && data.result[0]) ? data.result[0] : {};
 			conf2obj();
+			if (typeof onDone === "function") onDone();
+		},
+		error: function() {
+			if (typeof onDone === "function") onDone();
 		}
 	});
 }
@@ -716,7 +726,7 @@ function renderStatus(st) {
 	var gDot = E("g_dot_glashd");
 	gDot.className = "g-dot " + (st.glashd_running ? "g-dot-ok" : "g-dot-err");
 	E("g_val_glashd").textContent = st.glashd_running ? ("运行中 (PID " + st.glashd_pid + ")") : "未运行";
-	E("g_sub_glashd").textContent = "内存 " + formatMemKB(st.glashd_mem_kb) + " · 端口 :" + (st.listen_port || 9090) + (st.glashd_version ? (" · " + st.glashd_version) : "");
+	E("g_sub_glashd").textContent = "内存 " + formatMemKB(st.glashd_mem_kb) + " · 直连地址 http://" + (st.lan_ip || "192.168.50.1") + ":" + (st.listen_port || 9090) + (st.glashd_version ? (" · " + st.glashd_version) : "");
 
 	// Card 2: Mihomo
 	var mDot = E("g_dot_mihomo");
@@ -765,7 +775,7 @@ function renderStatus(st) {
 	E("g_alert_jffs_scripts").classList.toggle("g-hidden", st.jffs_scripts_enabled === "1" || st.dns_mode !== "dnsmasq");
 	E("g_alert_low_space").classList.toggle("g-hidden", st.core_storage === "tmp" || !(typeof st.data_avail_mb === "number" && st.data_avail_mb < 40));
 
-	// Render USB mount quick-select chips in Settings
+	// Render USB mount quick-select chips in Settings (only mutate DOM when content changes)
 	var chipsBox = E("g_usb_chips");
 	if (chipsBox) {
 		var html = '<span class="g-chip" onclick="pickDataDir(\'/koolshare/glash\')">JFFS 默认 (/koolshare/glash · 剩 ' + (st.jffs_avail_mb || "?") + 'MB)</span>';
@@ -775,7 +785,10 @@ function renderStatus(st) {
 				html += '<span class="g-chip" onclick="pickDataDir(\'' + u.path.replace(/'/g, "\\'") + '\')">USB: ' + u.path + ' (剩 ' + u.avail_mb + 'MB)</span>';
 			}
 		}
-		chipsBox.innerHTML = html;
+		if (html !== last_usb_chips_html) {
+			last_usb_chips_html = html;
+			chipsBox.innerHTML = html;
+		}
 	}
 }
 
@@ -796,6 +809,7 @@ function runAction(actionCode, title, sendFields) {
 	};
 
 	E("g_modal_title").textContent = title;
+	last_modal_log_text = "";
 	E("g_modal_log").textContent = "正在下发指令，请稍候...\n";
 	E("g_modal_close_btn").disabled = true;
 	E("g_modal_mask").classList.remove("g-hidden");
@@ -826,13 +840,22 @@ function startLogPoll() {
 		success: function(text) {
 			var finished = text.indexOf("XU6J03M16") !== -1;
 			var clean = text.replace(/XU6J03M16/g, "").replace(/GLASH_RESULT=(OK|FAIL)/g, "").trim();
+			var display = clean || "正在执行...";
 			var box = E("g_modal_log");
-			box.textContent = clean || "正在执行...";
-			box.scrollTop = box.scrollHeight;
+			if (display !== last_modal_log_text) {
+				var nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) <= 32;
+				last_modal_log_text = display;
+				box.textContent = display;
+				if (nearBottom) {
+					box.scrollTop = box.scrollHeight;
+				}
+			}
 			if (finished) {
 				E("g_modal_close_btn").disabled = false;
-				get_dbus_data();
-				pollStatus();
+				get_dbus_data(function() {
+					updateProxyVisibility();
+					pollStatus();
+				});
 				if (text.indexOf("GLASH_RESULT=FAIL") !== -1) {
 					showToast("执行完成（存在错误，请查看日志）");
 				} else {
@@ -955,7 +978,7 @@ function clearRunLogs() {
 										<div class="g-header">
 											<div class="g-title-group">
 												<span class="g-title">Glash · Mihomo 代理控制中心</span>
-												<span id="g_plugin_ver_badge" class="g-badge">插件 v3.6.0</span>
+												<span id="g_plugin_ver_badge" class="g-badge">插件 v3.7.0</span>
 												<span id="g_model_badge" class="g-badge g-badge-neutral g-hidden"></span>
 												<a class="g-badge" href="https://github.com/gangz1o/clash4docker" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
 											</div>
@@ -1011,9 +1034,9 @@ function clearRunLogs() {
 												<button type="button" id="g_iframe_toggle_btn" class="g-btn" onclick="toggleConsoleIframe();">内嵌打开控制台</button>
 												<button type="button" class="g-btn" onclick="downloadCore();">下载 / 更新 Mihomo 内核</button>
 												<button type="button" class="g-btn" onclick="upgradePlugin();">检查 / 更新插件</button>
-												<button type="button" class="g-btn" onclick="runAction(3, '重启 Glash 服务', false);">重启服务</button>
-												<button type="button" class="g-btn g-btn-danger" onclick="runAction(4, '停止 Glash 服务', false);">停止服务</button>
-												<button type="button" class="g-btn g-btn-warn" onclick="runAction(7, '紧急恢复网络（仅清理防火墙与 DNS）', false);">紧急恢复网络</button>
+												<button type="button" class="g-btn" onclick="runAction(3, '启动 / 重启 Glash 服务', false);">启动 / 重启服务</button>
+												<button type="button" class="g-btn g-btn-danger" onclick="runAction(4, '停止并停用 Glash 服务', false);">停止并停用（卸载前点此）</button>
+												<button type="button" class="g-btn g-btn-warn" onclick="runAction(7, '紧急恢复网络（重置为直连并保留控制台）', false);">紧急恢复网络</button>
 											</div>
 
 											<div class="g-alert">
@@ -1035,7 +1058,7 @@ function clearRunLogs() {
 													<div>
 														<label class="g-check-label">
 															<input type="checkbox" id="glash_enable" />
-															<span>开机自启并保持 glashd 控制面运行</span>
+															<span>开机自启并保持 glashd 控制面运行（卸载插件前需取消勾选或点击首页「停止并停用」）</span>
 														</label>
 													</div>
 												</div>
@@ -1154,7 +1177,10 @@ function clearRunLogs() {
 															<option value="none">不接管（保持路由器原生 DNS）</option>
 															<option value="dnsmasq">dnsmasq 上游转发至 Mihomo（推荐 · 断电自动恢复）</option>
 														</select>
-														<div class="g-form-help">优先通过 <code>dnsmasq.postconf</code> + 内存标记接管，彻底清除 ISP DNS 泄露；断电重启或停服瞬间恢复原状。</div>
+														<div class="g-form-help">优先通过 <code>dnsmasq.postconf</code> + 内存标记接管，自动剥离冲突 DNSSEC 并保护 <code>router.asus.com</code> / <code>www.asusrouter.com</code> 本地解析；断电重启或停服瞬间恢复原状。</div>
+														<div id="g_warn_dns_no_proxy" class="g-alert g-alert-warn g-hidden" style="margin-top:8px;margin-bottom:0;">
+															<b>防断网提醒：</b>当前透明代理处于「关闭」状态，Glash 会自动将 Mihomo DNS 强制切为 <code>redir-host</code> 真实 IP 模式以防止 Fake-IP 断网；若需全屋透明代理，请同时在上方选择 TUN 或 REDIRECT+TProxy。
+														</div>
 													</div>
 												</div>
 

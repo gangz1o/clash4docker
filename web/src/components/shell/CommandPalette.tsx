@@ -1,21 +1,8 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Command } from 'cmdk';
 import {
-  Activity,
-  FileCode2,
-  FolderSync,
-  Globe,
-  LayoutDashboard,
-  Moon,
-  Network,
-  PanelLeft,
-  RefreshCw,
-  Search,
-  Server,
-  Settings,
-  Shield,
-  Sun,
-  Wrench,
+  Activity, Blocks, FileCode2, FolderSync, Globe, LayoutDashboard, Moon,
+  Network, PanelLeft, RefreshCw, Search, Server, Settings, Shield, Sun, Wrench,
 } from 'lucide-react';
 import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
@@ -39,6 +26,7 @@ const NAV_COMMANDS: { id: NavSection; label: string; keywords: string; icon: typ
   { id: 'proxies', label: '代理与节点', keywords: 'proxies nodes groups 节点 策略组 测速', icon: Network },
   { id: 'profiles', label: '订阅与配置', keywords: 'profiles subscriptions 订阅 机场 快照', icon: FolderSync },
   { id: 'rules', label: '规则与覆写', keywords: 'rules dns yaml 规则 分流 排障', icon: FileCode2 },
+  { id: 'plugins', label: '插件商店', keywords: 'plugins market store 插件 商店 扩展 联盟', icon: Blocks },
   { id: 'activity', label: '连接与日志', keywords: 'activity connections logs devices 连接 日志 设备', icon: Activity },
   { id: 'settings', label: '持久化设置', keywords: 'settings config tun dns 设置 系统', icon: Settings },
 ];

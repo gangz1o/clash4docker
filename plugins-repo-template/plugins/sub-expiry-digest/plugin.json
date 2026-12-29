@@ -1,0 +1,48 @@
+{
+  "id": "sub-expiry-digest",
+  "name": "节点健康每日巡检日报",
+  "description": "定时巡检指定策略组的在线节点率与平均延迟，在状态面板生成健康概览，并在可用节点数低于阈值时自动发送告警。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/sub-expiry-digest",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["巡检", "监控", "通知"],
+  "capabilities": ["cron", "action", "view"],
+  "permissions": ["mihomo:read", "storage", "notify"],
+  "defaultCron": "0 9 * * *",
+  "actions": [
+    {
+      "id": "inspect-now",
+      "label": "立即执行巡检",
+      "description": "测速并更新当前节点健康报告"
+    }
+  ],
+  "history": {
+    "1.0.0": "首发：支持策略组节点存活率巡检、低存活阈值告警与状态页报表"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "巡检策略组",
+      "type": "proxy_group_select",
+      "required": true
+    },
+    {
+      "key": "minAliveNodes",
+      "label": "最低存活告警阈值",
+      "type": "number",
+      "default": 3,
+      "min": 1,
+      "max": 100,
+      "description": "可用节点数低于此值时立即发送警告通知"
+    },
+    {
+      "key": "alwaysNotify",
+      "label": "每次巡检都推送日报",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

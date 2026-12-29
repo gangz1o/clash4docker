@@ -1,0 +1,41 @@
+name: Validate & Build Plugin Registry
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/**'
+      - 'icons/**'
+      - 'scripts/build-registry.mjs'
+
+permissions:
+  contents: write
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate all plugins & manifests
+        run: npm run check
+
+      - name: Run local sandbox tests for all plugins
+        run: npm run test:plugin -- --all
+
+      - name: Rebuild registry.json on main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          node scripts/build-registry.mjs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet registry.json; then
+            git add registry.json
+            git commit -m "chore: rebuild registry.json [skip ci]"
+            git push
+          fi

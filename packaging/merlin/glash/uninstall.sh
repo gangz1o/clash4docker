@@ -2,7 +2,12 @@
 # Koolcenter Software Center uninstaller for glash.
 # Stops services and cleans all iptables/dnsmasq/cron/init.d hooks while preserving user data directory.
 export KSROOT=/koolshare
-. "$KSROOT/scripts/base.sh"
+[ -f "$KSROOT/scripts/base.sh" ] && . "$KSROOT/scripts/base.sh"
+
+# Mark disabled and drop watchdog/init links first so nothing can revive glash mid-uninstall.
+dbus set glash_enable=0 >/dev/null 2>&1 || true
+cru d glash_watchdog >/dev/null 2>&1 || true
+find /koolshare/init.d/ -name "*glash*" -exec rm -rf {} \; >/dev/null 2>&1 || true
 
 if [ -x /koolshare/scripts/glash_config.sh ]; then
 	sh /koolshare/scripts/glash_config.sh stop </dev/null >/dev/null 2>&1 || true
@@ -14,8 +19,26 @@ if [ -x /koolshare/scripts/glash_firewall.sh ]; then
 	sh /koolshare/scripts/glash_firewall.sh cleanup </dev/null >/dev/null 2>&1 || true
 fi
 
-cru d glash_watchdog >/dev/null 2>&1 || true
-find /koolshare/init.d/ -name "*glash*" -exec rm -rf {} \; >/dev/null 2>&1 || true
+# Fallback direct cleanup in case helper scripts were missing or damaged.
+killall glashd >/dev/null 2>&1 || true
+if [ -f /var/run/glash-mihomo.pid ]; then
+	mpid="$(tr -cd '0-9' < /var/run/glash-mihomo.pid 2>/dev/null || true)"
+	[ -n "$mpid" ] && kill -TERM "$mpid" 2>/dev/null || true
+fi
+dns_dirty=0
+if [ -f /var/run/glash-dnsmasq.active ] || [ -f /jffs/configs/dnsmasq.d/99-glash.conf ]; then
+	rm -f /var/run/glash-dnsmasq.active /jffs/configs/dnsmasq.d/99-glash.conf
+	dns_dirty=1
+fi
+if [ -f /jffs/scripts/dnsmasq.postconf ] && grep -Fq "glash_dnsmasq.sh postconf" /jffs/scripts/dnsmasq.postconf 2>/dev/null; then
+	grep -Fv "glash_dnsmasq.sh postconf" /jffs/scripts/dnsmasq.postconf > /jffs/scripts/dnsmasq.postconf.tmp.$$ 2>/dev/null && \
+		mv -f /jffs/scripts/dnsmasq.postconf.tmp.$$ /jffs/scripts/dnsmasq.postconf && \
+		chmod 0755 /jffs/scripts/dnsmasq.postconf
+	dns_dirty=1
+fi
+if [ "$dns_dirty" = "1" ] && command -v service >/dev/null 2>&1; then
+	service restart_dnsmasq >/dev/null 2>&1 || true
+fi
 
 rm -f \
 	/koolshare/res/icon-glash.png \
@@ -42,10 +65,12 @@ rm -f \
 	/tmp/glash-merlin.log \
 	/tmp/glashd.log
 
-rm -rf /var/run/glash-core-dl.lock /var/run/glash-plugin-up.lock /tmp/glash-runtime 2>/dev/null || true
+rm -rf /var/run/glash-core-dl.lock /var/run/glash-plugin-up.lock /var/run/glash-ctl.lock /tmp/glash-runtime 2>/dev/null || true
 
 for field in name title description version install md5 home_url; do
 	dbus remove "softcenter_module_glash_${field}" >/dev/null 2>&1 || true
 done
+dbus remove glash_enable >/dev/null 2>&1 || true
 
 sync
+exit 0

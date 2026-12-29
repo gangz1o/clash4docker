@@ -24,6 +24,7 @@ GLASH_FW_STATE="/var/run/glash-fw.state"
 GLASH_DNSMASQ_ACTIVE="/var/run/glash-dnsmasq.active"
 GLASH_DNSMASQ_STATE="/var/run/glash-dnsmasq.state"
 GLASH_CORE_LOCK="/var/run/glash-core-dl.lock"
+GLASH_CTL_LOCK="/var/run/glash-ctl.lock"
 
 glash_log() {
 	local level="$1"
@@ -288,4 +289,20 @@ glash_lan_ip() {
 	ip="$(nvram get lan_ipaddr 2>/dev/null || true)"
 	[ -n "$ip" ] || ip="192.168.50.1"
 	printf '%s' "$ip"
+}
+
+glash_lan_cidrs() {
+	local lan_if lan_ip
+	lan_if="$(nvram get lan_ifname 2>/dev/null || true)"
+	lan_ip="$(glash_lan_ip)"
+	{
+		if command -v ip >/dev/null 2>&1; then
+			ip -4 route show 2>/dev/null | awk -v lan_if="$lan_if" '
+				$2 == "dev" && ($3 ~ /^br/ || (lan_if != "" && $3 == lan_if)) && $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ && $1 !~ /^0\./ {
+					print $1
+				}
+			'
+		fi
+		[ -n "$lan_ip" ] && printf '%s/32\n' "$lan_ip"
+	} | awk 'NF && !seen[$0]++'
 }

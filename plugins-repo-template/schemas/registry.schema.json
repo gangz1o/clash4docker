@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/gangz1o/glash-plugins/main/schemas/registry.schema.json",
+  "title": "Glash Plugin Market Registry (registry.json)",
+  "description": "Glash 官方仓与社区联盟仓根目录索引格式，推荐由 scripts/build-registry.mjs 自动生成",
+  "type": "object",
+  "required": ["schemaVersion", "plugins"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "repoName": { "type": "string" },
+    "description": { "type": "string" },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "plugins": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          { "$ref": "./plugin.schema.json" },
+          {
+            "type": "object",
+            "properties": {
+              "mainPath": { "type": "string", "description": "相对仓库根路径，如 plugins/demo/main.js" },
+              "readmePath": { "type": "string", "description": "相对仓库根路径，如 plugins/demo/README.md" },
+              "iconPath": { "type": "string", "description": "相对仓库根路径或外链 URL" },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-fA-F]{64}$",
+                "description": "SHA256(\"plugin.json\\n\" + plugin.json + \"\\nmain.js\\n\" + main.js)"
+              },
+              "updatedAt": { "type": "string", "format": "date-time" }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

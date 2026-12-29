@@ -20,6 +20,12 @@ web/dist/
 internal/api/webdist/*
 !internal/api/webdist/index.html
 
+# Cloudflare Worker build outputs & local private config
+services/plugin-market-worker/node_modules/
+services/plugin-market-worker/.wrangler/
+services/plugin-market-worker/wrangler.local.jsonc
+services/plugin-market-worker/worker-configuration.d.ts
+
 # Release & router packaging outputs
 dist-release/
 dist-openwrt/

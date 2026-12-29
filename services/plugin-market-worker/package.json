@@ -1,0 +1,20 @@
+{
+  "name": "glash-plugin-market-stats",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply glash-plugin-stats --local",
+    "db:migrate:remote": "wrangler d1 migrations apply glash-plugin-stats --remote",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/index.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260401.0",
+    "typescript": "^5.8.2",
+    "wrangler": "^4.10.0"
+  }
+}

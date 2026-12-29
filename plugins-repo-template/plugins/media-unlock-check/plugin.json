@@ -1,0 +1,60 @@
+{
+  "id": "media-unlock-check",
+  "name": "流媒体与 AI 解锁检测",
+  "description": "通过 Glash 隔离探测通道无感检测指定策略组内节点的 ChatGPT、Claude、Netflix、Disney+ 解锁状态，并生成可视化矩阵状态页。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/media-unlock-check",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["探测", "AI", "流媒体"],
+  "capabilities": ["cron", "action", "view"],
+  "permissions": ["proxy_http", "mihomo:read", "storage", "notify"],
+  "defaultCron": "0 */6 * * *",
+  "actions": [
+    {
+      "id": "run-check",
+      "label": "立即检测解锁",
+      "description": "通过隔离探测通道逐节点检测所选服务解锁状态"
+    }
+  ],
+  "history": {
+    "1.0.0": "首发：支持 ChatGPT / Claude / Netflix / YouTube 隔离探测与可视化解锁矩阵"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "待检测策略组",
+      "type": "proxy_group_select",
+      "required": true,
+      "description": "选择要检测其成员节点的策略组"
+    },
+    {
+      "key": "maxNodes",
+      "label": "单次最多检测节点数",
+      "type": "number",
+      "default": 10,
+      "min": 1,
+      "max": 25
+    },
+    {
+      "key": "services",
+      "label": "检测平台",
+      "type": "multiselect",
+      "default": ["chatgpt", "claude", "netflix", "youtube"],
+      "options": [
+        { "label": "ChatGPT", "value": "chatgpt" },
+        { "label": "Claude", "value": "claude" },
+        { "label": "Netflix", "value": "netflix" },
+        { "label": "YouTube", "value": "youtube" }
+      ]
+    },
+    {
+      "key": "notifyOnComplete",
+      "label": "检测完成后发送通知摘要",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

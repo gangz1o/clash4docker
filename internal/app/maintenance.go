@@ -249,6 +249,7 @@ func (s *Service) ExportBackup() (BackupBundle, error) {
 		ProxyIcons:       icons,
 		Devices:          devices,
 		AutoSwitch:       &asCfg,
+		Plugins:          s.plugins.ExportBackup(),
 	}, nil
 }
 
@@ -298,6 +299,11 @@ func (s *Service) ImportBackup(ctx context.Context, bundle BackupBundle) error {
 	}
 	if bundle.AutoSwitch != nil {
 		if err := s.store.SaveAutoSwitch(*bundle.AutoSwitch); err != nil {
+			return err
+		}
+	}
+	if bundle.Plugins != nil && s.plugins != nil {
+		if err := s.plugins.RestoreBackup(bundle.Plugins); err != nil {
 			return err
 		}
 	}

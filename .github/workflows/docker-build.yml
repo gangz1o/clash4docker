@@ -94,6 +94,7 @@ jobs:
           build-args: |
             GLASH_VERSION=${{ steps.version.outputs.new_version }}
             MIHOMO_VARIANT=${{ matrix.variant }}
+            GLASH_PLUGIN_STATS_URL=${{ secrets.GLASH_PLUGIN_STATS_URL }}
           tags: ${{ steps.version.outputs.tags }}
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.new_version }}
@@ -140,6 +141,7 @@ jobs:
       - name: Cross-compile glashd release binaries
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          GLASH_PLUGIN_STATS_URL: ${{ secrets.GLASH_PLUGIN_STATS_URL }}
         run: |
           set -eu
           NEW_VERSION="${RELEASE_TAG#v}"
@@ -152,7 +154,7 @@ jobs:
             local raw_bin="dist-release/glashd-${suffix}"
             echo "Building glashd ${NEW_VERSION} for ${suffix}..."
             CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" \
-              go build -trimpath -ldflags="-s -w -X main.version=${NEW_VERSION}" \
+              go build -trimpath -ldflags="-s -w -X main.version=${NEW_VERSION} -X github.com/gangz1o/clash4docker/internal/plugins.DefaultPluginStatsURL=${GLASH_PLUGIN_STATS_URL}" \
               -o "${raw_bin}" ./cmd/glashd
             if [ "${suffix}" = "linux-amd64" ]; then
               "${raw_bin}" --version

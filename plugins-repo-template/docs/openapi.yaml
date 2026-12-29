@@ -1,0 +1,690 @@
+openapi: 3.1.0
+info:
+  title: Glash Plugin Market & Control-Plane API
+  version: 1.0.0
+  description: |
+    Glash 插件商店全链路 OpenAPI 3.1 规范，覆盖三部分接口：
+    1. **静态仓库协议**（GitHub / Gitee / 任意 HTTPS 静态站点托管的 `registry.json` 与 `alliance.json`）
+    2. **下载量统计服务 API**（Cloudflare Workers + D1/KV，按需部署并通过 `GLASH_PLUGIN_STATS_URL` 注入）
+    3. **Glash 控制面插件管理 API**（`/api/glash/plugins/*`，需管理员会话 Cookie 或 Bearer 密钥认证）
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+servers:
+  - url: http://127.0.0.1:9090
+    description: Glash 本地控制面（Control-Plane API）
+  - url: https://stats.example.com
+    description: Cloudflare Workers 下载量统计服务（部署后替换为实际地址）
+  - url: https://raw.githubusercontent.com/gangz1o/glash-plugins/main
+    description: 官方插件仓库静态原始文件（Static Repository）
+
+tags:
+  - name: Static Repository
+    description: 插件仓库静态协议文件（registry.json / alliance.json / plugin.json）
+  - name: Market Stats Worker
+    description: Cloudflare Workers + D1/KV 匿名下载量统计接口
+  - name: Glash Control Plane
+    description: Glash 控制面后端插件商店与生命周期接口
+
+paths:
+  /registry.json:
+    get:
+      tags: [Static Repository]
+      summary: 获取仓库插件总索引
+      description: 由 CI 自动校验并生成，包含所有插件元数据与 bundle SHA256 哈希。
+      responses:
+        '200':
+          description: 仓库索引文档
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistryDocument'
+
+  /alliance.json:
+    get:
+      tags: [Static Repository]
+      summary: 获取官方推荐插件联盟仓库名录
+      responses:
+        '200':
+          description: 联盟仓库列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AllianceDocument'
+
+  /api/v1/health:
+    get:
+      tags: [Market Stats Worker]
+      summary: 统计服务健康检查
+      responses:
+        '200':
+          description: 服务正常
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  service: { type: string }
+
+  /api/v1/stats:
+    get:
+      tags: [Market Stats Worker]
+      summary: 获取全量插件累计下载量
+      description: 结果由 Cloudflare KV 边缘缓存 300 秒，响应头包含 `X-Cache: HIT|MISS`。
+      responses:
+        '200':
+          description: 下载量映射表（key 格式为 `<owner>/<repo>/<pluginId>`）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updatedAt: { type: string, format: date-time }
+                  stats:
+                    type: object
+                    additionalProperties: { type: integer }
+                    example:
+                      gangz1o/glash-plugins/adguard-adblock: 1280
+                      gangz1o/glash-plugins/ai-chain-proxy: 960
+
+  /api/v1/stats/install:
+    post:
+      tags: [Market Stats Worker]
+      summary: 上报一次匿名插件安装事件
+      description: 按日对 `SHA-256(date + salt + ip + pluginKey)` 进行 24 小时去重，不存储明文 IP。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repo, pluginId]
+              properties:
+                repo: { type: string, example: gangz1o/glash-plugins }
+                pluginId: { type: string, example: adguard-adblock }
+                version: { type: string, example: 1.0.0 }
+      responses:
+        '200':
+          description: 上报成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  counted: { type: boolean, description: 今日是否计入新增下载量 }
+        '400':
+          description: 参数格式非法
+
+  /api/glash/plugins/market:
+    get:
+      tags: [Glash Control Plane]
+      summary: 浏览聚合后的插件商店列表
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+          description: 关键字过滤（名称/ID/描述/作者/标签）
+        - name: label
+          in: query
+          schema: { type: string }
+        - name: repo
+          in: query
+          schema: { type: string }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [downloads, updated, name], default: downloads }
+        - name: refresh
+          in: query
+          schema: { type: boolean, default: false }
+          description: 为 true 时强制刷新所有启用源的远程索引与下载量缓存
+      responses:
+        '200':
+          description: 插件市场聚合结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MarketBrowseResult'
+
+  /api/glash/plugins/market/detail:
+    get:
+      tags: [Glash Control Plane]
+      summary: 获取商店插件详情（含 README 与只读源码审阅）
+      parameters:
+        - name: repo
+          in: query
+          required: true
+          schema: { type: string }
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 详情数据
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: { $ref: '#/components/schemas/MarketPluginItem' }
+                  readme: { type: string }
+                  source: { type: string }
+
+  /api/glash/plugins/alliance:
+    get:
+      tags: [Glash Control Plane]
+      summary: 获取官方推荐的社区联盟仓库名录
+      parameters:
+        - name: refresh
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: 联盟仓库列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  repos:
+                    type: array
+                    items: { $ref: '#/components/schemas/AllianceRepoEntry' }
+
+  /api/glash/plugins/icon:
+    get:
+      tags: [Glash Control Plane]
+      summary: 安全代理并缓存插件图标
+      description: 强制附带 `Content-Security-Policy: sandbox` 与 `X-Content-Type-Options: nosniff` 防 SVG XSS。
+      parameters:
+        - name: id
+          in: query
+          schema: { type: string }
+        - name: repoUrl
+          in: query
+          schema: { type: string }
+        - name: branch
+          in: query
+          schema: { type: string }
+        - name: path
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 图片二进制内容
+        '404':
+          description: 图标不存在或格式不支持
+
+  /api/glash/plugins/repos:
+    get:
+      tags: [Glash Control Plane]
+      summary: 获取已配置的插件仓库源与下载量统计设置
+      responses:
+        '200':
+          description: 仓库源配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PluginReposState' }
+    put:
+      tags: [Glash Control Plane]
+      summary: 保存插件仓库源与统计设置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PluginReposState' }
+      responses:
+        '200':
+          description: 已保存的配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PluginReposState' }
+
+  /api/glash/plugins/installed:
+    get:
+      tags: [Glash Control Plane]
+      summary: 列出全部已安装插件
+      parameters:
+        - name: checkUpdates
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: 已安装插件列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/InstalledPlugin' }
+
+  /api/glash/plugins/install:
+    post:
+      tags: [Glash Control Plane]
+      summary: 从仓库下载、验签（SHA256）并安装插件
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repoId, pluginId]
+              properties:
+                repoId: { type: string, example: official }
+                pluginId: { type: string, example: adguard-adblock }
+                grantedPermissions:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: 安装成功（默认禁用，等待用户配置后启用）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plugin: { $ref: '#/components/schemas/InstalledPlugin' }
+
+  /api/glash/plugins/order:
+    put:
+      tags: [Glash Control Plane]
+      summary: 调整已安装插件的编译执行顺序
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: 排序已更新
+
+  /api/glash/plugins/installed/{id}:
+    get:
+      tags: [Glash Control Plane]
+      summary: 读取已安装插件本地说明与源码
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: README 与 main.js 文本
+    delete:
+      tags: [Glash Control Plane]
+      summary: 卸载插件并清理本地代码、KV 存储与日志
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 已卸载
+
+  /api/glash/plugins/installed/{id}/config:
+    put:
+      tags: [Glash Control Plane]
+      summary: 更新插件开关/参数/Cron，或试运行编译校验
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: dryRun
+          in: query
+          schema: { type: boolean, default: false }
+          description: 为 true 时不写盘、不重载，仅试运行编译并返回输出 YAML 与脚本日志
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                settings: { type: object, additionalProperties: true }
+                cron: { type: string }
+                grantedPermissions:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: 配置已保存并生效（或 dryRun 预览结果）
+
+  /api/glash/plugins/installed/{id}/upgrade:
+    post:
+      tags: [Glash Control Plane]
+      summary: 升级插件至源仓库最新版本
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approvedNewPermissions:
+                  type: array
+                  items: { type: string }
+      responses:
+        '200':
+          description: 升级成功
+        '409':
+          description: 新版本新增了未授权权限，需用户确认后重调并携带 `approvedNewPermissions`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: { type: string, const: PERMISSION_UPGRADE_REQUIRED }
+                  newVersion: { type: string }
+                  newPermissions:
+                    type: array
+                    items: { type: string }
+                  error: { type: string }
+
+  /api/glash/plugins/installed/{id}/action:
+    post:
+      tags: [Glash Control Plane]
+      summary: 触发插件手动操作（支持内置 `__run_cron__` 与 `__test_notify__`）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actionId]
+              properties:
+                actionId: { type: string }
+                payload: { type: object, additionalProperties: true }
+      responses:
+        '200':
+          description: 操作结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  message: { type: string }
+                  refreshView: { type: boolean }
+                  durationMs: { type: integer }
+                  logs:
+                    type: array
+                    items: { type: string }
+
+  /api/glash/plugins/installed/{id}/view:
+    get:
+      tags: [Glash Control Plane]
+      summary: 调用插件 `getView(ctx)` 获取声明式状态面板数据
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 声明式视图结构
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ViewSpec' }
+
+  /api/glash/plugins/installed/{id}/logs:
+    get:
+      tags: [Glash Control Plane]
+      summary: 读取插件最近运行日志（最多 200 条）
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 120, maximum: 200 }
+      responses:
+        '200':
+          description: 日志列表
+    delete:
+      tags: [Glash Control Plane]
+      summary: 清空该插件运行日志
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 已清空
+
+components:
+  schemas:
+    PluginManifest:
+      type: object
+      required: [id, name, description, author, version, capabilities]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        author: { type: string }
+        authorUrl: { type: string, format: uri }
+        homepage: { type: string, format: uri }
+        version: { type: string }
+        minGlashVersion: { type: string }
+        labels: { type: array, items: { type: string } }
+        capabilities:
+          type: array
+          items: { type: string, enum: [compile, cron, action, notify, view] }
+        permissions:
+          type: array
+          items:
+            type: string
+            enum: [storage, notify, 'mihomo:read', 'mihomo:select', http, 'http:lan', proxy_http, 'config:add_proxies']
+        defaultCron: { type: string }
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              label: { type: string }
+              description: { type: string }
+              confirm: { type: string }
+        history:
+          type: object
+          additionalProperties: { type: string }
+        configSchema:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              label: { type: string }
+              type: { type: string }
+              description: { type: string }
+              placeholder: { type: string }
+              default: {}
+              required: { type: boolean }
+              secret: { type: boolean }
+              min: { type: number }
+              max: { type: number }
+              options:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    label: { type: string }
+                    value: { type: string }
+
+    RegistryDocument:
+      type: object
+      properties:
+        schemaVersion: { type: integer }
+        repoName: { type: string }
+        description: { type: string }
+        updatedAt: { type: string, format: date-time }
+        plugins:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PluginManifest'
+              - type: object
+                properties:
+                  mainPath: { type: string }
+                  readmePath: { type: string }
+                  iconPath: { type: string }
+                  sha256: { type: string }
+                  updatedAt: { type: string, format: date-time }
+
+    AllianceRepoEntry:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        url: { type: string, format: uri }
+        branch: { type: string }
+        description: { type: string }
+        author: { type: string }
+        authorUrl: { type: string, format: uri }
+
+    AllianceDocument:
+      type: object
+      properties:
+        schemaVersion: { type: integer }
+        updatedAt: { type: string, format: date-time }
+        repos:
+          type: array
+          items: { $ref: '#/components/schemas/AllianceRepoEntry' }
+
+    RepoConfig:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        url: { type: string }
+        branch: { type: string }
+        trust: { type: string, enum: [official, alliance, custom] }
+        enabled: { type: boolean }
+
+    PluginReposState:
+      type: object
+      properties:
+        repos:
+          type: array
+          items: { $ref: '#/components/schemas/RepoConfig' }
+        statsUrl: { type: string }
+        telemetryEnabled: { type: boolean }
+
+    MarketPluginItem:
+      type: object
+      properties:
+        id: { type: string }
+        repoId: { type: string }
+        repoName: { type: string }
+        repoUrl: { type: string }
+        repoBranch: { type: string }
+        repoTrust: { type: string, enum: [official, alliance, custom] }
+        manifest: { $ref: '#/components/schemas/PluginManifest' }
+        iconPath: { type: string }
+        sha256: { type: string }
+        updatedAt: { type: string }
+        downloads: { type: integer }
+        installed: { type: boolean }
+        installedVersion: { type: string }
+        hasUpdate: { type: boolean }
+        enabled: { type: boolean }
+
+    MarketBrowseResult:
+      type: object
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/MarketPluginItem' }
+        total: { type: integer }
+        labels: { type: array, items: { type: string } }
+        repos:
+          type: array
+          items: { $ref: '#/components/schemas/RepoConfig' }
+        repoErrors:
+          type: object
+          additionalProperties: { type: string }
+        statsEnabled: { type: boolean }
+        fetchedAt: { type: string, format: date-time }
+
+    InstalledPlugin:
+      type: object
+      properties:
+        id: { type: string }
+        repoId: { type: string }
+        enabled: { type: boolean }
+        order: { type: integer }
+        manifest: { $ref: '#/components/schemas/PluginManifest' }
+        settings: { type: object, additionalProperties: true }
+        cron: { type: string }
+        grantedPermissions: { type: array, items: { type: string } }
+        sha256: { type: string }
+        installedAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        lastRunAt: { type: string, format: date-time }
+        lastRunStatus: { type: string, enum: [ok, error, ''] }
+        lastRunError: { type: string }
+        lastRunDurationMs: { type: integer }
+        latestVersion: { type: string }
+        hasUpdate: { type: boolean }
+
+    ViewSpec:
+      type: object
+      properties:
+        updatedAt: { type: string, format: date-time }
+        summary:
+          type: array
+          items:
+            type: object
+            properties:
+              label: { type: string }
+              value: { type: string }
+              hint: { type: string }
+              tone: { type: string, enum: [neutral, ok, info, warn, err] }
+        alerts:
+          type: array
+          items:
+            type: object
+            properties:
+              tone: { type: string, enum: [info, ok, warn, err] }
+              text: { type: string }
+        tables:
+          type: array
+          items:
+            type: object
+            properties:
+              title: { type: string }
+              columns: { type: array, items: { type: string } }
+              rows:
+                type: array
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      text: { type: string }
+                      badge: { type: string, enum: [ok, info, warn, err, muted] }
+                      mono: { type: boolean }

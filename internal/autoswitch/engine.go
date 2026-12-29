@@ -91,6 +91,45 @@ func (e *Engine) SetOnSwitch(fn func(policyName, group, fromNode, toNode, reason
 	e.onSwitch = fn
 }
 
+// WithIsolatedNodeProxy temporarily selects nodeName on the hidden __glash_probe__ selector
+// under probeMu and invokes fn with the loopback probe HTTP proxy URL without disturbing business traffic.
+func (e *Engine) WithIsolatedNodeProxy(ctx context.Context, nodeName string, fn func(proxyURL string) error) error {
+	if e.ctrl == nil || !e.ctrl.IsRunning() {
+		return errors.New("Mihomo 内核未运行，无法使用隔离探测通道")
+	}
+	probePort := config.DefaultAutoSwitchProbePort
+	if e.store != nil && !e.store.IsReadOnly() {
+		if cfg, err := e.store.LoadAutoSwitch(); err == nil {
+			probePort = cfg.EffectiveProbePort()
+		}
+	}
+
+	e.probeMu.Lock()
+	defer e.probeMu.Unlock()
+
+	client := e.ctrl.Client()
+	allProxies, err := client.GetProxies(ctx)
+	if err != nil {
+		return fmt.Errorf("读取 Mihomo 节点列表失败: %w", err)
+	}
+	probeGrp, ok := allProxies[compiler.ProbeGroupName]
+	if !ok {
+		return errors.New("隔离探测通道尚未就绪，请先启用需探测权限的插件并等待配置重载")
+	}
+	originalNode := probeGrp.Now
+	if err := client.SelectProxy(ctx, compiler.ProbeGroupName, nodeName); err != nil {
+		return fmt.Errorf("切换探测通道至节点「%s」失败: %w", nodeName, err)
+	}
+	if originalNode != "" && originalNode != nodeName {
+		defer func() {
+			restoreCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = client.SelectProxy(restoreCtx, compiler.ProbeGroupName, originalNode)
+		}()
+	}
+	return fn(fmt.Sprintf("http://127.0.0.1:%d", probePort))
+}
+
 func (e *Engine) Start() {
 	e.loopMu.Lock()
 	defer e.loopMu.Unlock()

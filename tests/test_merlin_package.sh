@@ -166,15 +166,24 @@ bind-dynamic
 interface=lo
 servers-file=/tmp/resolv.dnsmasq
 resolv-file=/tmp/resolv.dnsmasq
+server=/local/127.0.0.1
 conf-dir=/jffs/configs/dnsmasq.d
 CONF
+    if [ "$(cat /tmp/mock-dnssec 2>/dev/null || echo 0)" = "1" ]; then
+      cat >> /etc/dnsmasq.conf <<'DCONF'
+dnssec
+trust-anchor=.,20326,8,2,E06D44B80B8F1D39A95C0B0D7C65D08458E880409BBC683457104237C7F8EC8D
+DCONF
+    fi
     touch /tmp/resolv.dnsmasq
     jffs_en="$(cat /tmp/mock-jffs-scripts 2>/dev/null || echo 1)"
     if [ "$jffs_en" = "1" ] && [ -x /jffs/scripts/dnsmasq.postconf ]; then
       /jffs/scripts/dnsmasq.postconf /etc/dnsmasq.conf
     fi
     dnsmasq --test -C /etc/dnsmasq.conf >/dev/null 2>&1 || exit 1
-    killall dnsmasq 2>/dev/null || true
+    if [ -f /var/run/dnsmasq.pid ]; then
+      kill "$(cat /var/run/dnsmasq.pid)" 2>/dev/null || true
+    fi
     sleep 0.2 2>/dev/null || sleep 1
     dnsmasq -C /etc/dnsmasq.conf --port=5353 >/dev/null 2>&1 || true
     ;;
@@ -290,24 +299,69 @@ rm -f /tmp/upload/glash_submit_log.txt
 wait_submit_done
 grep -q "GLASH_RESULT=OK" /tmp/upload/glash_submit_log.txt
 ! pidof glashd >/dev/null 2>&1
+# Action 4 (Stop & Disable) MUST set glash_enable=0 and remove watchdog so Softcenter allows uninstall and cron cannot revive it!
+test "$(dbus get glash_enable)" = "0"
+! grep -q "glash_watchdog" /tmp/mock-cru.list
+test ! -e /koolshare/init.d/S99glash.sh
+# Watchdog must NOT revive glashd after Action 4
+/koolshare/scripts/glash_config.sh watchdog
+! pidof glashd >/dev/null 2>&1
 
 rm -f /tmp/upload/glash_submit_log.txt
 /koolshare/scripts/glash_config.sh 888006 3
 wait_submit_done
 grep -q "GLASH_RESULT=OK" /tmp/upload/glash_submit_log.txt
+test "$(dbus get glash_enable)" = "1"
+pidof glashd >/dev/null 2>&1
+
+# Action 7 (Emergency Network Recovery) MUST persist proxy_mode=off & dns_mode=none while keeping glashd alive
+dbus set glash_proxy_mode=redir
+dbus set glash_dns_mode=dnsmasq
+rm -f /tmp/upload/glash_submit_log.txt
+/koolshare/scripts/glash_config.sh 888007 7
+wait_submit_done
+grep -q "GLASH_RESULT=OK" /tmp/upload/glash_submit_log.txt
+test "$(dbus get glash_proxy_mode)" = "off"
+test "$(dbus get glash_dns_mode)" = "none"
 pidof glashd >/dev/null 2>&1
 echo "PASS: Test 5"
 
 echo ""
-echo "=== [Test 6] Real glash_dnsmasq.sh postconf, power-loss safety, and dropin fallback ==="
+echo "=== [Test 6] Real glash_dnsmasq.sh safety probes, DNSSEC strip, router pins, power-loss & dropin ==="
 dbus set glash_dns_mode=dnsmasq
 dbus set glash_dns_port=1053
+dbus set glash_proxy_mode=off
+
+# 6a. Safety gate: refuse DNS takeover when nothing is listening on UDP :1053
+! /koolshare/scripts/glash_dnsmasq.sh apply
+test ! -f /var/run/glash-dnsmasq.active
+echo "  -> Pre-flight port-1053 probe safety gate verified!"
+
+# 6b. Start a real mock Mihomo DNS UDP listener on 127.0.0.1:1053
+dnsmasq --no-resolv --no-hosts --bind-interfaces --listen-address=127.0.0.1 --port=1053 --pid-file=/var/run/mock-mihomo-dns.pid >/dev/null 2>&1
+
+# 6c. Defense-in-depth: refuse DNS takeover if proxy_mode=off AND config.yaml is fake-ip
+mkdir -p /koolshare/glash/config
+printf 'dns:\n  enable: true\n  enhanced-mode: fake-ip\n' > /koolshare/glash/config/config.yaml
+! /koolshare/scripts/glash_dnsmasq.sh apply
+rm -f /koolshare/glash/config/config.yaml
+echo "  -> Fake-IP without transparent proxy guard verified!"
+
+# 6d. Valid postconf takeover: strips DNSSEC, preserves domain-scoped server=/local/, pins router.asus.com/www.asusrouter.com
+dbus set glash_proxy_mode=redir
+echo "1" > /tmp/mock-dnssec
 /koolshare/scripts/glash_dnsmasq.sh apply
+echo "0" > /tmp/mock-dnssec
 grep -q "# glash-dnsmasq-active" /etc/dnsmasq.conf
 grep -q "^no-resolv$" /etc/dnsmasq.conf
 grep -q "^server=127.0.0.1#1053$" /etc/dnsmasq.conf
+grep -q "^server=/local/127.0.0.1$" /etc/dnsmasq.conf
+grep -q "^address=/router.asus.com/192.168.50.1$" /etc/dnsmasq.conf
+grep -q "^address=/www.asusrouter.com/192.168.50.1$" /etc/dnsmasq.conf
 ! grep -q "^servers-file=" /etc/dnsmasq.conf
 ! grep -q "^resolv-file=" /etc/dnsmasq.conf
+! grep -q "^dnssec$" /etc/dnsmasq.conf
+! grep -q "^trust-anchor=" /etc/dnsmasq.conf
 grep -q "MODE=postconf" /var/run/glash-dnsmasq.state
 
 # Simulate sudden power loss (/var/run wiped on reboot)
@@ -320,8 +374,10 @@ echo "  -> Power-loss DNS auto-recovery verified!"
 # Simulate stock-mod firmware where dnsmasq.postconf is not executed (drop-in fallback)
 echo "0" > /tmp/mock-jffs-scripts
 /koolshare/scripts/glash_dnsmasq.sh apply
+test ! -f /var/run/glash-dnsmasq.active
 test -f /jffs/configs/dnsmasq.d/99-glash.conf
 grep -q "^server=127.0.0.1#1053$" /jffs/configs/dnsmasq.d/99-glash.conf
+grep -q "^address=/router.asus.com/192.168.50.1$" /jffs/configs/dnsmasq.d/99-glash.conf
 grep -q "MODE=dropin" /var/run/glash-dnsmasq.state
 /koolshare/scripts/glash_dnsmasq.sh cleanup
 test ! -f /jffs/configs/dnsmasq.d/99-glash.conf
@@ -338,7 +394,9 @@ dbus set glash_dns_hijack=1
 dbus set glash_proxy_mode=redir
 /koolshare/scripts/glash_firewall.sh apply
 iptables -t nat -S GLASH_TCP | grep -q -- "--mark 0xff -j RETURN"
+iptables -t nat -S GLASH_TCP | grep -q -- "-d 192.168.50.1/32 -j RETURN"
 iptables -t nat -S GLASH_TCP | grep -q -- "REDIRECT --to-ports 7893"
+iptables -t nat -S GLASH_TCP_OUT | grep -q -- "-d 192.168.50.1/32 -j RETURN"
 iptables -t nat -S GLASH_TCP_OUT | grep -q -- "REDIRECT --to-ports 7893"
 iptables -t nat -S GLASH_DNS | grep -q -- "REDIRECT --to-ports 53"
 iptables -t nat -S PREROUTING | grep -q "glash-tcp"
@@ -364,7 +422,10 @@ echo "  -> redir-tproxy mode + cleanup verified!"
 dbus set glash_proxy_mode=tproxy
 if /koolshare/scripts/glash_firewall.sh apply; then
   iptables -t mangle -S GLASH_TPROXY | grep -q -- "--mark 0xff -j RETURN"
+  iptables -t mangle -S GLASH_TPROXY | grep -q -- "-d 192.168.50.1/32 -j RETURN"
   iptables -t mangle -S GLASH_TPROXY | grep -q -- "TPROXY --on-port 7894"
+  iptables -t mangle -S GLASH_TPROXY_OUT | grep -q -- "--sport 9090 -j RETURN"
+  iptables -t mangle -S GLASH_TPROXY_OUT | grep -q -- "--sport 80 -j RETURN"
   iptables -t mangle -S GLASH_TPROXY_OUT | grep -q -- "--set-xmark 0x100"
   ip -4 rule show | grep -q "fwmark 0x100"
   grep -q "STATE_MODE=tproxy" /var/run/glash-fw.state
@@ -382,11 +443,13 @@ if [ -c /dev/net/tun ]; then
   /koolshare/scripts/glash_firewall.sh apply
   iptables -S INPUT | grep -q "glash-tun"
   iptables -S FORWARD | grep -q "glash-tun"
+  ip -4 rule show | grep -q "to 192.168.50.1 lookup main"
   ip -4 rule show | grep -q "192.168.50.99"
   grep -q "STATE_MODE=tun" /var/run/glash-fw.state
   /koolshare/scripts/glash_firewall.sh cleanup
   ! iptables -S INPUT | grep -q "glash-tun"
   ! iptables -S FORWARD | grep -q "glash-tun"
+  ! ip -4 rule show | grep -q "to 192.168.50.1 lookup main"
   ! ip -4 rule show | grep -q "192.168.50.99"
   echo "  -> tun mode + bypass ip rule + cleanup verified!"
 else
@@ -404,6 +467,10 @@ test -f /var/run/glash-dnsmasq.state
 /koolshare/scripts/glash_lifecycle.sh down
 test ! -f /var/run/glash-fw.state
 test ! -f /var/run/glash-dnsmasq.state
+if [ -f /var/run/mock-mihomo-dns.pid ]; then
+  kill "$(cat /var/run/mock-mihomo-dns.pid)" 2>/dev/null || true
+  rm -f /var/run/mock-mihomo-dns.pid
+fi
 
 # Kill glashd and verify watchdog revives it
 kill -9 "$(pidof glashd)" 2>/dev/null || true
@@ -441,18 +508,22 @@ printf '3.5.1\n' > /tmp/mock-rel-src/glash/version
 (cd /tmp/mock-rel-srv && sha256sum glash_merlin_hnd_arm64.tar.gz > merlin-checksums.txt)
 
 # 10a. Verify same-version check skips redundant upgrade cleanly
-GLASH_UPDATE_TAG=v3.5.0 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade | grep -q "当前已是最新版本"
+CUR_VER="$(dbus get softcenter_module_glash_version)"
+GLASH_UPDATE_TAG="v${CUR_VER}" GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade | grep -q "当前已是最新版本"
 
 # 10b. Verify tampered SHA256 checksum is cleanly rejected
 cp /tmp/mock-rel-srv/merlin-checksums.txt /tmp/mock-rel-srv/merlin-checksums.good
 printf '0000000000000000000000000000000000000000000000000000000000000000  glash_merlin_hnd_arm64.tar.gz\n' > /tmp/mock-rel-srv/merlin-checksums.txt
-! GLASH_UPDATE_TAG=v3.5.1 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade
+! GLASH_UPDATE_TAG=v9.9.9 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade
 mv -f /tmp/mock-rel-srv/merlin-checksums.good /tmp/mock-rel-srv/merlin-checksums.txt
 
-# 10c. Verify valid v3.5.1 downloads, passes SHA256, probes binary, runs install.sh, and updates dbus version!
-GLASH_UPDATE_TAG=v3.5.1 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade | grep -q "升级成功"
-test "$(dbus get softcenter_module_glash_version)" = "3.5.1"
-test "$(dbus get glash_version)" = "3.5.1"
+# 10c. Verify valid upgrade downloads, passes SHA256, probes binary, runs install.sh, and updates dbus version!
+printf '9.9.9\n' > /tmp/mock-rel-src/glash/version
+(cd /tmp/mock-rel-src && tar -zcf /tmp/mock-rel-srv/glash_merlin_hnd_arm64.tar.gz glash)
+(cd /tmp/mock-rel-srv && sha256sum glash_merlin_hnd_arm64.tar.gz > merlin-checksums.txt)
+GLASH_UPDATE_TAG=v9.9.9 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade | grep -q "升级成功"
+test "$(dbus get softcenter_module_glash_version)" = "9.9.9"
+test "$(dbus get glash_version)" = "9.9.9"
 test "$(dbus get glash_target)" = "hnd_arm64"
 pidof glashd >/dev/null 2>&1
 rm -rf /tmp/mock-rel-src /tmp/mock-rel-srv
@@ -476,6 +547,7 @@ test ! -d /tmp/glash-runtime
 ! grep -q "glash_watchdog" /tmp/mock-cru.list
 ! grep -q "glash_dnsmasq.sh" /jffs/scripts/dnsmasq.postconf
 test -z "$(dbus get softcenter_module_glash_install)"
+test -z "$(dbus get glash_enable)"
 test -f /koolshare/glash/config/user-keep-marker
 echo "PASS: Test 11"
 

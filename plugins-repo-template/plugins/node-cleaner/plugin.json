@@ -1,0 +1,41 @@
+{
+  "id": "node-cleaner",
+  "name": "节点清洗与高倍率过滤",
+  "description": "保留机场原有分组与规则结构，仅剔除无效信息节点与超高倍率节点，批量开启 UDP 并自动清理悬空分组引用。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/node-cleaner",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["节点加工", "工具"],
+  "capabilities": ["compile"],
+  "permissions": [],
+  "history": {
+    "1.0.0": "首发：支持自定义关键词、倍率上限过滤与自动清理空组引用"
+  },
+  "configSchema": [
+    {
+      "key": "maxMultiplier",
+      "label": "允许最高倍率（设为 0 不限制）",
+      "type": "number",
+      "default": 3,
+      "min": 0,
+      "max": 100,
+      "description": "自动过滤名称中超过该倍率的节点（如 5x / 10倍）"
+    },
+    {
+      "key": "excludeKeywords",
+      "label": "自定义排除关键词",
+      "type": "tags",
+      "default": ["剩余", "到期", "官网", "流量", "重置", "过期", "套餐", "频道"],
+      "description": "每行一个关键词，节点名包含任一词将被过滤"
+    },
+    {
+      "key": "forceUDP",
+      "label": "批量开启节点 UDP",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

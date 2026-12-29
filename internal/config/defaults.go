@@ -4,7 +4,57 @@ func BoolPtr(v bool) *bool {
 	return &v
 }
 
+// GatewayEssentialFakeIPFilters are local and router-management hostnames that must never
+// resolve to Fake-IP on gateway deployments (e.g. Asuswrt-Merlin / OpenWrt).
+var GatewayEssentialFakeIPFilters = []string{
+	"*.lan",
+	"*.local",
+	"*.localhost",
+	"*.localdomain",
+	"router.asus.com",
+	"www.asusrouter.com",
+	"asusrouter.com",
+	"*.asusrouter.com",
+}
+
 func DefaultDNSSettings() DNSSettings {
+	fakeIPFilter := make([]string, 0, len(GatewayEssentialFakeIPFilters)+28)
+	fakeIPFilter = append(fakeIPFilter, GatewayEssentialFakeIPFilters...)
+	fakeIPFilter = append(fakeIPFilter,
+		"*.home.arpa",
+		"+.home.arpa",
+		"geosite:private",
+		"localhost.ptlogin2.qq.com",
+		// NTP time sync
+		"time.*.com",
+		"time.*.gov",
+		"time.*.edu.cn",
+		"time.*.apple.com",
+		"ntp.*.com",
+		"+.ntp.org",
+		"+.pool.ntp.org",
+		"time1.cloud.tencent.com",
+		// STUN / WebRTC
+		"+.stun.*.*",
+		"+.stun.*.*.*",
+		"+.stun.*.*.*.*",
+		// Captive Portal & connectivity checks (Windows / Apple / Android / Firefox)
+		"dns.msftncsi.com",
+		"www.msftncsi.com",
+		"www.msftconnecttest.com",
+		"+.msftconnecttest.com",
+		"+.msftncsi.com",
+		"captive.apple.com",
+		"connectivitycheck.gstatic.com",
+		"connectivitycheck.android.com",
+		"clients3.google.com",
+		"detectportal.firefox.com",
+		// Tailscale & NAS QuickConnect
+		"+.tailscale.com",
+		"*.quickconnect.to",
+		"+.quickconnect.cn",
+		"*.synology.com",
+	)
 	return DNSSettings{
 		Override:       false,
 		Listen:         ":1053",
@@ -15,44 +65,7 @@ func DefaultDNSSettings() DNSSettings {
 		IPv6:           true,
 		EnhancedMode:   "fake-ip",
 		FakeIPRange:    "198.18.0.1/16",
-		FakeIPFilter: []string{
-			"*.lan",
-			"*.local",
-			"*.localhost",
-			"*.home.arpa",
-			"+.home.arpa",
-			"geosite:private",
-			"localhost.ptlogin2.qq.com",
-			// NTP time sync
-			"time.*.com",
-			"time.*.gov",
-			"time.*.edu.cn",
-			"time.*.apple.com",
-			"ntp.*.com",
-			"+.ntp.org",
-			"+.pool.ntp.org",
-			"time1.cloud.tencent.com",
-			// STUN / WebRTC
-			"+.stun.*.*",
-			"+.stun.*.*.*",
-			"+.stun.*.*.*.*",
-			// Captive Portal & connectivity checks (Windows / Apple / Android / Firefox)
-			"dns.msftncsi.com",
-			"www.msftncsi.com",
-			"www.msftconnecttest.com",
-			"+.msftconnecttest.com",
-			"+.msftncsi.com",
-			"captive.apple.com",
-			"connectivitycheck.gstatic.com",
-			"connectivitycheck.android.com",
-			"clients3.google.com",
-			"detectportal.firefox.com",
-			// Tailscale & NAS QuickConnect
-			"+.tailscale.com",
-			"*.quickconnect.to",
-			"+.quickconnect.cn",
-			"*.synology.com",
-		},
+		FakeIPFilter:   fakeIPFilter,
 		DefaultNameserver: []string{"223.5.5.5", "119.29.29.29"},
 		Nameserver: []string{
 			"https://doh.pub/dns-query",

@@ -1,0 +1,53 @@
+{
+  "id": "region-auto-routing",
+  "name": "全地区自动分组与主流分流",
+  "description": "按国旗与地区关键词自动归类节点（跳过空地区零报错），一键生成 AI、流媒体、Telegram 与国内直连分流模板。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/region-auto-routing",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["分流", "分组", "新手必备"],
+  "capabilities": ["compile"],
+  "permissions": [],
+  "history": {
+    "1.0.0": "首发：支持全地区正则动态建组、排除无效节点、UDP 开关与主流服务分流"
+  },
+  "configSchema": [
+    {
+      "key": "excludePattern",
+      "label": "排除节点正则",
+      "type": "string",
+      "default": "剩余|到期|官网|流量|重置|过期|套餐|频道|群组|通知|维护",
+      "description": "匹配到的信息/广告节点将被自动忽略"
+    },
+    {
+      "key": "enableUDP",
+      "label": "为全部节点开启 UDP",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "aiExcludeHK",
+      "label": "AI 策略组自动排除香港节点",
+      "type": "boolean",
+      "default": true,
+      "description": "避免 OpenAI / Claude / Gemini 因香港出口触发区域封锁"
+    },
+    {
+      "key": "testUrl",
+      "label": "测速 URL",
+      "type": "string",
+      "default": "https://www.gstatic.com/generate_204"
+    },
+    {
+      "key": "interval",
+      "label": "自动测速间隔（秒）",
+      "type": "number",
+      "default": 300,
+      "min": 60,
+      "max": 3600
+    }
+  ]
+}

@@ -18,7 +18,8 @@ RUN pnpm check
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS go-builder
 
 ARG TARGETARCH
-ARG GLASH_VERSION=3.6.0
+ARG GLASH_VERSION=3.7.0
+ARG GLASH_PLUGIN_STATS_URL=""
 
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -36,7 +37,7 @@ RUN case "${TARGETARCH}" in \
         *) echo "Unsupported TARGETARCH: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     CGO_ENABLED=0 GOOS=linux GOARCH="${GOARCH}" GOARM="${GOARM}" \
-        go build -trimpath -ldflags="-s -w -X main.version=${GLASH_VERSION}" \
+        go build -trimpath -ldflags="-s -w -X main.version=${GLASH_VERSION} -X github.com/gangz1o/clash4docker/internal/plugins.DefaultPluginStatsURL=${GLASH_PLUGIN_STATS_URL}" \
         -o /build/glashd ./cmd/glashd
 
 # ==================== 3. 下载 Mihomo 内核（Official / Smart）与 GeoData ====================
@@ -105,7 +106,7 @@ RUN mkdir -p /build/geodata && \
 # ==================== 4. 最终精简运行时镜像 ====================
 FROM alpine:3.21
 
-ARG GLASH_VERSION=3.6.0
+ARG GLASH_VERSION=3.7.0
 ARG MIHOMO_VARIANT=official
 
 LABEL maintainer="gangz1o"

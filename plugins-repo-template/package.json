@@ -1,0 +1,16 @@
+{
+  "name": "glash-plugins",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Glash 官方插件仓库、开发者规范与零依赖本地脚手架工具",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "create": "node scripts/create-plugin.mjs",
+    "test:plugin": "node scripts/test-plugin.mjs",
+    "check": "node scripts/build-registry.mjs --check",
+    "build:registry": "node scripts/build-registry.mjs"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "__PLUGIN_ID__",
+  "name": "__PLUGIN_NAME__",
+  "description": "自定义通知渠道插件起步模板：将 Glash 系统告警与其他插件通知转发至任意第三方推送接口。",
+  "icon": "icon.svg",
+  "author": "__AUTHOR__",
+  "authorUrl": "__AUTHOR_URL__",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/__PLUGIN_ID__",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["通知", "模板"],
+  "capabilities": ["notify"],
+  "permissions": ["http"],
+  "history": {
+    "1.0.0": "初始版本发布"
+  },
+  "configSchema": [
+    {
+      "key": "endpointUrl",
+      "label": "推送接口 URL",
+      "type": "string",
+      "required": true,
+      "placeholder": "https://example.com/webhook"
+    },
+    {
+      "key": "token",
+      "label": "鉴权 Token（可选）",
+      "type": "password",
+      "secret": true
+    }
+  ]
+}

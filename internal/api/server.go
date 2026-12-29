@@ -100,6 +100,17 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/devices", s.handleDevices)
 	protected.HandleFunc("/api/glash/notify/test", s.handleNotifyTest)
 
+	// Plugin Market & Lifecycle
+	protected.HandleFunc("/api/glash/plugins/market", s.handlePluginMarket)
+	protected.HandleFunc("/api/glash/plugins/market/detail", s.handlePluginMarketDetail)
+	protected.HandleFunc("/api/glash/plugins/alliance", s.handlePluginAlliance)
+	protected.HandleFunc("/api/glash/plugins/icon", s.handlePluginIcon)
+	protected.HandleFunc("/api/glash/plugins/repos", s.handlePluginRepos)
+	protected.HandleFunc("/api/glash/plugins/installed", s.handlePluginsInstalled)
+	protected.HandleFunc("/api/glash/plugins/installed/", s.handlePluginItem)
+	protected.HandleFunc("/api/glash/plugins/install", s.handlePluginInstall)
+	protected.HandleFunc("/api/glash/plugins/order", s.handlePluginOrder)
+
 	// Catch-all JSON 404 inside /api/glash/
 	protected.HandleFunc("/api/glash/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "endpoint not found")

@@ -21,26 +21,15 @@ import { SetupWizard } from '@/features/auth/SetupWizard';
 import type { SettingsTab } from '@/features/settings/SettingsPage';
 import type { NavSection } from '@/types/glash';
 
-const OverviewPage = lazy(() =>
-  import('@/features/overview/OverviewPage').then((m) => ({ default: m.OverviewPage })),
-);
-const ProxiesPage = lazy(() =>
-  import('@/features/proxies/ProxiesPage').then((m) => ({ default: m.ProxiesPage })),
-);
-const ProfilesPage = lazy(() =>
-  import('@/features/profiles/ProfilesPage').then((m) => ({ default: m.ProfilesPage })),
-);
-const RulesPage = lazy(() =>
-  import('@/features/rules/RulesPage').then((m) => ({ default: m.RulesPage })),
-);
-const ActivityPage = lazy(() =>
-  import('@/features/activity/ActivityPage').then((m) => ({ default: m.ActivityPage })),
-);
-const SettingsPage = lazy(() =>
-  import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })),
-);
+const OverviewPage = lazy(() => import('@/features/overview/OverviewPage').then((m) => ({ default: m.OverviewPage })));
+const ProxiesPage = lazy(() => import('@/features/proxies/ProxiesPage').then((m) => ({ default: m.ProxiesPage })));
+const ProfilesPage = lazy(() => import('@/features/profiles/ProfilesPage').then((m) => ({ default: m.ProfilesPage })));
+const RulesPage = lazy(() => import('@/features/rules/RulesPage').then((m) => ({ default: m.RulesPage })));
+const PluginsPage = lazy(() => import('@/features/plugins/PluginsPage').then((m) => ({ default: m.PluginsPage })));
+const ActivityPage = lazy(() => import('@/features/activity/ActivityPage').then((m) => ({ default: m.ActivityPage })));
+const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
-const VALID_SECTIONS = new Set<NavSection>(['overview', 'proxies', 'profiles', 'rules', 'activity', 'settings']);
+const VALID_SECTIONS = new Set<NavSection>(['overview', 'proxies', 'profiles', 'rules', 'plugins', 'activity', 'settings']);
 const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'dns', 'tun', 'sniffer', 'notify', 'security', 'maintenance']);
 
 function parseHashRoute(): { section: NavSection; settingsTab: SettingsTab } {
@@ -202,6 +191,7 @@ function ConsoleRouter() {
           {section === 'proxies' ? <ProxiesPage /> : null}
           {section === 'profiles' ? <ProfilesPage /> : null}
           {section === 'rules' ? <RulesPage /> : null}
+          {section === 'plugins' ? <PluginsPage /> : null}
           {section === 'activity' ? <ActivityPage /> : null}
           {section === 'settings' ? (
             <SettingsPage

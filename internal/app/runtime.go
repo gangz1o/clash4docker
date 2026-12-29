@@ -727,30 +727,39 @@ func (s *Service) shouldSkipConcurrentMihomoTest() bool {
 func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Options {
 	enableProbe := false
 	probePort := config.DefaultAutoSwitchProbePort
+	var pluginHooks []compiler.PluginCompileEntry
 	if !s.store.IsReadOnly() {
 		if asCfg, err := s.store.LoadAutoSwitch(); err == nil {
 			enableProbe = asCfg.HasEnabledRiskPolicy()
 			probePort = asCfg.EffectiveProbePort()
 		}
+		if s.plugins != nil {
+			if s.plugins.HasEnabledProxyHTTP() {
+				enableProbe = true
+			}
+			pluginHooks = s.plugins.BuildCompileEntries(nil)
+		}
 	}
 	return compiler.Options{
-		EnsureDefaults:      true,
-		RunHooks:            runHooks,
-		HooksDir:            s.opts.HooksDir,
-		InternalCtl:         s.internalCtl,
-		InternalSecret:      s.internalSecret,
-		MihomoBin:           s.activeMihomoBin(),
-		ConfigDir:           s.opts.ConfigDir,
-		SafePaths:           s.legacyEnv.SafePaths,
-		EnableProbeListener: enableProbe,
-		ProbePort:           probePort,
-		ProfileName:         profileName,
+		EnsureDefaults:         true,
+		RunHooks:               runHooks,
+		HooksDir:               s.opts.HooksDir,
+		InternalCtl:            s.internalCtl,
+		InternalSecret:         s.internalSecret,
+		MihomoBin:              s.activeMihomoBin(),
+		ConfigDir:              s.opts.ConfigDir,
+		SafePaths:              s.legacyEnv.SafePaths,
+		EnableProbeListener:    enableProbe,
+		ProbePort:              probePort,
+		ProfileName:            profileName,
+		PluginCompileHooks:     pluginHooks,
 		ProxyMode:              s.opts.OpenWrtProxyMode,
 		RoutingMark:            s.opts.RoutingMark,
 		ForceRedirPort:         s.opts.ForceRedirPort,
 		ForceTProxyPort:        s.opts.ForceTProxyPort,
 		ForceTUNDevice:         s.opts.ForceTUNDevice,
 		DisableTUNAutoRedirect: s.opts.DisableTUNAutoRedirect,
+		TUNRouteExcludeCIDRs:   s.opts.TUNRouteExcludeCIDRs,
 		EnsureDNSListen:        s.opts.EnsureDNSListen,
 	}
 }

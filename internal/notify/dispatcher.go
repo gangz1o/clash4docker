@@ -21,20 +21,23 @@ import (
 )
 
 type Event struct {
-	Key      string // Dedup key (e.g., "core-crash", "sub-fail:prof-123")
-	Category string // core_crash | sub_fail | sub_expire | sub_traffic | auto_switch | test
-	Level    string // info | warn | error
-	Title    string
-	Message  string
-	Cooldown time.Duration
+	Key        string // Dedup key (e.g., "core-crash", "sub-fail:prof-123")
+	Category   string // core_crash | sub_fail | sub_expire | sub_traffic | auto_switch | plugin | test
+	Level      string // info | warn | error
+	Title      string
+	Message    string
+	Cooldown   time.Duration
+	FromPlugin string // Optional originating plugin ID to avoid recursive broadcast loops
 }
 
 // Dispatcher delivers notifications to configured webhook / Telegram / Bark / WeCom / Feishu channels
-// with per-event cooldown deduplication.
+// as well as optional enabled notification plugins with per-event cooldown deduplication.
 type Dispatcher struct {
-	getSettings func() config.NotifySettings
-	getProxyURL func() string
-	onError     func(msg string)
+	getSettings       func() config.NotifySettings
+	getProxyURL       func() string
+	onError           func(msg string)
+	pluginBroadcaster func(ctx context.Context, excludePluginID string, evt Event)
+	hasPluginChannels func() bool
 
 	mu             sync.Mutex
 	lastSent       map[string]time.Time
@@ -55,13 +58,33 @@ func NewDispatcher(
 	}
 }
 
-// Emit sends an event asynchronously to all enabled channels if notifications and the event filter allow it.
+// SetPluginBroadcaster registers a callback that fans out events to enabled notification plugins.
+func (d *Dispatcher) SetPluginBroadcaster(fn func(ctx context.Context, excludePluginID string, evt Event), hasFn func() bool) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.pluginBroadcaster = fn
+	d.hasPluginChannels = hasFn
+	d.mu.Unlock()
+}
+
+// Emit sends an event asynchronously to all enabled channels and notification plugins if allowed.
 func (d *Dispatcher) Emit(evt Event) {
 	if d == nil || d.getSettings == nil {
 		return
 	}
 	cfg := d.getSettings()
-	if !cfg.Enabled || len(cfg.Channels) == 0 {
+	d.mu.Lock()
+	broadcaster := d.pluginBroadcaster
+	hasPluginsFn := d.hasPluginChannels
+	d.mu.Unlock()
+
+	hasPlugins := broadcaster != nil && hasPluginsFn != nil && hasPluginsFn()
+	if !cfg.Enabled && evt.Category != "plugin" {
+		return
+	}
+	if len(cfg.Channels) == 0 && !hasPlugins {
 		return
 	}
 	if !eventEnabled(cfg.Events, evt.Category) {
@@ -88,6 +111,9 @@ func (d *Dispatcher) Emit(evt Event) {
 				d.onError(fmt.Sprintf("通知通道「%s」发送失败: %v", channel.Name, err))
 			}
 		}()
+	}
+	if hasPlugins {
+		broadcaster(context.Background(), evt.FromPlugin, evt)
 	}
 }
 

@@ -24,7 +24,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/selfupdate"
 )
 
-var version = "3.6.0"
+var version = "3.7.0"
 
 func main() {
 	// Fast-path healthcheck / version before initializing HTTP stack or extra runtime threads
@@ -104,6 +104,7 @@ func main() {
 		ForceTProxyPort:        envIntOrZero("GLASH_TPROXY_PORT"),
 		ForceTUNDevice:         strings.TrimSpace(os.Getenv("GLASH_TUN_DEVICE")),
 		DisableTUNAutoRedirect: envBool("GLASH_TUN_NO_AUTO_REDIRECT"),
+		TUNRouteExcludeCIDRs:   parseCSVList(os.Getenv("GLASH_TUN_EXCLUDE_CIDRS")),
 		SymlinkGeodata:         envBool("GLASH_SYMLINK_GEODATA"),
 		EnsureDNSListen:        strings.TrimSpace(os.Getenv("GLASH_ENSURE_DNS_LISTEN")),
 		LifecycleHook:          strings.TrimSpace(os.Getenv("GLASH_LIFECYCLE_HOOK")),
@@ -307,6 +308,29 @@ func envBool(key string) bool {
 	default:
 		return false
 	}
+}
+
+func parseCSVList(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	})
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
 }
 
 func isExternallyManagedPkg(v string) bool {

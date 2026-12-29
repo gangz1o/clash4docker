@@ -1,14 +1,6 @@
 import {
-  Activity,
-  FileCode2,
-  FolderSync,
-  LayoutDashboard,
-  LogOut,
-  Network,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
-  Settings,
+  Activity, Blocks, FileCode2, FolderSync, LayoutDashboard,
+  LogOut, Network, PanelLeftClose, PanelLeftOpen, Search, Settings,
 } from 'lucide-react';
 import { Suspense, lazy, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AppUpdatePill } from '@/components/shell/AppUpdatePill';
@@ -41,6 +33,7 @@ const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: type
   { id: 'proxies', label: '代理', shortLabel: '代理', icon: Network },
   { id: 'profiles', label: '订阅', shortLabel: '订阅', icon: FolderSync },
   { id: 'rules', label: '规则', shortLabel: '规则', icon: FileCode2 },
+  { id: 'plugins', label: '插件', shortLabel: '插件', icon: Blocks },
   { id: 'activity', label: '连接与日志', shortLabel: '连接', icon: Activity },
   { id: 'settings', label: '设置', shortLabel: '设置', icon: Settings },
 ];

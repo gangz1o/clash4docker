@@ -12,6 +12,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+type PluginCompileEntry struct {
+	ID      string
+	Name    string
+	Version string
+	Run     func(ctx context.Context, configJSON []byte, profileName string) ([]byte, []string, error)
+}
+
 type Options struct {
 	EnsureDefaults      bool
 	RunHooks            bool
@@ -24,16 +31,18 @@ type Options struct {
 	SkipMihomoTest      bool
 	EnableProbeListener bool
 	ProbePort           int
-	ProfileName         string        // Passed as 2nd argument to JS override script main(config, profileName)
-	ScriptTimeout       time.Duration // Optional per-script execution timeout (defaults to 5s)
+	ProfileName         string               // Passed as 2nd argument to JS override script main(config, profileName)
+	ScriptTimeout       time.Duration        // Optional per-script execution timeout (defaults to 5s)
+	PluginCompileHooks  []PluginCompileEntry // Enabled compile-capable plugins executed before custom JS scripts
 	// Optional host-managed transparent gateway constraints (used by OpenWrt / Merlin plugins).
 	ProxyMode              string // "" | "off" | "tun" | "tproxy" | "redir" | "redir-tproxy"
 	RoutingMark            int    // Mihomo outbound routing-mark (e.g. 255) for iptables/nftables loop prevention
 	ForceRedirPort         int    // Ensures redir-port matches iptables REDIRECT target
 	ForceTProxyPort        int    // Ensures tproxy-port matches iptables/nftables TProxy target
-	ForceTUNDevice         string // Ensures TUN interface name matches firewall allow rules (e.g. glash0)
-	DisableTUNAutoRedirect bool   // Forces tun.auto-redirect=false on iptables-only kernels (e.g. Asuswrt-Merlin)
-	EnsureDNSListen        string // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
+	ForceTUNDevice         string   // Ensures TUN interface name matches firewall allow rules (e.g. glash0)
+	DisableTUNAutoRedirect bool     // Forces tun.auto-redirect=false on iptables-only kernels (e.g. Asuswrt-Merlin)
+	TUNRouteExcludeCIDRs   []string // Extra CIDRs always excluded from TUN route table (e.g. router LAN subnets)
+	EnsureDNSListen        string   // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
 }
 
 type CompileResult struct {
@@ -129,7 +138,7 @@ func (c *Compiler) renderYAML(
 	if err := applyDNS(root, settings); err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
-	if err := applyTUN(root, settings); err != nil {
+	if err := applyTUN(root, settings, opts.ConfigDir); err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := applySniffer(root, settings); err != nil {
@@ -169,22 +178,58 @@ func (c *Compiler) renderYAML(
 	}
 
 	var scriptLogs []string
+	ranPluginOrScript := false
+
+	if len(opts.PluginCompileHooks) > 0 {
+		curJSON, err := yamlMappingNodeToJSON(root)
+		if err != nil {
+			return nil, RuntimeMeta{}, nil, fmt.Errorf("准备插件编译输入失败: %w", err)
+		}
+		for _, hook := range opts.PluginCompileHooks {
+			if hook.Run == nil {
+				continue
+			}
+			nextJSON, logs, err := hook.Run(ctx, curJSON, opts.ProfileName)
+			prefix := fmt.Sprintf("[插件:%s] ", hook.Name)
+			for _, line := range logs {
+				scriptLogs = append(scriptLogs, prefix+line)
+			}
+			if err != nil {
+				return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("插件「%s」(%s) 编译失败: %w", hook.Name, hook.ID, err)
+			}
+			curJSON = nextJSON
+			ranPluginOrScript = true
+		}
+		if ranPluginOrScript {
+			nextDoc, nextRoot, err := jsonToYAMLMappingDoc(curJSON)
+			if err != nil {
+				return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("转换插件输出为 YAML 失败: %w", err)
+			}
+			doc = nextDoc
+			root = nextRoot
+		}
+	}
+
 	scripts := collectEnabledScripts(overrides)
 	if len(scripts) > 0 {
 		nextDoc, nextRoot, logs, err := applyOverrideScripts(ctx, root, scripts, scriptRunOptions{
 			ProfileName: opts.ProfileName,
 			Timeout:     opts.ScriptTimeout,
 		})
-		scriptLogs = logs
+		scriptLogs = append(scriptLogs, logs...)
 		if err != nil {
 			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 		doc = nextDoc
 		root = nextRoot
-		// Re-enforce explicitly managed app settings after JS scripts (matching Clash Verge Rev's
-		// "app settings write-back" semantics) so desktop scripts cannot break container ports,
+		ranPluginOrScript = true
+	}
+
+	if ranPluginOrScript {
+		// Re-enforce explicitly managed app settings after plugins / JS scripts (matching Clash Verge Rev's
+		// "app settings write-back" semantics) so scripts cannot break container ports,
 		// allow-lan, managed DNS/TUN/Sniffer, or Smart defaults.
-		if err := applyManagedSettingsWriteback(root, settings, opts.EnsureDefaults); err != nil {
+		if err := applyManagedSettingsWriteback(root, settings, opts.EnsureDefaults, opts.ConfigDir); err != nil {
 			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 	}
@@ -306,14 +351,14 @@ func collectEnabledScripts(overrides config.Overrides) []string {
 	return out
 }
 
-func applyManagedSettingsWriteback(root *yaml.Node, settings config.Settings, ensureDefaults bool) error {
+func applyManagedSettingsWriteback(root *yaml.Node, settings config.Settings, ensureDefaults bool, configDir string) error {
 	if err := applyGeneralAndPorts(root, settings, ensureDefaults); err != nil {
 		return err
 	}
-	if err := applyDNS(root, settings); err != nil {
+	if err := applyDNSWriteback(root, settings); err != nil {
 		return err
 	}
-	if err := applyTUN(root, settings); err != nil {
+	if err := applyTUN(root, settings, configDir); err != nil {
 		return err
 	}
 	if err := applySniffer(root, settings); err != nil {
@@ -412,7 +457,86 @@ func applyDNS(root *yaml.Node, s config.Settings) error {
 	return writeDNSBlock(root, s.DNS)
 }
 
+// applyDNSWriteback re-enforces managed DNS settings after plugins/scripts while preserving
+// safe plugin-injected nameserver-policy rules (built-in rcode:// blocks and whitelist entries
+// pointing strictly to the user's own configured upstream nameservers).
+func applyDNSWriteback(root *yaml.Node, s config.Settings) error {
+	if !s.DNS.Override {
+		return nil
+	}
+	preserved := extractSafePluginNameserverPolicies(root, s.DNS)
+	return writeDNSBlockWithPolicies(root, s.DNS, preserved)
+}
+
+func extractSafePluginNameserverPolicies(root *yaml.Node, d config.DNSSettings) map[string]any {
+	dnsNode, _ := findMapValue(root, "dns")
+	if dnsNode == nil || dnsNode.Kind != yaml.MappingNode {
+		return nil
+	}
+	polNode, _ := findMapValue(dnsNode, "nameserver-policy")
+	if polNode == nil || polNode.Kind != yaml.MappingNode {
+		return nil
+	}
+	var raw map[string]any
+	if err := polNode.Decode(&raw); err != nil || len(raw) == 0 {
+		return nil
+	}
+	allowedServers := map[string]bool{
+		"system":            true,
+		"rcode://success":   true,
+		"rcode://name_error": true,
+		"rcode://refused":   true,
+	}
+	for _, ns := range d.Nameserver {
+		allowedServers[strings.TrimSpace(ns)] = true
+	}
+	for _, ns := range d.DefaultNameserver {
+		allowedServers[strings.TrimSpace(ns)] = true
+	}
+	safe := map[string]any{}
+	for k, v := range raw {
+		if isAllowedPolicyTarget(v, allowedServers) {
+			safe[k] = v
+		}
+	}
+	return safe
+}
+
+func isAllowedPolicyTarget(v any, allowed map[string]bool) bool {
+	switch val := v.(type) {
+	case string:
+		return allowed[strings.TrimSpace(val)]
+	case []any:
+		if len(val) == 0 {
+			return false
+		}
+		for _, item := range val {
+			s, ok := item.(string)
+			if !ok || !allowed[strings.TrimSpace(s)] {
+				return false
+			}
+		}
+		return true
+	case []string:
+		if len(val) == 0 {
+			return false
+		}
+		for _, s := range val {
+			if !allowed[strings.TrimSpace(s)] {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
 func writeDNSBlock(root *yaml.Node, d config.DNSSettings) error {
+	return writeDNSBlockWithPolicies(root, d, nil)
+}
+
+func writeDNSBlockWithPolicies(root *yaml.Node, d config.DNSSettings, preservedPolicies map[string]any) error {
 	dnsMap := map[string]any{
 		"enable":                  true,
 		"listen":                  d.Listen,
@@ -434,8 +558,15 @@ func writeDNSBlock(root *yaml.Node, d config.DNSSettings) error {
 			"ipcidr":     d.FallbackFilterIPCIDR,
 		},
 	}
-	if len(d.NameserverPolicy) > 0 {
-		dnsMap["nameserver-policy"] = d.NameserverPolicy
+	if len(preservedPolicies) > 0 || len(d.NameserverPolicy) > 0 {
+		merged := make(map[string]any, len(preservedPolicies)+len(d.NameserverPolicy))
+		for k, v := range preservedPolicies {
+			merged[k] = v
+		}
+		for k, v := range d.NameserverPolicy {
+			merged[k] = v
+		}
+		dnsMap["nameserver-policy"] = merged
 	}
 	return setMapScalar(root, "dns", dnsMap)
 }
@@ -449,7 +580,7 @@ func hasEnabledDNS(root *yaml.Node) bool {
 	return en != nil && strings.EqualFold(strings.TrimSpace(en.Value), "true")
 }
 
-func applyTUN(root *yaml.Node, s config.Settings) error {
+func applyTUN(root *yaml.Node, s config.Settings, configDir string) error {
 	tun := s.TUN
 	if !tun.Managed {
 		return nil
@@ -463,6 +594,7 @@ func applyTUN(root *yaml.Node, s config.Settings) error {
 		if len(dnsCfg.Nameserver) == 0 {
 			dnsCfg = config.DefaultDNSSettings()
 		}
+		dnsCfg = sanitizeSynthesizedDNS(dnsCfg, configDir)
 		if err := writeDNSBlock(root, dnsCfg); err != nil {
 			return err
 		}
@@ -495,75 +627,6 @@ func applyTUN(root *yaml.Node, s config.Settings) error {
 		m["exclude-interface"] = cleaned
 	}
 	return setMapScalar(root, "tun", m)
-}
-
-func applyGatewayConstraints(root *yaml.Node, s config.Settings, opts Options) error {
-	if opts.RoutingMark > 0 {
-		if err := setMapScalar(root, "routing-mark", opts.RoutingMark); err != nil {
-			return err
-		}
-	}
-	if opts.ForceRedirPort > 0 {
-		if err := setMapScalar(root, "redir-port", opts.ForceRedirPort); err != nil {
-			return err
-		}
-	}
-	if opts.ForceTProxyPort > 0 {
-		if err := setMapScalar(root, "tproxy-port", opts.ForceTProxyPort); err != nil {
-			return err
-		}
-	}
-	switch strings.ToLower(strings.TrimSpace(opts.ProxyMode)) {
-	case "tproxy", "redir", "redir-tproxy":
-		if err := setMapScalar(root, "tun", map[string]any{"enable": false}); err != nil {
-			return err
-		}
-	case "tun":
-		tunSettings := s.TUN
-		if !tunSettings.Managed {
-			tunSettings = config.DefaultTUNSettings()
-		}
-		tunSettings.Managed = true
-		tunSettings.Enable = true
-		if opts.DisableTUNAutoRedirect {
-			tunSettings.AutoRedirect = false
-		}
-		if dev := strings.TrimSpace(opts.ForceTUNDevice); dev != "" {
-			tunSettings.Device = dev
-		}
-		adjusted := s
-		adjusted.TUN = tunSettings
-		if err := applyTUN(root, adjusted); err != nil {
-			return err
-		}
-	}
-	if listen := strings.TrimSpace(opts.EnsureDNSListen); listen != "" {
-		if !hasEnabledDNS(root) {
-			dnsCfg := s.DNS
-			if len(dnsCfg.Nameserver) == 0 {
-				dnsCfg = config.DefaultDNSSettings()
-			}
-			dnsCfg.Listen = listen
-			if err := writeDNSBlock(root, dnsCfg); err != nil {
-				return err
-			}
-		} else {
-			dnsNode, _ := findMapValue(root, "dns")
-			if dnsNode != nil && dnsNode.Kind == yaml.AliasNode && dnsNode.Alias != nil {
-				dnsNode = cloneNode(dnsNode.Alias)
-				setMapValue(root, "dns", dnsNode)
-			}
-			if dnsNode != nil && dnsNode.Kind == yaml.MappingNode {
-				if err := setMapScalar(dnsNode, "enable", true); err != nil {
-					return err
-				}
-				if err := setMapScalar(dnsNode, "listen", listen); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
 }
 
 func applySniffer(root *yaml.Node, s config.Settings) error {

@@ -514,7 +514,7 @@ rules:
 		t.Fatalf("expected tun.enable=false in redir-tproxy mode, got %+v", tunR)
 	}
 
-	// 4. Merlin TUN mode with DisableTUNAutoRedirect: overrides default auto-redirect=true -> false.
+	// 4. Merlin TUN mode with DisableTUNAutoRedirect + LAN route-exclude-address protection.
 	outMerlinTUN, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
 		EnsureDefaults:         true,
 		SkipMihomoTest:         true,
@@ -522,6 +522,7 @@ rules:
 		RoutingMark:            255,
 		ForceTUNDevice:         "glash0",
 		DisableTUNAutoRedirect: true,
+		TUNRouteExcludeCIDRs:   []string{"192.168.50.0/24", "192.168.50.1/32"},
 		EnsureDNSListen:        ":1053",
 	})
 	if err != nil {
@@ -535,4 +536,90 @@ rules:
 	if mtun["enable"] != true || mtun["device"] != "glash0" || mtun["auto-redirect"] != false {
 		t.Fatalf("expected auto-redirect=false on Merlin TUN, got %+v", mtun)
 	}
+	exclRaw, ok := mtun["route-exclude-address"].([]any)
+	if !ok || len(exclRaw) < 2 {
+		t.Fatalf("expected route-exclude-address with LAN CIDRs on Merlin TUN, got %+v", mtun["route-exclude-address"])
+	}
+	mdns := parsedMTUN["dns"].(map[string]any)
+	if !containsStringAny(mdns["fake-ip-filter"], "router.asus.com") || !containsStringAny(mdns["fake-ip-filter"], "www.asusrouter.com") {
+		t.Fatalf("expected ASUS router admin domains in fake-ip-filter, got %+v", mdns["fake-ip-filter"])
+	}
+
+	// 5. DNS takeover enabled while ProxyMode=off must force enhanced-mode=redir-host to avoid fake-ip blackout,
+	// even when the subscription YAML explicitly specifies enhanced-mode: fake-ip.
+	fakeIPSub := `
+mixed-port: 7892
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver:
+    - 223.5.5.5
+proxies: []
+rules:
+  - MATCH,DIRECT
+`
+	outDNSOnly, err := c.Compile(context.Background(), []byte(fakeIPSub), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults:  true,
+		SkipMihomoTest:  true,
+		ProxyMode:       "off",
+		EnsureDNSListen: ":1053",
+	})
+	if err != nil {
+		t.Fatalf("Compile dns-only with proxy_mode=off failed: %v", err)
+	}
+	var parsedDNSOnly map[string]any
+	if err := yaml.Unmarshal(outDNSOnly, &parsedDNSOnly); err != nil {
+		t.Fatalf("unmarshal dns-only failed: %v", err)
+	}
+	dnsOnly := parsedDNSOnly["dns"].(map[string]any)
+	if dnsOnly["enhanced-mode"] != "redir-host" {
+		t.Fatalf("expected enhanced-mode=redir-host when ProxyMode=off & EnsureDNSListen set, got %v", dnsOnly["enhanced-mode"])
+	}
+	if !containsStringAny(dnsOnly["fake-ip-filter"], "router.asus.com") {
+		t.Fatalf("expected router.asus.com injected into existing dns fake-ip-filter, got %+v", dnsOnly["fake-ip-filter"])
+	}
+
+	// 6. Compact GeoData mode (ConfigDir without geosite.dat): synthesized DNS must omit geosite:* entries
+	// so Mihomo startup never blocks trying to download geosite.dat from GitHub.
+	emptyConfigDir := t.TempDir()
+	outCompact, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults:  true,
+		SkipMihomoTest:  true,
+		ConfigDir:       emptyConfigDir,
+		ProxyMode:       "off",
+		EnsureDNSListen: ":1053",
+	})
+	if err != nil {
+		t.Fatalf("Compile compact geodata DNS failed: %v", err)
+	}
+	var parsedCompact map[string]any
+	if err := yaml.Unmarshal(outCompact, &parsedCompact); err != nil {
+		t.Fatalf("unmarshal compact failed: %v", err)
+	}
+	compactDNS := parsedCompact["dns"].(map[string]any)
+	if compactDNS["enhanced-mode"] != "redir-host" {
+		t.Fatalf("expected synthesized DNS enhanced-mode=redir-host when ProxyMode=off, got %v", compactDNS["enhanced-mode"])
+	}
+	if containsStringAny(compactDNS["fake-ip-filter"], "geosite:private") {
+		t.Fatalf("expected geosite:private stripped when geosite.dat missing, got %+v", compactDNS["fake-ip-filter"])
+	}
+	if nsp, ok := compactDNS["nameserver-policy"].(map[string]any); ok {
+		if _, hasGeo := nsp["geosite:cn"]; hasGeo {
+			t.Fatalf("expected geosite:cn stripped from nameserver-policy when geosite.dat missing, got %+v", nsp)
+		}
+	}
+}
+
+func containsStringAny(v any, target string) bool {
+	items, ok := v.([]any)
+	if !ok {
+		return false
+	}
+	for _, it := range items {
+		if s, ok := it.(string); ok && s == target {
+			return true
+		}
+	}
+	return false
 }

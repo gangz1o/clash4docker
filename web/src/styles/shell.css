@@ -192,7 +192,8 @@
     background: var(--canvas);
     border-top: 1px solid var(--line);
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 2px;
     padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px));
   }

@@ -1,0 +1,44 @@
+{
+  "id": "ai-chain-proxy",
+  "name": "AI 专属分流与家宽链式落地",
+  "description": "将 OpenAI、Claude、Gemini、Perplexity 独立分流，并支持一键把住宅/家宽落地节点通过 dialer-proxy 绑定到机场前置组。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/ai-chain-proxy",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["AI", "分流", "链式代理"],
+  "capabilities": ["compile"],
+  "permissions": [],
+  "history": {
+    "1.0.0": "首发：支持 AI 全家桶规则前置注入与家宽落地节点 dialer-proxy 一键链式绑定"
+  },
+  "configSchema": [
+    {
+      "key": "aiGroupName",
+      "label": "AI 策略组名称",
+      "type": "string",
+      "default": "🤖 AI 专属",
+      "required": true
+    },
+    {
+      "key": "landingNode",
+      "label": "家宽 / 住宅 IP 落地节点（可选）",
+      "type": "proxy_select",
+      "description": "若指定落地节点，将自动为其设置 dialer-proxy 并设为 AI 组默认首选"
+    },
+    {
+      "key": "dialerGroup",
+      "label": "中转前置策略组",
+      "type": "proxy_group_select",
+      "description": "落地节点通过哪个策略组/机场节点进行中转"
+    },
+    {
+      "key": "extraDomains",
+      "label": "附加 AI 域名（每行一个）",
+      "type": "tags",
+      "default": ["cursor.sh", "perplexity.ai", "poe.com"]
+    }
+  ]
+}

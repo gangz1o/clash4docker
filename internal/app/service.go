@@ -24,6 +24,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/netprobe"
 	"github.com/gangz1o/clash4docker/internal/netutil"
 	"github.com/gangz1o/clash4docker/internal/notify"
+	"github.com/gangz1o/clash4docker/internal/plugins"
 	"github.com/gangz1o/clash4docker/internal/rulesets"
 	"github.com/gangz1o/clash4docker/internal/scheduler"
 	"github.com/gangz1o/clash4docker/internal/selfupdate"
@@ -48,6 +49,7 @@ type Options struct {
 	ForceTProxyPort        int
 	ForceTUNDevice         string
 	DisableTUNAutoRedirect bool
+	TUNRouteExcludeCIDRs   []string
 	SymlinkGeodata         bool
 	EnsureDNSListen        string
 	LifecycleHook          string
@@ -116,6 +118,7 @@ type BackupBundle struct {
 	ProxyIcons       map[string]string           `json:"proxyIcons,omitempty"`
 	Devices          []config.DeviceAlias        `json:"devices,omitempty"`
 	AutoSwitch       *config.AutoSwitchConfig    `json:"autoSwitch,omitempty"`
+	Plugins          *plugins.BackupState        `json:"plugins,omitempty"`
 }
 
 type cachedRuntimeMeta struct {
@@ -141,6 +144,7 @@ type Service struct {
 	prober         *netprobe.Prober
 	telemetry      *telemetry.Tracker
 	notifier       *notify.Dispatcher
+	plugins        *plugins.Manager
 	audit          *audit.Logger
 	internalCtl    string
 	internalSecret string
@@ -305,9 +309,9 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		},
 		func(reason string, paused bool, recentStderr []string) {
 			svc.invalidateDiagnosticsCache()
-			if paused {
-				svc.runLifecycleHook("down")
-			}
+			// Tear down transparent proxy & dnsmasq takeover immediately on any unexpected crash
+			// instead of leaving LAN DNS/traffic blackholed through the crash-backoff window.
+			svc.runLifecycleHook("down")
 			title := "Mihomo 内核异常退出"
 			if paused {
 				title = "Mihomo 内核连续崩溃已触发熔断"
@@ -332,6 +336,19 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 	)
 
 	svc.telemetry = telemetry.NewTracker(stateDir, svc.supervisor)
+	svc.plugins = plugins.NewManager(stateDir, store.IsReadOnly(), &pluginHostBridge{svc: svc})
+	svc.notifier.SetPluginBroadcaster(
+		func(ctx context.Context, excludePluginID string, evt notify.Event) {
+			svc.plugins.BroadcastNotify(ctx, excludePluginID, plugins.NotifyPayload{
+				Category:  evt.Category,
+				Level:     evt.Level,
+				Title:     evt.Title,
+				Message:   evt.Message,
+				Timestamp: time.Now().UTC().Format(time.RFC3339),
+			})
+		},
+		svc.plugins.HasEnabledNotifyPlugins,
+	)
 
 	// Register memory-pressure relief hook to drop non-critical caches and idle sockets before OOM.
 	memguard.RegisterPressureHook(func() {
@@ -339,6 +356,7 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		svc.ruleInspector.PurgeCache()
 		svc.ruleBrowser.PurgeCache()
 		svc.prober.PurgeCache()
+		svc.plugins.PurgeCache()
 		netutil.CloseIdleConnections()
 	})
 
@@ -611,6 +629,7 @@ func (s *Service) hasOpenWrtCompilerOverrides() bool {
 		s.opts.ForceTProxyPort > 0 ||
 		strings.TrimSpace(s.opts.ForceTUNDevice) != "" ||
 		s.opts.DisableTUNAutoRedirect ||
+		len(s.opts.TUNRouteExcludeCIDRs) > 0 ||
 		strings.TrimSpace(s.opts.EnsureDNSListen) != ""
 }
 
@@ -630,6 +649,9 @@ func (s *Service) runLifecycleHook(action string) {
 	defer s.lifecycleMu.Unlock()
 
 	if action == "up" && s.supervisor != nil && !s.supervisor.Status().Running {
+		return
+	}
+	if action == "down" && s.supervisor != nil && s.supervisor.Status().Running {
 		return
 	}
 
@@ -990,6 +1012,9 @@ func (s *Service) syncScheduler() {
 			Cron: auCron,
 			Fn:   s.runScheduledAutoUpdate,
 		})
+	}
+	if s.plugins != nil {
+		extraJobs = append(extraJobs, s.plugins.ExportCronJobs()...)
 	}
 	s.scheduler.Sync(
 		profiles.Items,

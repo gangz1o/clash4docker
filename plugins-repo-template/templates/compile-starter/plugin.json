@@ -1,0 +1,40 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "__PLUGIN_ID__",
+  "name": "__PLUGIN_NAME__",
+  "description": "编译覆写类插件起步模板：自动向配置注入自定义规则与策略组（零网络权限）。",
+  "icon": "icon.svg",
+  "author": "__AUTHOR__",
+  "authorUrl": "__AUTHOR_URL__",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/__PLUGIN_ID__",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["分流", "模板"],
+  "capabilities": ["compile"],
+  "permissions": [],
+  "history": {
+    "1.0.0": "初始版本发布"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "目标策略组",
+      "type": "proxy_group_select",
+      "default": "DIRECT",
+      "description": "命中的域名将被路由到此策略组"
+    },
+    {
+      "key": "domains",
+      "label": "匹配域名列表（每行一个）",
+      "type": "tags",
+      "default": ["example.com"],
+      "description": "支持域名后缀匹配，无需填写 DOMAIN-SUFFIX 前缀"
+    },
+    {
+      "key": "enableUDP",
+      "label": "顺手开启全部节点 UDP",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

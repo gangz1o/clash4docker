@@ -71,8 +71,8 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🧩 多机场融合 & JS 扩展脚本</h3>
-      一键聚合多订阅与离线解析全协议分享链接；内置纯 Go JS 沙箱兼容 Clash Verge Rev <code>main(config, profileName)</code> 扩展脚本、可视化试运行与隔离覆写。
+      <h3>🧩 插件商店、多机场融合 & JS 扩展脚本</h3>
+      内置 MoviePilot 风格<a href="https://github.com/gangz1o/glash-plugins">插件商店与社区插件联盟</a>（支持 AdGuard 去广告 + DNS 0ms 拦截、AI 家宽链式落地、流媒体解锁检测、自定义通知等一键安装与表单配置）；同时支持多机场本地融合与 Clash Verge Rev <code>main(config, profileName)</code> 扩展脚本。
     </td>
     <td width="50%" valign="top">
       <h3>🌐 全平台覆盖 & 路由器防断网</h3>
