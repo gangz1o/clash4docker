@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/gangz1o/clash4docker/internal/config"
 	"github.com/gangz1o/clash4docker/internal/memguard"
@@ -23,6 +24,8 @@ type Options struct {
 	SkipMihomoTest      bool
 	EnableProbeListener bool
 	ProbePort           int
+	ProfileName         string        // Passed as 2nd argument to JS override script main(config, profileName)
+	ScriptTimeout       time.Duration // Optional per-script execution timeout (defaults to 5s)
 	// Optional host-managed transparent gateway constraints (used by OpenWrt / Merlin plugins).
 	ProxyMode              string // "" | "off" | "tun" | "tproxy" | "redir" | "redir-tproxy"
 	RoutingMark            int    // Mihomo outbound routing-mark (e.g. 255) for iptables/nftables loop prevention
@@ -33,12 +36,18 @@ type Options struct {
 	EnsureDNSListen        string // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
 }
 
+type CompileResult struct {
+	YAML       []byte
+	Meta       RuntimeMeta
+	ScriptLogs []string
+}
+
 type Compiler struct{}
 
 func New() *Compiler { return &Compiler{} }
 
-// Compile applies Settings, Overrides (custom prepend rules + YAML merge), optional hooks,
-// and validates the resulting YAML document.
+// Compile applies Settings, Overrides (custom prepend rules + YAML merge + JS script),
+// optional hooks, and validates the resulting YAML document.
 func (c *Compiler) Compile(
 	ctx context.Context,
 	baseYAML []byte,
@@ -46,8 +55,8 @@ func (c *Compiler) Compile(
 	overrides config.Overrides,
 	opts Options,
 ) ([]byte, error) {
-	rendered, _, err := c.CompileWithMeta(ctx, baseYAML, settings, overrides, opts)
-	return rendered, err
+	res, err := c.CompileDetailed(ctx, baseYAML, settings, overrides, opts)
+	return res.YAML, err
 }
 
 // CompileWithMeta compiles the YAML document and returns parsed RuntimeMeta extracted
@@ -59,24 +68,41 @@ func (c *Compiler) CompileWithMeta(
 	overrides config.Overrides,
 	opts Options,
 ) ([]byte, RuntimeMeta, error) {
+	res, err := c.CompileDetailed(ctx, baseYAML, settings, overrides, opts)
+	return res.YAML, res.Meta, err
+}
+
+// CompileDetailed compiles the YAML document and returns compiled bytes, parsed RuntimeMeta,
+// and captured JS override script console logs (preserved even when downstream validation fails).
+func (c *Compiler) CompileDetailed(
+	ctx context.Context,
+	baseYAML []byte,
+	settings config.Settings,
+	overrides config.Overrides,
+	opts Options,
+) (CompileResult, error) {
 	// Release transient AST heap pages back to OS after compiling medium/large subscriptions.
 	if len(baseYAML) >= 64*1024 {
 		defer memguard.ReleaseOSMemory()
 	}
 
-	rendered, meta, err := c.renderYAML(ctx, baseYAML, settings, overrides, opts)
+	rendered, meta, logs, err := c.renderYAML(ctx, baseYAML, settings, overrides, opts)
 	if err != nil {
-		return nil, RuntimeMeta{}, err
+		return CompileResult{Meta: meta, ScriptLogs: logs}, err
 	}
 
 	// AST has already been validated in-memory and gone out of scope before spawning `mihomo -t`,
 	// avoiding dual-peak memory pressure between the YAML AST and the validation child process.
 	if !opts.SkipMihomoTest {
 		if err := validatePrecheckedBytesWithMihomo(ctx, opts.MihomoBin, opts.ConfigDir, rendered, opts.SafePaths); err != nil {
-			return nil, RuntimeMeta{}, err
+			return CompileResult{Meta: meta, ScriptLogs: logs}, err
 		}
 	}
-	return rendered, meta, nil
+	return CompileResult{
+		YAML:       rendered,
+		Meta:       meta,
+		ScriptLogs: logs,
+	}, nil
 }
 
 func (c *Compiler) renderYAML(
@@ -85,41 +111,41 @@ func (c *Compiler) renderYAML(
 	settings config.Settings,
 	overrides config.Overrides,
 	opts Options,
-) ([]byte, RuntimeMeta, error) {
+) ([]byte, RuntimeMeta, []string, error) {
 	doc, root, err := parseMappingDoc(baseYAML)
 	if err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 
 	if opts.EnsureDefaults {
 		if err := ensureMinimalScaffold(root); err != nil {
-			return nil, RuntimeMeta{}, err
+			return nil, RuntimeMeta{}, nil, err
 		}
 	}
 
 	if err := applyGeneralAndPorts(root, settings, opts.EnsureDefaults); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := applyDNS(root, settings); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := applyTUN(root, settings); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := applySniffer(root, settings); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := applySmartDefaults(root, settings.Smart); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 	if err := ApplyRuleSetBindings(root, overrides.RuleSets); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, nil, err
 	}
 
 	rulesToPrepend := formatCustomRules(overrides.PrependRules)
@@ -137,9 +163,30 @@ func (c *Compiler) renderYAML(
 	for _, part := range yamlParts {
 		_, overrideRoot, err := parseMappingDoc([]byte(part))
 		if err != nil {
-			return nil, RuntimeMeta{}, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
+			return nil, RuntimeMeta{}, nil, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
 		}
 		deepMergeMapping(root, overrideRoot)
+	}
+
+	var scriptLogs []string
+	scripts := collectEnabledScripts(overrides)
+	if len(scripts) > 0 {
+		nextDoc, nextRoot, logs, err := applyOverrideScripts(ctx, root, scripts, scriptRunOptions{
+			ProfileName: opts.ProfileName,
+			Timeout:     opts.ScriptTimeout,
+		})
+		scriptLogs = logs
+		if err != nil {
+			return nil, RuntimeMeta{}, scriptLogs, err
+		}
+		doc = nextDoc
+		root = nextRoot
+		// Re-enforce explicitly managed app settings after JS scripts (matching Clash Verge Rev's
+		// "app settings write-back" semantics) so desktop scripts cannot break container ports,
+		// allow-lan, managed DNS/TUN/Sniffer, or Smart defaults.
+		if err := applyManagedSettingsWriteback(root, settings, opts.EnsureDefaults); err != nil {
+			return nil, RuntimeMeta{}, scriptLogs, err
+		}
 	}
 
 	if opts.EnsureDefaults {
@@ -151,22 +198,22 @@ func (c *Compiler) renderYAML(
 		// 4) dns.cache-algorithm: arc improves DNS cache hit rate with bounded memory under bursts.
 		if _, idx := findMapValue(root, "geodata-loader"); idx < 0 {
 			if err := setMapScalar(root, "geodata-loader", "memconservative"); err != nil {
-				return nil, RuntimeMeta{}, err
+				return nil, RuntimeMeta{}, scriptLogs, err
 			}
 		}
 		if _, idx := findMapValue(root, "find-process-mode"); idx < 0 && !hasProcessBasedRules(root) {
 			if err := setMapScalar(root, "find-process-mode", "off"); err != nil {
-				return nil, RuntimeMeta{}, err
+				return nil, RuntimeMeta{}, scriptLogs, err
 			}
 		}
 		if _, idx := findMapValue(root, "keep-alive-idle"); idx < 0 {
 			if err := setMapScalar(root, "keep-alive-idle", 15); err != nil {
-				return nil, RuntimeMeta{}, err
+				return nil, RuntimeMeta{}, scriptLogs, err
 			}
 		}
 		if _, idx := findMapValue(root, "keep-alive-interval"); idx < 0 {
 			if err := setMapScalar(root, "keep-alive-interval", 15); err != nil {
-				return nil, RuntimeMeta{}, err
+				return nil, RuntimeMeta{}, scriptLogs, err
 			}
 		}
 		if dnsNode, _ := findMapValue(root, "dns"); dnsNode != nil {
@@ -177,7 +224,7 @@ func (c *Compiler) renderYAML(
 			if dnsNode.Kind == yaml.MappingNode {
 				if _, idx := findMapValue(dnsNode, "cache-algorithm"); idx < 0 {
 					if err := setMapScalar(dnsNode, "cache-algorithm", "arc"); err != nil {
-						return nil, RuntimeMeta{}, err
+						return nil, RuntimeMeta{}, scriptLogs, err
 					}
 				}
 			}
@@ -185,12 +232,12 @@ func (c *Compiler) renderYAML(
 	}
 
 	if err := applyGatewayConstraints(root, settings, opts); err != nil {
-		return nil, RuntimeMeta{}, err
+		return nil, RuntimeMeta{}, scriptLogs, err
 	}
 
 	if opts.EnableProbeListener {
 		if err := applyProbeListener(root, opts.ProbePort); err != nil {
-			return nil, RuntimeMeta{}, fmt.Errorf("注入隔离探测监听器失败: %w", err)
+			return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("注入隔离探测监听器失败: %w", err)
 		}
 	}
 
@@ -204,14 +251,14 @@ func (c *Compiler) renderYAML(
 	// Validate directly against the in-memory AST before encoding (zero extra YAML parses).
 	if !opts.RunHooks || opts.HooksDir == "" {
 		if err := validateRootBasic(root); err != nil {
-			return nil, RuntimeMeta{}, err
+			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 	}
 
 	meta := extractRuntimeMetaFromRoot(root)
 	rendered, err := encodeDocWithHint(doc, len(baseYAML)+4096)
 	if err != nil {
-		return nil, RuntimeMeta{}, fmt.Errorf("编码 YAML 失败: %w", err)
+		return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("编码 YAML 失败: %w", err)
 	}
 	doc = nil
 	root = nil
@@ -219,12 +266,12 @@ func (c *Compiler) renderYAML(
 	if opts.RunHooks && opts.HooksDir != "" {
 		rendered, err = runHooksOnBytes(ctx, opts.HooksDir, rendered)
 		if err != nil {
-			return nil, RuntimeMeta{}, err
+			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 		// Re-enforce internal controller & explicit mode after hooks so hooks cannot hijack control channel.
 		doc2, root2, err := parseMappingDoc(rendered)
 		if err != nil {
-			return nil, RuntimeMeta{}, fmt.Errorf("Hook 执行后 YAML 解析失败: %w", err)
+			return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("Hook 执行后 YAML 解析失败: %w", err)
 		}
 		if settings.General.Mode != "" {
 			_ = setMapScalar(root2, "mode", settings.General.Mode)
@@ -234,16 +281,48 @@ func (c *Compiler) renderYAML(
 			_ = setMapScalar(root2, "secret", opts.InternalSecret)
 		}
 		if err := validateRootBasic(root2); err != nil {
-			return nil, RuntimeMeta{}, err
+			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 		meta = extractRuntimeMetaFromRoot(root2)
 		rendered, err = encodeDocWithHint(doc2, len(rendered)+1024)
 		if err != nil {
-			return nil, RuntimeMeta{}, err
+			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 	}
 
-	return rendered, meta, nil
+	return rendered, meta, scriptLogs, nil
+}
+
+func collectEnabledScripts(overrides config.Overrides) []string {
+	out := make([]string, 0, 1+len(overrides.ExtraScripts))
+	if overrides.ScriptEnabled && strings.TrimSpace(overrides.Script) != "" {
+		out = append(out, overrides.Script)
+	}
+	for _, extra := range overrides.ExtraScripts {
+		if strings.TrimSpace(extra) != "" {
+			out = append(out, extra)
+		}
+	}
+	return out
+}
+
+func applyManagedSettingsWriteback(root *yaml.Node, settings config.Settings, ensureDefaults bool) error {
+	if err := applyGeneralAndPorts(root, settings, ensureDefaults); err != nil {
+		return err
+	}
+	if err := applyDNS(root, settings); err != nil {
+		return err
+	}
+	if err := applyTUN(root, settings); err != nil {
+		return err
+	}
+	if err := applySniffer(root, settings); err != nil {
+		return err
+	}
+	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
+		return err
+	}
+	return applySmartDefaults(root, settings.Smart)
 }
 
 // hasProcessBasedRules reports whether the YAML AST contains any PROCESS-* or UID rules

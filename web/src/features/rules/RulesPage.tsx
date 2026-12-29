@@ -1,21 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { glashApi } from '@/api/glash';
-import { opsApi } from '@/api/ops';
+import { useState } from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { useAppSession } from '@/context/AppSessionContext';
-import { useConfirm } from '@/context/ConfirmContext';
-import { useToast } from '@/context/ToastContext';
 import { ActiveRulesTable } from '@/features/rules/ActiveRulesTable';
 import { CustomRulesEditor } from '@/features/rules/CustomRulesEditor';
 import { DiagnosticsLabPanel } from '@/features/rules/DiagnosticsLabPanel';
 import { RuleSetLibrary } from '@/features/rules/RuleSetLibrary';
+import { ScriptOverridesEditor } from '@/features/rules/ScriptOverridesEditor';
 import { YamlOverridesEditor } from '@/features/rules/YamlOverridesEditor';
-import type { CustomRule, Overrides } from '@/types/glash';
-import type { RuleSetBinding } from '@/types/rulesets';
+import { useOverridesState } from '@/features/rules/useOverridesState';
 
-type RulesTab = 'active' | 'lab' | 'library' | 'custom' | 'yaml';
+type RulesTab = 'active' | 'lab' | 'library' | 'custom' | 'yaml' | 'script';
 
 const TAB_OPTIONS: { value: RulesTab; label: string }[] = [
   { value: 'active', label: '运行规则' },
@@ -23,127 +18,21 @@ const TAB_OPTIONS: { value: RulesTab; label: string }[] = [
   { value: 'library', label: '开源规则库' },
   { value: 'custom', label: '自定义置顶规则' },
   { value: 'yaml', label: 'YAML 覆写' },
+  { value: 'script', label: '扩展脚本' },
 ];
 
-const EMPTY_OVERRIDES: Overrides = {
-  prependRules: [],
-  ruleSets: [],
-  yamlOverride: '',
-};
-
 export function RulesPage() {
-  const { overview, refreshAll } = useAppSession();
-  const confirm = useConfirm();
-  const { push } = useToast();
   const [tab, setTab] = useState<RulesTab>('active');
-  const [scope, setScope] = useState<'global' | 'profile'>('global');
-  const [savedOverrides, setSavedOverrides] = useState<Overrides>(EMPTY_OVERRIDES);
-  const [customDraft, setCustomDraft] = useState<CustomRule[]>([]);
-  const [yamlDraft, setYamlDraft] = useState('');
-  const [targetOptions, setTargetOptions] = useState<string[]>(['DIRECT', 'REJECT']);
-  const [saving, setSaving] = useState(false);
+  const st = useOverridesState();
 
-  const readOnly = Boolean(overview?.readOnly);
-  const activeProfile = overview?.activeProfile;
-  const supportsProfileScope =
-    activeProfile &&
-    (activeProfile.overrideMode === 'isolated' || activeProfile.overrideMode === 'merged');
-  const effectiveProfileId = scope === 'profile' && supportsProfileScope ? activeProfile.id : '';
-
-  useEffect(() => {
-    void glashApi
-      .getInventory()
-      .then((inv) => {
-        const names = inv.groups.map((g) => g.name);
-        setTargetOptions([...names, 'DIRECT', 'REJECT']);
-      })
-      .catch(() => {});
-  }, [overview?.activeProfile?.id]);
-
-  const loadOverrides = useCallback(async () => {
-    try {
-      const res = effectiveProfileId
-        ? await opsApi.getScopedOverrides(effectiveProfileId)
-        : await glashApi.getOverrides();
-      const normalized: Overrides = {
-        prependRules: res.prependRules ?? [],
-        ruleSets: res.ruleSets ?? [],
-        yamlOverride: res.yamlOverride ?? '',
-      };
-      setSavedOverrides(normalized);
-      setCustomDraft(normalized.prependRules);
-      setYamlDraft(normalized.yamlOverride);
-    } catch {
-      // ignore initial load error
-    }
-  }, [effectiveProfileId]);
-
-  useEffect(() => {
-    void loadOverrides();
-  }, [loadOverrides]);
-
-  const isCustomDirty = useMemo(
-    () => JSON.stringify(customDraft) !== JSON.stringify(savedOverrides.prependRules),
-    [customDraft, savedOverrides.prependRules],
-  );
-  const isYamlDirty = yamlDraft !== savedOverrides.yamlOverride;
-
-  const persistOverrides = async (
-    next: Overrides,
-    okMsg: string,
-    syncTarget: 'ruleSets' | 'custom' | 'yaml',
-  ): Promise<boolean> => {
-    setSaving(true);
-    try {
-      const saved = effectiveProfileId
-        ? await opsApi.saveScopedOverrides(next, effectiveProfileId)
-        : await glashApi.saveOverrides(next);
-      const normalized: Overrides = {
-        prependRules: saved.prependRules ?? [],
-        ruleSets: saved.ruleSets ?? [],
-        yamlOverride: saved.yamlOverride ?? '',
-      };
-      setSavedOverrides(normalized);
-      if (syncTarget === 'custom') setCustomDraft(normalized.prependRules);
-      if (syncTarget === 'yaml') setYamlDraft(normalized.yamlOverride);
-      await refreshAll();
-      push('ok', okMsg);
-      return true;
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '保存失败');
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleSaveRuleSets = (ruleSets: RuleSetBinding[]) =>
-    persistOverrides(
-      { ...savedOverrides, ruleSets },
-      '开源规则集已更新并热重载生效',
-      'ruleSets',
-    );
-
-  const handleScopeChange = async (nextScope: 'global' | 'profile') => {
-    if (nextScope === scope) return;
-    if (isCustomDirty || isYamlDirty) {
-      const ok = await confirm({
-        title: '切换覆写作用域？',
-        description: '当前作用域存在未保存的草稿改动，切换作用域将丢弃未保存修改。',
-        confirmText: '丢弃并切换',
-        cancelText: '继续编辑',
-        tone: 'warn',
-      });
-      if (!ok) return;
-    }
-    setScope(nextScope);
-  };
+  const scopeLabel =
+    st.scope === 'profile' && st.activeProfile ? `${st.activeProfile.name} 专属` : '全局覆写';
 
   return (
     <div className="space-y-4">
       <PageHeader
         title="规则与覆写"
-        subtitle="查看运行规则、执行 DNS/规则命中排障，并管理全局或单订阅隔离覆写"
+        subtitle="查看运行规则、执行 DNS/规则命中排障，并管理全局或单订阅的规则、YAML 与 JS 扩展脚本覆写"
         actions={
           <SegmentedControl
             value={tab}
@@ -151,8 +40,11 @@ export function RulesPage() {
             aria-label="规则模块切换"
             options={TAB_OPTIONS.map((opt) => {
               const dirtyDot =
-                (opt.value === 'custom' && isCustomDirty) ||
-                (opt.value === 'yaml' && isYamlDirty);
+                (opt.value === 'custom' && st.isCustomDirty) ||
+                (opt.value === 'yaml' && st.isYamlDirty) ||
+                (opt.value === 'script' && st.isScriptDirty);
+              const activeScriptDot =
+                opt.value === 'script' && !dirtyDot && Boolean(st.savedOverrides.scriptEnabled);
               return {
                 value: opt.value,
                 label: (
@@ -161,6 +53,10 @@ export function RulesPage() {
                     {dirtyDot ? (
                       <Tooltip content="有未保存改动">
                         <span className="w-1.5 h-1.5 rounded-full bg-st-warn-dot shrink-0" />
+                      </Tooltip>
+                    ) : activeScriptDot ? (
+                      <Tooltip content="扩展脚本已启用">
+                        <span className="w-1.5 h-1.5 rounded-full bg-st-ok-dot shrink-0" />
                       </Tooltip>
                     ) : null}
                   </span>
@@ -171,19 +67,19 @@ export function RulesPage() {
         }
       />
 
-      {supportsProfileScope && tab !== 'active' && tab !== 'lab' ? (
+      {st.supportsProfileScope && st.activeProfile && tab !== 'active' && tab !== 'lab' ? (
         <div className="surface-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-ink-2">
-            当前激活配置「{activeProfile.name}」已启用
-            {activeProfile.overrideMode === 'isolated' ? '独立隔离' : '全局+独立叠加'}覆写，正在编辑：
+            当前激活配置「{st.activeProfile.name}」已启用
+            {st.activeProfile.overrideMode === 'isolated' ? '独立隔离' : '全局+独立叠加'}覆写，正在编辑：
           </span>
           <SegmentedControl
             soft
-            value={scope}
-            onChange={(next) => void handleScopeChange(next)}
+            value={st.scope}
+            onChange={(next) => void st.handleScopeChange(next)}
             options={[
               { value: 'global', label: '全局覆写' },
-              { value: 'profile', label: `${activeProfile.name} 专属` },
+              { value: 'profile', label: `${st.activeProfile.name} 专属` },
             ]}
           />
         </div>
@@ -195,25 +91,25 @@ export function RulesPage() {
       {tab === 'lab' ? <DiagnosticsLabPanel /> : null}
       {tab === 'library' ? (
         <RuleSetLibrary
-          installed={savedOverrides.ruleSets}
-          targetOptions={targetOptions}
-          readOnly={readOnly}
-          saving={saving}
-          onSaveRuleSets={handleSaveRuleSets}
+          installed={st.savedOverrides.ruleSets}
+          targetOptions={st.targetOptions}
+          readOnly={st.readOnly}
+          saving={st.saving}
+          onSaveRuleSets={st.handleSaveRuleSets}
         />
       ) : null}
       {tab === 'custom' ? (
         <CustomRulesEditor
-          rules={customDraft}
-          targetOptions={targetOptions}
-          isDirty={isCustomDirty}
-          readOnly={readOnly}
-          saving={saving}
-          onChange={setCustomDraft}
-          onDiscard={() => setCustomDraft(savedOverrides.prependRules)}
+          rules={st.customDraft}
+          targetOptions={st.targetOptions}
+          isDirty={st.isCustomDirty}
+          readOnly={st.readOnly}
+          saving={st.saving}
+          onChange={st.setCustomDraft}
+          onDiscard={() => st.setCustomDraft(st.savedOverrides.prependRules)}
           onSave={() =>
-            void persistOverrides(
-              { ...savedOverrides, prependRules: customDraft },
+            void st.persistOverrides(
+              { ...st.savedOverrides, prependRules: st.customDraft },
               '自定义规则已保存并热重载生效',
               'custom',
             )
@@ -222,18 +118,48 @@ export function RulesPage() {
       ) : null}
       {tab === 'yaml' ? (
         <YamlOverridesEditor
-          savedOverrides={savedOverrides}
-          yaml={yamlDraft}
-          isDirty={isYamlDirty}
-          readOnly={readOnly}
-          saving={saving}
-          onChangeYaml={setYamlDraft}
-          onDiscard={() => setYamlDraft(savedOverrides.yamlOverride)}
+          savedOverrides={st.savedOverrides}
+          profileId={st.effectiveProfileId}
+          yaml={st.yamlDraft}
+          isDirty={st.isYamlDirty}
+          readOnly={st.readOnly}
+          saving={st.saving}
+          onChangeYaml={st.setYamlDraft}
+          onDiscard={() => st.setYamlDraft(st.savedOverrides.yamlOverride)}
           onSave={() =>
-            void persistOverrides(
-              { ...savedOverrides, yamlOverride: yamlDraft },
+            void st.persistOverrides(
+              { ...st.savedOverrides, yamlOverride: st.yamlDraft },
               'YAML 覆写已保存并热重载生效',
               'yaml',
+            )
+          }
+        />
+      ) : null}
+      {tab === 'script' ? (
+        <ScriptOverridesEditor
+          savedOverrides={st.savedOverrides}
+          profileId={st.effectiveProfileId}
+          scopeLabel={scopeLabel}
+          enabled={st.scriptEnabledDraft}
+          script={st.scriptDraft}
+          isDirty={st.isScriptDirty}
+          readOnly={st.readOnly}
+          saving={st.saving}
+          onChangeEnabled={st.setScriptEnabledDraft}
+          onChangeScript={st.setScriptDraft}
+          onDiscard={() => {
+            st.setScriptEnabledDraft(Boolean(st.savedOverrides.scriptEnabled));
+            st.setScriptDraft(st.savedOverrides.script ?? '');
+          }}
+          onSave={() =>
+            void st.persistOverrides(
+              {
+                ...st.savedOverrides,
+                scriptEnabled: st.scriptEnabledDraft,
+                script: st.scriptDraft,
+              },
+              'JS 扩展脚本已保存并热重载生效',
+              'script',
             )
           }
         />

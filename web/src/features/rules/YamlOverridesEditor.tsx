@@ -11,6 +11,7 @@ import type { Overrides } from '@/types/glash';
 
 interface YamlOverridesEditorProps {
   savedOverrides: Overrides;
+  profileId: string;
   yaml: string;
   isDirty: boolean;
   readOnly: boolean;
@@ -22,6 +23,7 @@ interface YamlOverridesEditorProps {
 
 export function YamlOverridesEditor({
   savedOverrides,
+  profileId,
   yaml,
   isDirty,
   readOnly,
@@ -45,6 +47,7 @@ export function YamlOverridesEditor({
       const res = await glashApi.previewOverrides(
         { ...savedOverrides, yamlOverride: yaml },
         validate,
+        profileId,
       );
       setPreviewYaml(res.yaml);
       push('ok', validate ? 'Mihomo -t 预校验通过' : '已生成编译预览');

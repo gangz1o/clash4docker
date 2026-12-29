@@ -71,11 +71,14 @@ export const glashApi = {
       method: 'PUT',
       body: JSON.stringify(overrides),
     }),
-  previewOverrides: (overrides: Overrides, validate: boolean) =>
-    apiRequest<{ yaml: string; valid: boolean }>(u('api/glash/overrides/preview'), {
-      method: 'POST',
-      body: JSON.stringify({ overrides, validate }),
-    }),
+  previewOverrides: (overrides: Overrides, validate: boolean, profileId = '') =>
+    apiRequest<{ yaml: string; valid: boolean; scriptLogs?: string[] }>(
+      u('api/glash/overrides/preview'),
+      {
+        method: 'POST',
+        body: JSON.stringify({ overrides, validate, profileId: profileId || undefined }),
+      },
+    ),
   getRuntimeConfig: () => apiRequest<{ yaml: string }>(u('api/glash/runtime-config')),
 
   getInventory: () => apiRequest<Inventory>(u('api/glash/inventory')),

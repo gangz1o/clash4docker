@@ -73,20 +73,22 @@ func (s *Server) handleOverridesPreview(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		Overrides config.Overrides `json:"overrides"`
 		Validate  bool             `json:"validate"`
+		ProfileID string           `json:"profileId,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	rendered, err := s.svc.PreviewOverrides(r.Context(), req.Overrides, req.Validate)
+	res, err := s.svc.PreviewOverridesDetailed(r.Context(), req.ProfileID, req.Overrides, req.Validate)
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, err.Error())
+		payload := map[string]any{"error": err.Error()}
+		if len(res.ScriptLogs) > 0 {
+			payload["scriptLogs"] = res.ScriptLogs
+		}
+		writeJSON(w, http.StatusBadRequest, payload)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"yaml":  string(rendered),
-		"valid": true,
-	})
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) handleRuntimeConfig(w http.ResponseWriter, r *http.Request) {

@@ -1,9 +1,11 @@
 export class ApiError extends Error {
   readonly status: number;
+  readonly payload?: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, payload?: unknown) {
     super(message);
     this.status = status;
+    this.payload = payload;
   }
 }
 
@@ -66,7 +68,7 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
         : typeof parsed === 'object' && parsed !== null && 'message' in parsed
           ? String((parsed as { message: unknown }).message)
           : text || `HTTP ${res.status}`;
-    throw new ApiError(res.status, errMsg);
+    throw new ApiError(res.status, errMsg, parsed);
   }
 
   return parsed as T;

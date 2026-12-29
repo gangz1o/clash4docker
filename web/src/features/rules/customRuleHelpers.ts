@@ -78,34 +78,7 @@ export function parseBatchRules(
   return { added, skipped };
 }
 
-export interface YamlSnippet {
-  id: string;
-  label: string;
-  content: string;
-}
-
-export const YAML_SNIPPETS: YamlSnippet[] = [
-  {
-    id: 'sniffer',
-    label: '+ Sniffer 域名嗅探',
-    content: `sniffer:\n  enable: true\n  parse-pure-ip: true\n  sniff:\n    HTTP:\n      ports: [80, 8080-8880]\n    TLS:\n      ports: [443, 8443]`,
-  },
-  {
-    id: 'dns',
-    label: '+ 自定义 DNS 分流',
-    content: `dns:\n  nameserver-policy:\n    "+.internal.lan": 192.168.1.1\n    "geosite:cn": https://dns.alidns.com/dns-query`,
-  },
-  {
-    id: 'hosts',
-    label: '+ 内网 Hosts 映射',
-    content: `hosts:\n  nas.local: 192.168.1.10\n  router.local: 192.168.1.1`,
-  },
-  {
-    id: 'rule-provider',
-    label: '+ Rule-Provider 示例',
-    content: `rule-providers:\n  custom_direct:\n    type: http\n    behavior: domain\n    format: mrs\n    url: "https://example.com/rules.mrs"\n    interval: 86400`,
-  },
-];
+export { YAML_SNIPPETS, type YamlSnippet } from '@/features/rules/yamlSnippets';
 
 export function validateYamlOverride(yaml: string): string[] {
   const warnings: string[] = [];

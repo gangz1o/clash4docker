@@ -165,6 +165,8 @@ func DefaultOverrides() Overrides {
 		PrependRules:        []CustomRule{},
 		RuleSets:            []RuleSetBinding{},
 		YAMLOverride:        "",
+		ScriptEnabled:       false,
+		Script:              "",
 		ProxyPatches:        map[string]string{},
 		DeletedProxies:      []string{},
 		GroupPatches:        map[string]string{},

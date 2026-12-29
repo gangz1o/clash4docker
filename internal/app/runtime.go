@@ -91,7 +91,7 @@ func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
 	}
 
 	overrides, _ := s.store.LoadOverrides()
-	compiled, meta, err := s.compileBytesWithMeta(ctx, rawYAML, settings, overrides, pType == config.ProfileTypeSubscription)
+	compiled, meta, err := s.compileBytesWithMeta(ctx, rawYAML, settings, overrides, pType == config.ProfileTypeSubscription, profile.Name)
 	if err != nil {
 		return err
 	}
@@ -286,7 +286,7 @@ func (s *Service) compileWriteAndPatchActiveLocked(ctx context.Context, patch ma
 	if err != nil {
 		return err
 	}
-	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, s.hasExecutableHooks())
+	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, s.hasExecutableHooks(), activeProf.Name)
 	if err != nil {
 		return err
 	}
@@ -382,23 +382,95 @@ func (s *Service) UpdateScopedOverrides(ctx context.Context, profileID string, n
 			return err
 		}
 	}
-	s.audit.Info("overrides", "规则与 YAML 覆写已保存并热重载生效")
+	s.audit.Info("overrides", "规则与覆写配置已保存并热重载生效")
 	return nil
 }
 
+type OverridesPreviewResult struct {
+	YAML       string   `json:"yaml"`
+	Valid      bool     `json:"valid"`
+	ScriptLogs []string `json:"scriptLogs,omitempty"`
+}
+
 func (s *Service) PreviewOverrides(ctx context.Context, candidate config.Overrides, dryRunValidate bool) ([]byte, error) {
-	settings, _ := s.store.LoadSettings()
-	profiles, _ := s.store.LoadProfiles()
-	if profiles.ActiveID == "" {
-		return nil, errors.New("当前没有激活的配置源")
-	}
-	raw, err := s.resolveProfileSourceYAML(profiles, profiles.ActiveID)
+	res, err := s.PreviewOverridesDetailed(ctx, "", candidate, dryRunValidate)
 	if err != nil {
 		return nil, err
 	}
-	opts := s.compilerOptions(false)
+	return []byte(res.YAML), nil
+}
+
+func (s *Service) PreviewOverridesDetailed(ctx context.Context, profileID string, candidate config.Overrides, dryRunValidate bool) (OverridesPreviewResult, error) {
+	settings, _ := s.store.LoadSettings()
+	profiles, _ := s.store.LoadProfiles()
+	if profiles.ActiveID == "" {
+		return OverridesPreviewResult{}, errors.New("当前没有激活的配置源")
+	}
+	var activeProf config.Profile
+	for _, item := range profiles.Items {
+		if item.ID == profiles.ActiveID {
+			activeProf = item
+			break
+		}
+	}
+	raw, err := s.resolveProfileSourceYAML(profiles, profiles.ActiveID)
+	if err != nil {
+		return OverridesPreviewResult{}, err
+	}
+
+	scoped := strings.TrimSpace(profileID) != ""
+	var savedScope config.Overrides
+	if scoped {
+		savedScope, _ = s.store.LoadProfileOverrides(profileID)
+	} else {
+		savedScope, _ = s.store.LoadOverrides()
+	}
+	if candidate.ProxyPatches == nil {
+		candidate.ProxyPatches = savedScope.ProxyPatches
+	}
+	if candidate.DeletedProxies == nil {
+		candidate.DeletedProxies = savedScope.DeletedProxies
+	}
+	if candidate.GroupPatches == nil {
+		candidate.GroupPatches = savedScope.GroupPatches
+	}
+	if candidate.DeletedGroups == nil {
+		candidate.DeletedGroups = savedScope.DeletedGroups
+	}
+	if candidate.GroupMemberAdds == nil {
+		candidate.GroupMemberAdds = savedScope.GroupMemberAdds
+	}
+	if candidate.GroupMemberRemovals == nil {
+		candidate.GroupMemberRemovals = savedScope.GroupMemberRemovals
+	}
+
+	effective := candidate
+	if strings.EqualFold(strings.TrimSpace(activeProf.OverrideMode), "merged") {
+		if scoped && profileID == activeProf.ID {
+			if globalOv, gErr := s.store.LoadOverrides(); gErr == nil {
+				effective = mergeOverrides(globalOv, candidate)
+			}
+		} else if !scoped {
+			if profOv, pErr := s.store.LoadProfileOverrides(activeProf.ID); pErr == nil {
+				effective = mergeOverrides(candidate, profOv)
+			}
+		}
+	}
+
+	opts := s.compilerOptions(false, activeProf.Name)
 	opts.SkipMihomoTest = !dryRunValidate
-	return s.compiler.Compile(ctx, raw, settings, candidate, opts)
+	res, err := s.compiler.CompileDetailed(ctx, raw, settings, effective, opts)
+	if err != nil {
+		return OverridesPreviewResult{
+			Valid:      false,
+			ScriptLogs: res.ScriptLogs,
+		}, err
+	}
+	return OverridesPreviewResult{
+		YAML:       string(res.YAML),
+		Valid:      true,
+		ScriptLogs: res.ScriptLogs,
+	}, nil
 }
 
 func (s *Service) RollbackSnapshot(ctx context.Context, snapshotID string) error {
@@ -566,6 +638,15 @@ func mergeOverrides(base, extra config.Overrides) config.Overrides {
 			out.ExtraYAMLOverrides = append(out.ExtraYAMLOverrides, extra.YAMLOverride)
 		}
 	}
+	// Chain enabled JS override scripts in order: global script first, then profile-specific script.
+	if extra.ScriptEnabled && strings.TrimSpace(extra.Script) != "" {
+		if out.ScriptEnabled && strings.TrimSpace(out.Script) != "" {
+			out.ExtraScripts = append(out.ExtraScripts, extra.Script)
+		} else {
+			out.ScriptEnabled = true
+			out.Script = extra.Script
+		}
+	}
 	return out
 }
 
@@ -616,19 +697,19 @@ func (s *Service) compileAndApplyActiveLocked(ctx context.Context, reason string
 		return fmt.Errorf("读取配置源内容失败: %w", err)
 	}
 	effectiveRunHooks := runHooks || s.hasExecutableHooks()
-	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, effectiveRunHooks)
+	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, effectiveRunHooks, activeProf.Name)
 	if err != nil {
 		return err
 	}
 	return s.applyCompiledConfigWithMetaLocked(ctx, compiled, &meta, reason)
 }
 
-func (s *Service) compileBytes(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool) ([]byte, error) {
-	return s.compiler.Compile(ctx, raw, settings, overrides, s.compilerOptions(runHooks))
+func (s *Service) compileBytes(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool, profileName string) ([]byte, error) {
+	return s.compiler.Compile(ctx, raw, settings, overrides, s.compilerOptions(runHooks, profileName))
 }
 
-func (s *Service) compileBytesWithMeta(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool) ([]byte, compiler.RuntimeMeta, error) {
-	opts := s.compilerOptions(runHooks)
+func (s *Service) compileBytesWithMeta(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool, profileName string) ([]byte, compiler.RuntimeMeta, error) {
+	opts := s.compilerOptions(runHooks, profileName)
 	if s.shouldSkipConcurrentMihomoTest() {
 		opts.SkipMihomoTest = true
 	}
@@ -643,7 +724,7 @@ func (s *Service) shouldSkipConcurrentMihomoTest() bool {
 	return memguard.IsTightMemory() && s.supervisor != nil && s.supervisor.Status().Running
 }
 
-func (s *Service) compilerOptions(runHooks bool) compiler.Options {
+func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Options {
 	enableProbe := false
 	probePort := config.DefaultAutoSwitchProbePort
 	if !s.store.IsReadOnly() {
@@ -663,6 +744,7 @@ func (s *Service) compilerOptions(runHooks bool) compiler.Options {
 		SafePaths:           s.legacyEnv.SafePaths,
 		EnableProbeListener: enableProbe,
 		ProbePort:           probePort,
+		ProfileName:         profileName,
 		ProxyMode:              s.opts.OpenWrtProxyMode,
 		RoutingMark:            s.opts.RoutingMark,
 		ForceRedirPort:         s.opts.ForceRedirPort,

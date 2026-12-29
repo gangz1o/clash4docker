@@ -228,6 +228,9 @@ type Overrides struct {
 	RuleSets            []RuleSetBinding    `yaml:"rule_sets,omitempty" json:"ruleSets"`
 	YAMLOverride        string              `yaml:"yaml_override" json:"yamlOverride"`
 	ExtraYAMLOverrides  []string            `yaml:"-" json:"-"`
+	ScriptEnabled       bool                `yaml:"script_enabled,omitempty" json:"scriptEnabled"`
+	Script              string              `yaml:"script,omitempty" json:"script"`
+	ExtraScripts        []string            `yaml:"-" json:"-"`
 	ProxyPatches        map[string]string   `yaml:"proxy_patches,omitempty" json:"proxyPatches,omitempty"`
 	DeletedProxies      []string            `yaml:"deleted_proxies,omitempty" json:"deletedProxies,omitempty"`
 	GroupPatches        map[string]string   `yaml:"group_patches,omitempty" json:"groupPatches,omitempty"`

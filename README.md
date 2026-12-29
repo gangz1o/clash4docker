@@ -71,8 +71,8 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <h3>🧩 多机场融合 & 离线链接直导</h3>
-      一键聚合多订阅与自建节点，本地解析 <code>vless / vmess / hy2 / tuic / trojan / ss</code> 分享链接零泄露，支持隔离覆写与增量合并。
+      <h3>🧩 多机场融合 & JS 扩展脚本</h3>
+      一键聚合多订阅与离线解析全协议分享链接；内置纯 Go JS 沙箱兼容 Clash Verge Rev <code>main(config, profileName)</code> 扩展脚本、可视化试运行与隔离覆写。
     </td>
     <td width="50%" valign="top">
       <h3>🌐 全平台覆盖 & 路由器防断网</h3>

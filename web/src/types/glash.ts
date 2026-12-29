@@ -190,6 +190,8 @@ export interface Overrides {
   prependRules: CustomRule[];
   ruleSets: RuleSetBinding[];
   yamlOverride: string;
+  scriptEnabled?: boolean;
+  script?: string;
 }
 
 export interface ProxyItemSummary {

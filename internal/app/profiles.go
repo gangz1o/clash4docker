@@ -128,7 +128,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 		settings, _ := s.store.LoadSettings()
 		overrides, _ := s.effectiveOverridesForProfile(p)
 		var err error
-		compiledFetched, compiledMeta, err = s.compileBytesWithMeta(ctx, fetchedSub.Body, settings, overrides, true)
+		compiledFetched, compiledMeta, err = s.compileBytesWithMeta(ctx, fetchedSub.Body, settings, overrides, true, p.Name)
 		if err != nil {
 			s.applyMu.Unlock()
 			return config.Profile{}, fmt.Errorf("首次校验订阅配置失败（未激活该配置）: %w", err)
@@ -368,7 +368,7 @@ func (s *Service) refreshProfileInternal(ctx context.Context, id string, overrid
 
 	settings, _ := s.store.LoadSettings()
 	overrides, _ := s.effectiveOverridesForProfile(p)
-	compiled, compiledMeta, err := s.compileBytesWithMeta(ctx, res.Body, settings, overrides, true)
+	compiled, compiledMeta, err := s.compileBytesWithMeta(ctx, res.Body, settings, overrides, true, p.Name)
 	if err != nil {
 		s.recordProfileErrorLocked(p.ID, p.Name, fmt.Errorf("校验失败，保留旧配置: %w", err))
 		return err

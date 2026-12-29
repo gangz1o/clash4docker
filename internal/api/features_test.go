@@ -239,3 +239,111 @@ func TestSecurityFixesPACInjectionXFFSpoofingAndSlashProxyPath(t *testing.T) {
 		t.Fatalf("expected preserved %%2F escaped path %q, got %q", wantEscaped, gotEscapedPath)
 	}
 }
+
+func TestOverridesScriptAPIAndPreviewLogs(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+	t.Setenv("GLASH_SETUP_TOKEN", "")
+
+	cfgDir := t.TempDir()
+	svc, err := app.NewService(app.Options{
+		ConfigDir: cfgDir,
+		MihomoBin: "/nonexistent-mihomo-for-unit-test",
+	}, "3.5.0-test")
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap failed: %v", err)
+	}
+	defer svc.Shutdown()
+
+	settings := config.DefaultSettings()
+	settings.Initialized = true
+	_ = svc.Store().SaveSettings(settings)
+
+	prof := config.Profile{
+		ID:           "prof-script",
+		Name:         "测试机场A",
+		Type:         config.ProfileTypeLocal,
+		OverrideMode: "merged",
+	}
+	baseYAML := "mixed-port: 7892\nproxies:\n  - name: HK-01\n    type: socks5\n    server: 1.1.1.1\n    port: 1080\nproxy-groups:\n  - name: Main\n    type: select\n    proxies:\n      - HK-01\nrules:\n  - MATCH,Main\n"
+	_ = svc.Store().WriteProfileContent(prof.ID, []byte(baseYAML))
+	_ = svc.Store().SaveProfiles(config.ProfilesState{
+		ActiveID: prof.ID,
+		Items:    []config.Profile{prof},
+	})
+
+	// Seed a global script override directly so merged preview can verify global + profile chaining.
+	globalOv := config.DefaultOverrides()
+	globalOv.ScriptEnabled = true
+	globalOv.Script = `function main(config, name) { console.log("global:", name); config.rules.unshift("DOMAIN,global.local,DIRECT"); return config; }`
+	_ = svc.Store().SaveOverrides(globalOv)
+
+	srv := NewServer(svc)
+	h := srv.Handler()
+
+	// 1. Preview profile-scoped script merged on top of global script.
+	previewBody, _ := json.Marshal(map[string]any{
+		"profileId": prof.ID,
+		"validate":  false,
+		"overrides": map[string]any{
+			"prependRules":  []any{},
+			"ruleSets":      []any{},
+			"yamlOverride":  "",
+			"scriptEnabled": true,
+			"script":        `function main(config) { console.info("profile-run"); config.rules.unshift("DOMAIN,profile.local,DIRECT"); return config; }`,
+		},
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/glash/overrides/preview", bytes.NewReader(previewBody))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on merged script preview, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var previewRes struct {
+		YAML       string   `json:"yaml"`
+		Valid      bool     `json:"valid"`
+		ScriptLogs []string `json:"scriptLogs"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &previewRes); err != nil {
+		t.Fatalf("unmarshal preview response failed: %v", err)
+	}
+	if !previewRes.Valid || !strings.Contains(previewRes.YAML, "DOMAIN,profile.local,DIRECT") || !strings.Contains(previewRes.YAML, "DOMAIN,global.local,DIRECT") {
+		t.Fatalf("unexpected merged script preview YAML:\n%s", previewRes.YAML)
+	}
+	if len(previewRes.ScriptLogs) != 2 || !strings.Contains(previewRes.ScriptLogs[0], "测试机场A") {
+		t.Fatalf("expected 2 chained script logs including profileName, got %+v", previewRes.ScriptLogs)
+	}
+
+	// 2. Preview error still returns captured scriptLogs in 400 payload for debugging.
+	errBody, _ := json.Marshal(map[string]any{
+		"profileId": prof.ID,
+		"validate":  false,
+		"overrides": map[string]any{
+			"prependRules":  []any{},
+			"ruleSets":      []any{},
+			"yamlOverride":  "",
+			"scriptEnabled": true,
+			"script":        `function main(config) { console.warn("before-crash"); throw new Error("boom"); }`,
+		},
+	})
+	reqErr := httptest.NewRequest(http.MethodPost, "/api/glash/overrides/preview", bytes.NewReader(errBody))
+	recErr := httptest.NewRecorder()
+	h.ServeHTTP(recErr, reqErr)
+	if recErr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on failing script preview, got %d body=%s", recErr.Code, recErr.Body.String())
+	}
+	if !strings.Contains(recErr.Body.String(), "before-crash") || !strings.Contains(recErr.Body.String(), "boom") {
+		t.Fatalf("expected error response to preserve scriptLogs and message, got %s", recErr.Body.String())
+	}
+
+	// 3. GET /api/glash/overrides returns persisted scriptEnabled & script.
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/glash/overrides", nil)
+	recGet := httptest.NewRecorder()
+	h.ServeHTTP(recGet, reqGet)
+	if recGet.Code != http.StatusOK || !strings.Contains(recGet.Body.String(), `"scriptEnabled":true`) {
+		t.Fatalf("unexpected GET /api/glash/overrides: %d %s", recGet.Code, recGet.Body.String())
+	}
+}
