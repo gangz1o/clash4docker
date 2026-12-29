@@ -44,14 +44,26 @@ install_now() {
 	PREV_INSTALL="$(dbus get softcenter_module_${module}_install 2>/dev/null || true)"
 	local PREV_ENABLE
 	PREV_ENABLE="$(dbus get ${module}_enable 2>/dev/null || true)"
+	local TARGET=""
+	[ -f "${DIR}/.target" ] && TARGET="$(tr -d ' \t\r\n' < "${DIR}/.target" 2>/dev/null || true)"
 
 	mkdir -p /koolshare/bin /koolshare/scripts /koolshare/webs /koolshare/res /koolshare/init.d /tmp/upload
 
-	# Stage new binary first to validate free JFFS space before stopping running service.
-	if ! cp -fp "${DIR}/bin/glashd" "/koolshare/bin/glashd.new" || ! chmod 0755 "/koolshare/bin/glashd.new"; then
-		rm -f "/koolshare/bin/glashd.new"
-		echo_date "错误：复制 glashd 失败（请检查 JFFS 剩余空间）！"
-		exit 1
+	# Check JFFS free space: if >= 12MB free, stage atomically to glashd.new first;
+	# if tight (< 12MB) during an upgrade, back up old glashd to /tmp RAM so in-place upgrade needs 0 extra JFFS.
+	local pre_jffs_mb swap_mode="atomic"
+	pre_jffs_mb="$(df -k /jffs 2>/dev/null | awk 'NR==2 { printf "%d", int($4 / 1024) }' || echo 0)"
+	if [ -f "/koolshare/bin/glashd" ] && [ "${pre_jffs_mb:-0}" -lt 12 ]; then
+		swap_mode="inplace"
+		echo_date "检测到 JFFS 剩余 ${pre_jffs_mb}MB，升级将启用「零额外空间原地替换」模式..."
+	fi
+
+	if [ "${swap_mode}" = "atomic" ]; then
+		if ! cp -fp "${DIR}/bin/glashd" "/koolshare/bin/glashd.new" || ! chmod 0755 "/koolshare/bin/glashd.new"; then
+			rm -f "/koolshare/bin/glashd.new"
+			echo_date "错误：复制 glashd 失败（请检查 JFFS 剩余空间）！"
+			exit 1
+		fi
 	fi
 
 	# Gracefully stop existing glashd + mihomo (and clean up rules) to avoid ETXTBSY.
@@ -63,10 +75,21 @@ install_now() {
 		sleep 2
 	fi
 
-	if ! mv -f "/koolshare/bin/glashd.new" "/koolshare/bin/glashd"; then
-		rm -f "/koolshare/bin/glashd.new"
-		echo_date "错误：替换 /koolshare/bin/glashd 失败！"
-		exit 1
+	if [ "${swap_mode}" = "atomic" ]; then
+		if ! mv -f "/koolshare/bin/glashd.new" "/koolshare/bin/glashd"; then
+			rm -f "/koolshare/bin/glashd.new"
+			echo_date "错误：替换 /koolshare/bin/glashd 失败！"
+			exit 1
+		fi
+	else
+		cp -fp "/koolshare/bin/glashd" "/tmp/glashd.rollback.$$" 2>/dev/null || true
+		rm -f "/koolshare/bin/glashd"
+		if ! cp -fp "${DIR}/bin/glashd" "/koolshare/bin/glashd" || ! chmod 0755 "/koolshare/bin/glashd"; then
+			echo_date "错误：原地替换 glashd 失败，正在从内存回滚旧版本..."
+			[ -f "/tmp/glashd.rollback.$$" ] && mv -f "/tmp/glashd.rollback.$$" "/koolshare/bin/glashd" && chmod 0755 "/koolshare/bin/glashd"
+			exit 1
+		fi
+		rm -f "/tmp/glashd.rollback.$$"
 	fi
 
 	echo_date "安装插件脚本、图标与 Web 页面..."
@@ -131,6 +154,7 @@ install_now() {
 
 	echo_date "注册软件中心插件元数据..."
 	dbus set glash_version="${PLVER}"
+	[ -n "${TARGET}" ] && dbus set glash_target="${TARGET}"
 	dbus set softcenter_module_${module}_version="${PLVER}"
 	dbus set softcenter_module_${module}_install="1"
 	dbus set softcenter_module_${module}_name="${module}"

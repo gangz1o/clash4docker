@@ -193,8 +193,9 @@ for target in "${TARGET_LIST[@]}"; do
   cp "${SCRIPT_DIR}/glash/webs/Module_glash.asp" "${pkg_root}/webs/Module_glash.asp"
   cp "${SCRIPT_DIR}/glash/res/icon-glash.png" "${pkg_root}/res/icon-glash.png"
 
-  # Stamp version and Koolcenter platform marker.
+  # Stamp version, target platform, and Koolcenter platform marker.
   printf '%s\n' "${VERSION}" > "${pkg_root}/version"
+  printf '%s\n' "${target}" > "${pkg_root}/.target"
   printf '%s\n' "${valid_tag}" > "${pkg_root}/.valid"
 
   # Update initial badge version inside Module_glash.asp so first paint matches package version.
@@ -202,7 +203,7 @@ for target in "${TARGET_LIST[@]}"; do
   rm -f "${pkg_root}/webs/Module_glash.asp.bak"
 
   chmod 0755 "${pkg_root}/bin/glashd" "${pkg_root}/install.sh" "${pkg_root}/uninstall.sh" "${pkg_root}/scripts/"*.sh
-  chmod 0644 "${pkg_root}/webs/Module_glash.asp" "${pkg_root}/res/icon-glash.png" "${pkg_root}/version" "${pkg_root}/.valid"
+  chmod 0644 "${pkg_root}/webs/Module_glash.asp" "${pkg_root}/res/icon-glash.png" "${pkg_root}/version" "${pkg_root}/.target" "${pkg_root}/.valid"
 
   out_tar="${OUT_DIR}/glash_merlin_${target}.tar.gz"
   pack_merlin_targz "${stage}" "${out_tar}"

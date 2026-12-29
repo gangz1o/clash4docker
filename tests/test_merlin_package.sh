@@ -175,6 +175,7 @@ CONF
     fi
     dnsmasq --test -C /etc/dnsmasq.conf >/dev/null 2>&1 || exit 1
     killall dnsmasq 2>/dev/null || true
+    sleep 0.2 2>/dev/null || sleep 1
     dnsmasq -C /etc/dnsmasq.conf --port=5353 >/dev/null 2>&1 || true
     ;;
 esac
@@ -431,7 +432,34 @@ jq -e '.core_storage == "tmp" and .mihomo_bin == "/tmp/glash-runtime/bin/mihomo"
 echo "PASS: Test 9"
 
 echo ""
-echo "=== [Test 10] Real uninstall.sh clean removal (preserving user config data) ==="
+echo "=== [Test 10] Real one-click online plugin self-update (SHA256 + in-place upgrade) ==="
+# Prepare a local v3.5.1 upgrade package served via file:// to test the REAL glash_update.sh flow.
+mkdir -p /tmp/mock-rel-src /tmp/mock-rel-srv
+tar -zxf /pkg/glash_merlin.tar.gz -C /tmp/mock-rel-src
+printf '3.5.1\n' > /tmp/mock-rel-src/glash/version
+(cd /tmp/mock-rel-src && tar -zcf /tmp/mock-rel-srv/glash_merlin_hnd_arm64.tar.gz glash)
+(cd /tmp/mock-rel-srv && sha256sum glash_merlin_hnd_arm64.tar.gz > merlin-checksums.txt)
+
+# 10a. Verify same-version check skips redundant upgrade cleanly
+GLASH_UPDATE_TAG=v3.5.0 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade | grep -q "当前已是最新版本"
+
+# 10b. Verify tampered SHA256 checksum is cleanly rejected
+cp /tmp/mock-rel-srv/merlin-checksums.txt /tmp/mock-rel-srv/merlin-checksums.good
+printf '0000000000000000000000000000000000000000000000000000000000000000  glash_merlin_hnd_arm64.tar.gz\n' > /tmp/mock-rel-srv/merlin-checksums.txt
+! GLASH_UPDATE_TAG=v3.5.1 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade
+mv -f /tmp/mock-rel-srv/merlin-checksums.good /tmp/mock-rel-srv/merlin-checksums.txt
+
+# 10c. Verify valid v3.5.1 downloads, passes SHA256, probes binary, runs install.sh, and updates dbus version!
+GLASH_UPDATE_TAG=v3.5.1 GLASH_UPDATE_BASE_URL=file:///tmp/mock-rel-srv /koolshare/scripts/glash_update.sh upgrade | grep -q "升级成功"
+test "$(dbus get softcenter_module_glash_version)" = "3.5.1"
+test "$(dbus get glash_version)" = "3.5.1"
+test "$(dbus get glash_target)" = "hnd_arm64"
+pidof glashd >/dev/null 2>&1
+rm -rf /tmp/mock-rel-src /tmp/mock-rel-srv
+echo "PASS: Test 10"
+
+echo ""
+echo "=== [Test 11] Real uninstall.sh clean removal (preserving user config data) ==="
 mkdir -p /koolshare/glash/config
 touch /koolshare/glash/config/user-keep-marker
 /koolshare/scripts/uninstall_glash.sh
@@ -441,6 +469,7 @@ test ! -e /koolshare/bin/glashd
 test ! -e /koolshare/webs/Module_glash.asp
 test ! -e /koolshare/res/icon-glash.png
 test ! -e /koolshare/scripts/glash_config.sh
+test ! -e /koolshare/scripts/glash_update.sh
 test ! -e /koolshare/init.d/S99glash.sh
 test ! -e /koolshare/init.d/N99glash.sh
 test ! -d /tmp/glash-runtime
@@ -448,7 +477,7 @@ test ! -d /tmp/glash-runtime
 ! grep -q "glash_dnsmasq.sh" /jffs/scripts/dnsmasq.postconf
 test -z "$(dbus get softcenter_module_glash_install)"
 test -f /koolshare/glash/config/user-keep-marker
-echo "PASS: Test 10"
+echo "PASS: Test 11"
 
 killall dnsmasq 2>/dev/null || true
 echo ""

@@ -294,7 +294,7 @@ apk add luci-app-glash        # OpenWrt 25.12+（完整签名，免 --allow-untr
 
 1. 在华硕后台 **系统管理 → 系统设置** 开启 **Enable JFFS custom scripts and configs**；
 2. 直接点击下载对应平台最新离线包（主流 64 位博通如 **RT-BE88U / AX88U Pro / GT-AX6000 / AX86U**：[⬇️ GitHub 直链](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) ｜ [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz)，其他平台见上方速查表），进入 **软件中心 → 离线安装** 上传安装；
-3. 打开 **Glash** 插件页：**无需插 U 盘**（JFFS 剩余 < 45MB 时自动启用「内存盘内核模式」，配置永久存 JFFS、内核与 GeoData 放 `/tmp` 内存盘且重启自动后台恢复；插 U 盘也可一键切换持久化）→ 打开 `:9090` 导入订阅 → 开启 **TUN（BE88U 推荐）** 或 **TCP REDIRECT + UDP TProxy** 与 **`dnsmasq.postconf`（断电自动恢复）**。
+3. 打开 **Glash** 插件页：**无需插 U 盘**（JFFS 剩余 < 45MB 时自动启用「内存盘内核模式」，配置永久存 JFFS、内核与 GeoData 放 `/tmp` 内存盘且重启自动后台恢复；插 U 盘也可一键切换持久化）→ 打开 `:9090` 导入订阅 → 开启 **TUN（BE88U 推荐）** 或 **TCP REDIRECT + UDP TProxy** 与 **`dnsmasq.postconf`（断电自动恢复）**；后续可直接在插件页点 **「检查 / 更新插件」** 一键在线升级。
 
 > 完整机型清单、防断网机制与本地打包见 [`packaging/merlin/README.md`](./packaging/merlin/README.md)。
 
@@ -367,6 +367,20 @@ sudo bash scripts/install-linux.sh --variant official   # Smart 内核改为 --v
 <a id="reference"></a>
 
 ## ⚙️ 进阶配置与常见问题
+
+<details>
+<summary><b>🔄 全平台在线更新支持（Docker / Linux / OpenWrt / 华硕梅林）</b></summary>
+
+四大平台均支持 **Mihomo 内核 + GeoData** 与 **Glash 控制面 / 插件本体** 全链路在线更新：
+
+| 平台 | Mihomo 内核 & GeoData | Glash 本体 / 插件 | 更新入口 |
+| :--- | :---: | :---: | :--- |
+| 🐳 **Docker / NAS** | ✅ 一键 + 定时自动 | ✅ **免 `docker.sock` 面板原地热更新** | `:9090` 面板「设置 → 系统维护」（SHA256 校验 + 崩溃自动回滚；亦支持 Watchtower） |
+| 🐧 **Linux 裸机** | ✅ 一键 + 定时自动 | ✅ **面板原地热更新 + 定时自动** | `:9090` 面板「设置 → 系统维护」 |
+| 📡 **OpenWrt 22.03+** | ✅ 一键 + 定时自动 | ✅ **官方签名软件源在线升级** | LuCI「系统 → 软件包 → 更新列表 → 升级」或 `opkg upgrade` / `apk upgrade` |
+| 🛡️ **华硕梅林 Koolcenter** | ✅ 一键 + 定时自动<br/><sub>（无 U 盘模式直写内存盘，0 JFFS 占用）</sub> | ✅ **插件页一键在线原地更新** | 软件中心 Glash 插件页点击 **「检查 / 更新插件」**（SHA256 校验 + 低余量 JFFS 零额外空间安全替换） |
+
+</details>
 
 <details>
 <summary><b>🔌 客户端接入、PAC 自动代理与局域网设备分流</b></summary>

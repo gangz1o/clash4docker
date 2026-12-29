@@ -28,6 +28,7 @@ rm -f \
 	/koolshare/scripts/glash_firewall.sh \
 	/koolshare/scripts/glash_lifecycle.sh \
 	/koolshare/scripts/glash_status.sh \
+	/koolshare/scripts/glash_update.sh \
 	/koolshare/scripts/uninstall_glash.sh \
 	/koolshare/webs/Module_glash.asp \
 	/var/run/glashd.pid \
@@ -41,7 +42,7 @@ rm -f \
 	/tmp/glash-merlin.log \
 	/tmp/glashd.log
 
-rm -rf /var/run/glash-core-dl.lock /tmp/glash-runtime 2>/dev/null || true
+rm -rf /var/run/glash-core-dl.lock /var/run/glash-plugin-up.lock /tmp/glash-runtime 2>/dev/null || true
 
 for field in name title description version install md5 home_url; do
 	dbus remove "softcenter_module_glash_${field}" >/dev/null 2>&1 || true

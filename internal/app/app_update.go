@@ -198,7 +198,7 @@ func externalPkgManagedReason() string {
 	case "openwrt-pkg":
 		return "当前由 OpenWrt 软件包管理（opkg/apk），请通过最新 .ipk / .apk 安装包或软件源升级 glash"
 	case "merlin-pkg":
-		return "当前由梅林 Koolcenter 软件中心管理，请通过最新离线安装包 (.tar.gz) 覆盖安装升级 glash"
+		return "当前由梅林 Koolcenter 软件中心管理，请在软件中心 Glash 插件页点击「检查 / 更新插件」一键在线升级，或上传最新离线包 (.tar.gz)"
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLASH_DISABLE_SELF_UPDATE"))) {
 	case "1", "true", "yes", "on":

@@ -373,6 +373,22 @@ case "$ORIG_ARG2" in
 		http_response "$ORIG_ARG1"
 		exit 0
 		;;
+	8)
+		# Check & one-click online upgrade of glash Merlin plugin
+		(
+			glash_load_config
+			submit_echo "开始在线检查并更新 Glash 梅林插件..."
+			if /koolshare/scripts/glash_update.sh upgrade; then
+				echo "GLASH_RESULT=OK"
+			else
+				echo "GLASH_RESULT=FAIL"
+			fi
+			/koolshare/scripts/glash_status.sh cli >/dev/null 2>&1 || true
+			echo "XU6J03M16"
+		) > "$GLASH_SUBMIT_LOG" 2>&1 &
+		http_response "$ORIG_ARG1"
+		exit 0
+		;;
 esac
 
 # 2. Handle CLI / init.d / nat-start / cron invocations: $1=<action>

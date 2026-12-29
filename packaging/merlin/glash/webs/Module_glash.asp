@@ -865,6 +865,11 @@ function downloadCore() {
 	runAction(2, "下载 / 更新 Mihomo 内核与 GeoData", true);
 }
 
+function upgradePlugin() {
+	// Save mirror setting first together with plugin self-update action.
+	runAction(8, "在线检查并更新 Glash 梅林插件", true);
+}
+
 function refreshRunLogs() {
 	var postData = {
 		id: parseInt(Math.random() * 100000000, 10),
@@ -1005,6 +1010,7 @@ function clearRunLogs() {
 												<button type="button" class="g-btn g-btn-primary" onclick="openConsoleNewTab();">打开 Glash 完整控制台 ↗</button>
 												<button type="button" id="g_iframe_toggle_btn" class="g-btn" onclick="toggleConsoleIframe();">内嵌打开控制台</button>
 												<button type="button" class="g-btn" onclick="downloadCore();">下载 / 更新 Mihomo 内核</button>
+												<button type="button" class="g-btn" onclick="upgradePlugin();">检查 / 更新插件</button>
 												<button type="button" class="g-btn" onclick="runAction(3, '重启 Glash 服务', false);">重启服务</button>
 												<button type="button" class="g-btn g-btn-danger" onclick="runAction(4, '停止 Glash 服务', false);">停止服务</button>
 												<button type="button" class="g-btn g-btn-warn" onclick="runAction(7, '紧急恢复网络（仅清理防火墙与 DNS）', false);">紧急恢复网络</button>
