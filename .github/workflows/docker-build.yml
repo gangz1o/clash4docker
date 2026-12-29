@@ -290,7 +290,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           gh release upload "${RELEASE_TAG}" \
-            dist-merlin/glash_*_merlin_*.tar.gz \
+            dist-merlin/glash_merlin_*.tar.gz \
             dist-merlin/merlin-checksums.txt \
             dist-merlin/merlin-md5sums.txt \
             --clobber

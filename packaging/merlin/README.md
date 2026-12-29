@@ -2,15 +2,15 @@
 
 面向 **华硕梅林改版 / 官改 Koolcenter 软件中心** 的一体化离线插件，采用「**极薄软件中心壳 (`Module_glash.asp`) + 原生 Go 控制面 (`glashd`, `:9090`) + 生命周期防断网联动**」架构。
 
-## 支持机型与离线包选择
+## 支持机型与最新版直链下载（自动联动最新 Release）
 
-| 离线安装包 | 软件中心平台 (`.valid`) | CPU 架构 | 典型适用机型 |
-| --- | :---: | :---: | --- |
-| **`glash_<ver>_merlin_hnd_arm64.tar.gz`** | `hnd` | `arm64` | **RT-BE88U**、RT-BE86U、GT-BE96、RT-AX88U Pro、GT-AX6000、RT-AX86U / Pro、RT-AX88U、RT-AC86U、GT-AX11000 等 64 位博通 HND 机型（**主流首选**） |
-| `glash_<ver>_merlin_hnd_armv7.tar.gz` | `hnd` | `armv7` | RT-AX56U、RT-AX58U、TUF-AX3000 等 32 位博通 HND 机型 |
-| `glash_<ver>_merlin_mtk_arm64.tar.gz` | `mtk` | `arm64` | 天选路由 TX-AX6000、TUF-AX4200Q 等联发科平台 |
-| `glash_<ver>_merlin_ipq64_arm64.tar.gz` | `ipq64` | `arm64` | 64 位高通 IPQ 平台 |
-| `glash_<ver>_merlin_qca_armv7.tar.gz` | `qca` | `armv7` | 32 位高通 QCA 平台（如 RT-AX89X） |
+| 离线安装包 | 平台 (`.valid`) | 架构 | 典型适用机型 | 最新版下载 |
+| --- | :---: | :---: | --- | :---: |
+| **`glash_merlin_hnd_arm64.tar.gz`** | `hnd` | `arm64` | **RT-BE88U**、RT-BE86U、GT-BE96、RT-AX88U Pro、GT-AX6000、RT-AX86U / Pro、RT-AX88U、RT-AC86U、GT-AX11000（**主流首选**） | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) · [⚡ 加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) |
+| `glash_merlin_hnd_armv7.tar.gz` | `hnd` | `armv7` | RT-AX56U、RT-AX58U、TUF-AX3000 等 32 位博通 HND 机型 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_armv7.tar.gz) · [⚡ 加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_armv7.tar.gz) |
+| `glash_merlin_mtk_arm64.tar.gz` | `mtk` | `arm64` | 天选路由 TX-AX6000、TUF-AX4200Q 等联发科平台 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_mtk_arm64.tar.gz) · [⚡ 加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_mtk_arm64.tar.gz) |
+| `glash_merlin_ipq64_arm64.tar.gz` | `ipq64` | `arm64` | 64 位高通 IPQ 平台 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_ipq64_arm64.tar.gz) · [⚡ 加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_ipq64_arm64.tar.gz) |
+| `glash_merlin_qca_armv7.tar.gz` | `qca` | `armv7` | 32 位高通 QCA 平台（如 RT-AX89X） | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_qca_armv7.tar.gz) · [⚡ 加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_qca_armv7.tar.gz) |
 
 > **不支持**：老款 `arm384`/`arm386`（如 AC68U / AC88U / AC5300，Linux 2.6.36 内核，Go 1.24 与新版 Mihomo 均要求 Linux ≥ 3.2）。
 >
@@ -37,7 +37,7 @@
 
 ### 2. 软件中心离线安装
 
-1. 从 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 下载对应机型的 `.tar.gz`（例如 **RT-BE88U** 选择 `glash_<ver>_merlin_hnd_arm64.tar.gz`）；
+1. 点击上方表格直接下载对应机型的最新 `.tar.gz`（例如 **RT-BE88U** 选择 `glash_merlin_hnd_arm64.tar.gz`）；
 2. 打开路由器后台 **「软件中心 → 离线安装」**，选择该 `.tar.gz` 点击 **上传并安装**；
 3. 安装后 `glashd` 默认以 **仅代理端口模式（`proxy_mode=off`、`dns_mode=none`）** 启动，不会改动任何防火墙与 DNS，**安装过程 100% 零断网**。
 

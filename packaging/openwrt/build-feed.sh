@@ -232,6 +232,22 @@ if [[ "${APK_COUNT}" -gt 0 ]]; then
   fi
 fi
 
+# 2.5 Publish stable unversioned direct-download links under latest/ (auto-tracks latest release).
+rm -rf "${OUT_DIR}/latest"
+mkdir -p "${OUT_DIR}/latest"
+for arch in "${OPKG_ARCHES[@]}"; do
+  core_ipk="$(ls "${PKG_DIR}/glash_"*"_${arch}.ipk" 2>/dev/null | head -n 1 || true)"
+  [[ -n "${core_ipk}" ]] && cp "${core_ipk}" "${OUT_DIR}/latest/glash_${arch}.ipk"
+done
+[[ -n "${LUCI_IPK}" ]] && cp "${LUCI_IPK}" "${OUT_DIR}/latest/luci-app-glash_all.ipk"
+
+for arch in "${APK_ARCHES[@]}"; do
+  core_apk="$(ls "${PKG_DIR}/glash-"*"-${arch}.apk" 2>/dev/null | head -n 1 || true)"
+  [[ -n "${core_apk}" ]] && cp "${core_apk}" "${OUT_DIR}/latest/glash-${arch}.apk"
+done
+[[ -n "${LUCI_APK}" ]] && cp "${LUCI_APK}" "${OUT_DIR}/latest/luci-app-glash-noarch.apk"
+echo "[feed] Published unversioned latest/ direct-download packages ($(ls "${OUT_DIR}/latest" | wc -l | tr -d ' ') files)"
+
 # 3. Generate a clean landing page for GitHub Pages.
 ARCH_BADGES=""
 for arch in "${OPKG_ARCHES[@]}"; do

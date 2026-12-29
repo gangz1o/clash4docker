@@ -204,7 +204,7 @@ for target in "${TARGET_LIST[@]}"; do
   chmod 0755 "${pkg_root}/bin/glashd" "${pkg_root}/install.sh" "${pkg_root}/uninstall.sh" "${pkg_root}/scripts/"*.sh
   chmod 0644 "${pkg_root}/webs/Module_glash.asp" "${pkg_root}/res/icon-glash.png" "${pkg_root}/version" "${pkg_root}/.valid"
 
-  out_tar="${OUT_DIR}/glash_${VERSION}_merlin_${target}.tar.gz"
+  out_tar="${OUT_DIR}/glash_merlin_${target}.tar.gz"
   pack_merlin_targz "${stage}" "${out_tar}"
 
   # Verify tarball integrity & Koolcenter compliance.
@@ -226,14 +226,14 @@ done
 (
   cd "${OUT_DIR}"
   if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum glash_*_merlin_*.tar.gz > merlin-checksums.txt
+    sha256sum glash_merlin_*.tar.gz > merlin-checksums.txt
   elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 glash_*_merlin_*.tar.gz > merlin-checksums.txt
+    shasum -a 256 glash_merlin_*.tar.gz > merlin-checksums.txt
   fi
   if command -v md5sum >/dev/null 2>&1; then
-    md5sum glash_*_merlin_*.tar.gz > merlin-md5sums.txt
+    md5sum glash_merlin_*.tar.gz > merlin-md5sums.txt
   elif command -v md5 >/dev/null 2>&1; then
-    md5 -r glash_*_merlin_*.tar.gz > merlin-md5sums.txt
+    md5 -r glash_merlin_*.tar.gz > merlin-md5sums.txt
   fi
 )
 

@@ -140,7 +140,7 @@
 
 2. 按设备类型执行官方推荐安装（国内下载慢或失败时自动回退 https://ghfast.top 镜像或 ghcr.io）：
    - OpenWrt 22.03+（fw4）：优先添加官方签名源 `curl -fsSL https://gangz1o.github.io/clash4docker/feed.sh | sh`（无 curl 用 `uclient-fetch -qO-`），然后安装 `opkg install luci-app-glash`（22.03–24.10）或 `apk add luci-app-glash`（25.12+）；若 GitHub Pages 不可达，改用 `GITHUB_MIRROR=https://ghfast.top` 执行 `packaging/openwrt/install-openwrt.sh`。
-   - 华硕梅林 Koolcenter：根据 `/koolshare/.valid` 与 `uname -m` 匹配最新 Release 的 `glash_<ver>_merlin_<平台>.tar.gz`（hnd_arm64 / hnd_armv7 / mtk_arm64 / ipq64_arm64 / qca_armv7），检查是否开启 JFFS custom scripts 及是否建议将内核放到 USB U 盘，帮我下载好离线包并指导（或经我确认后）完成安装。
+   - 华硕梅林 Koolcenter：根据 `/koolshare/.valid` 与 `uname -m` 匹配最新 Release 的 `glash_merlin_<平台>.tar.gz`（hnd_arm64 / hnd_armv7 / mtk_arm64 / ipq64_arm64 / qca_armv7），检查是否开启 JFFS custom scripts 及是否建议将内核放到 USB U 盘，帮我下载好离线包并指导（或经我确认后）完成安装。
    - Docker / NAS（群晖 / 飞牛OS / 威联通 / Unraid / PVE）：生成规范的 `docker-compose.yml`（透明旁路由用 `docker-compose.gateway.yml` 并检查 `net.ipv4.ip_forward=1` 与 `/dev/net/tun`），如 9090 被占用自动改 `GLASH_LISTEN` 避让，拉取 `gangz1o/glash:latest`（或 `ghcr.io/gangz1o/glash:latest`）并启动。
    - 原生 Linux 裸机（无 Docker）：克隆仓库并执行 `sudo bash scripts/install-linux.sh --variant official`（按需加 `--mirror https://ghfast.top`）。
 
@@ -157,43 +157,37 @@
 </details>
 
 <details>
-<summary><b>📦 GitHub Releases 文件挑包速查 & 具体机型对照表（梅林 / OpenWrt / 硬件分档）</b></summary>
+<summary><b>📦 最新版直链下载 & 具体机型挑包速查表（自动联动最新 Release）</b></summary>
 
-#### 1. Release 文件分类说明
+#### 1. 华硕梅林（Koolcenter）一键下载（始终指向最新 Release）
 
-| 文件名格式 | 适用人群 | 怎么选？ |
-| :--- | :--- | :--- |
-| `glash_<ver>_merlin_<平台>.tar.gz` | 华硕梅林 Koolcenter | 按下表**只下 1 个**，软件中心离线上传 |
-| `glash_<ver>-r1_<架构>.ipk` + `luci-app-glash_*_all.ipk` | OpenWrt 22.03–24.10 手动装 | **成对安装**（更推荐直接用一键软件源） |
-| `glash-<ver>-r1-<架构>.apk` + `luci-app-glash-*-noarch.apk` | OpenWrt 25.12+ 手动装 | **成对安装**（更推荐直接用一键软件源） |
-| `glashd-linux-{amd64,arm64,armv7}-v<ver>.gz` | **无需手动下** | Docker / Linux 面板内热更新专用，路由器请忽略 |
-
-#### 2. 华硕梅林（Koolcenter）机型速查
-
-| 离线包 | 平台 | 典型华硕机型 | 推荐透明代理模式 |
-| :--- | :---: | :--- | :--- |
-| **`*_merlin_hnd_arm64.tar.gz`** | `hnd` 64位 | **RT-BE88U** · RT-BE86U · GT-BE96 · RT-AX88U Pro · GT-AX6000 · RT-AX86U(Pro) · RT-AX88U · RT-AC86U · GT-AX11000 | **TUN**（3006 首选）或 **REDIRECT+TProxy** |
-| `*_merlin_hnd_armv7.tar.gz` | `hnd` 32位 | RT-AX56U · RT-AX58U · TUF-AX3000 | **REDIRECT+TProxy**（开低内存） |
-| `*_merlin_mtk_arm64.tar.gz` | `mtk` 64位 | 天选 TX-AX6000 · TUF-AX4200Q | **TUN** 或 **REDIRECT+TProxy** |
-| `*_merlin_ipq64_arm64.tar.gz` | `ipq64` | 64 位高通 IPQ 平台 | **TUN** 或 **REDIRECT+TProxy** |
-| `*_merlin_qca_armv7.tar.gz` | `qca` 32位 | RT-AX89X 等 32 位高通平台 | **REDIRECT+TProxy** |
+| 平台 / 架构 | 典型华硕机型 | 推荐透明代理模式 | 最新版直链下载 |
+| :--- | :--- | :--- | :--- |
+| **`hnd` 64位** (`arm64`) | **RT-BE88U** · RT-BE86U · GT-BE96 · RT-AX88U Pro · GT-AX6000 · RT-AX86U(Pro) · RT-AX88U · RT-AC86U · GT-AX11000 | **TUN**（3006 首选）或 **REDIRECT+TProxy** | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) |
+| **`hnd` 32位** (`armv7`) | RT-AX56U · RT-AX58U · TUF-AX3000 | **REDIRECT+TProxy**（开低内存） | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_armv7.tar.gz) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_armv7.tar.gz) |
+| **`mtk` 64位** (`arm64`) | 天选 TX-AX6000 · TUF-AX4200Q | **TUN** 或 **REDIRECT+TProxy** | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_mtk_arm64.tar.gz) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_mtk_arm64.tar.gz) |
+| **`ipq64`** (`arm64`) | 64 位高通 IPQ 平台 | **TUN** 或 **REDIRECT+TProxy** | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_ipq64_arm64.tar.gz) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_ipq64_arm64.tar.gz) |
+| **`qca` 32位** (`armv7`) | RT-AX89X 等 32 位高通平台 | **REDIRECT+TProxy** | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_qca_armv7.tar.gz) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_qca_armv7.tar.gz) |
 
 > SSH 执行 `uname -m`：`aarch64` 选 `arm64`，`armv7l` 选 `armv7`。老款 `arm384`/`arm386`（AC68U / AC88U，Linux 2.6 内核）不支持。
 
-#### 3. OpenWrt 机型架构速查
+#### 2. OpenWrt 22.03+ 手动安装包直链（始终联动最新 Release）
 
-| 架构后缀 | 典型软路由 / 硬路由 |
-| :--- | :--- |
-| `x86_64` | Intel N100 / J4125 / N5105 · PVE / ESXi 软路由 |
-| `aarch64_cortex-a53` | 红米 AX6000 · 小米 AX3000T / WR30U · GL.iNet MT6000 · NanoPi R2S/R4S · 斐讯 N1 · 360 T7 |
-| `aarch64_cortex-a72` | 树莓派 4B / CM4 · 部分 RK3399 |
-| `aarch64_cortex-a76` | 树莓派 5 · NanoPi R6S / R6C · Orange Pi 5（RK3588） |
-| `aarch64_generic` | 通用 ARM64 OpenWrt / ImmortalWrt 固件、ARM64 虚拟机 |
-| `arm_cortex-a7_neon-vfpv4` | 32 位 ARMv7 路由器（老款 IPQ40xx、树莓派 2/3 32 位等） |
+> 优先推荐使用下方 **[官方签名软件源](#openwrt)** 自动安装；若需手动下载（含 iStoreOS），请**成对下载**「对应架构核心包」+「LuCI 界面包」：
+> - **LuCI 界面包（必装）**：[⬇️ `luci-app-glash_all.ipk` (22.03–24.10)](https://gangz1o.github.io/clash4docker/latest/luci-app-glash_all.ipk) ｜ [⬇️ `luci-app-glash-noarch.apk` (25.12+)](https://gangz1o.github.io/clash4docker/latest/luci-app-glash-noarch.apk)
 
-> SSH 执行 `opkg print-architecture`（22.03–24.10）或 `apk --print-arch`（25.12+）可一行确认架构。
+| 架构后缀 | 典型软路由 / 硬路由 | `.ipk` (22.03–24.10) | `.apk` (25.12+) |
+| :--- | :--- | :---: | :---: |
+| `x86_64` | Intel N100 / J4125 / N5105 · PVE / ESXi 软路由 | [⬇️ 下载 .ipk](https://gangz1o.github.io/clash4docker/latest/glash_x86_64.ipk) | [⬇️ 下载 .apk](https://gangz1o.github.io/clash4docker/latest/glash-x86_64.apk) |
+| `aarch64_cortex-a53` | 红米 AX6000 · 小米 AX3000T / WR30U · GL.iNet MT6000 · NanoPi R2S/R4S · 斐讯 N1 · 360 T7 | [⬇️ 下载 .ipk](https://gangz1o.github.io/clash4docker/latest/glash_aarch64_cortex-a53.ipk) | [⬇️ 下载 .apk](https://gangz1o.github.io/clash4docker/latest/glash-aarch64_cortex-a53.apk) |
+| `aarch64_cortex-a72` | 树莓派 4B / CM4 · 部分 RK3399 | [⬇️ 下载 .ipk](https://gangz1o.github.io/clash4docker/latest/glash_aarch64_cortex-a72.ipk) | [⬇️ 下载 .apk](https://gangz1o.github.io/clash4docker/latest/glash-aarch64_cortex-a72.apk) |
+| `aarch64_cortex-a76` | 树莓派 5 · NanoPi R6S / R6C · Orange Pi 5（RK3588） | [⬇️ 下载 .ipk](https://gangz1o.github.io/clash4docker/latest/glash_aarch64_cortex-a76.ipk) | [⬇️ 下载 .apk](https://gangz1o.github.io/clash4docker/latest/glash-aarch64_cortex-a76.apk) |
+| `aarch64_generic` | 通用 ARM64 OpenWrt / ImmortalWrt 固件、ARM64 虚拟机 | [⬇️ 下载 .ipk](https://gangz1o.github.io/clash4docker/latest/glash_aarch64_generic.ipk) | [⬇️ 下载 .apk](https://gangz1o.github.io/clash4docker/latest/glash-aarch64_generic.apk) |
+| `arm_cortex-a7_neon-vfpv4` | 32 位 ARMv7 路由器（老款 IPQ40xx、树莓派 2/3 32 位等） | [⬇️ 下载 .ipk](https://gangz1o.github.io/clash4docker/latest/glash_arm_cortex-a7_neon-vfpv4.ipk) | [⬇️ 下载 .apk](https://gangz1o.github.io/clash4docker/latest/glash-arm_cortex-a7_neon-vfpv4.apk) |
 
-#### 4. 硬件分档配置建议
+> SSH 执行 `opkg print-architecture`（22.03–24.10）或 `apk --print-arch`（25.12+）可一行确认架构。Release 中的 `glashd-linux-*.gz` 仅供 Docker / Linux 面板在线热更新使用，路由器用户请忽略。
+
+#### 3. 硬件分档配置建议
 
 | 档次 | 典型设备 | 推荐参数 |
 | :--- | :--- | :--- |
@@ -299,7 +293,7 @@ apk add luci-app-glash        # OpenWrt 25.12+（完整签名，免 --allow-untr
 ### 🛡️ 华硕梅林 Koolcenter 软件中心插件
 
 1. 在华硕后台 **系统管理 → 系统设置** 开启 **Enable JFFS custom scripts and configs**；
-2. 从 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 下载对应平台离线包（如 **RT-BE88U** 选 `glash_<ver>_merlin_hnd_arm64.tar.gz`），在 **软件中心 → 离线安装** 上传安装；
+2. 直接点击下载对应平台最新离线包（主流 64 位博通如 **RT-BE88U / AX88U Pro / GT-AX6000 / AX86U**：[⬇️ GitHub 直链](https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz) ｜ [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/latest/download/glash_merlin_hnd_arm64.tar.gz)，其他平台见上方速查表），进入 **软件中心 → 离线安装** 上传安装；
 3. 打开 **Glash** 插件页：可选将存储目录切到 USB U 盘 → 点 **下载 Mihomo 内核** → 打开 `:9090` 导入订阅 → 开启 **TUN（BE88U 推荐）** 或 **TCP REDIRECT + UDP TProxy** 与 **`dnsmasq.postconf`（断电自动恢复）**。
 
 > 完整机型清单、防断网机制与本地打包见 [`packaging/merlin/README.md`](./packaging/merlin/README.md)。

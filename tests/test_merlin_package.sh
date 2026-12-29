@@ -9,12 +9,12 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 PKG_PATH="${1:-}"
 
 if [[ -z "${PKG_PATH}" ]]; then
-  PKG_PATH="$(ls -1 "${REPO_ROOT}"/dist-merlin/glash_*_merlin_hnd_arm64.tar.gz 2>/dev/null | head -n 1 || true)"
+  PKG_PATH="$(ls -1 "${REPO_ROOT}"/dist-merlin/glash_merlin_hnd_arm64.tar.gz 2>/dev/null | head -n 1 || true)"
 fi
 if [[ -z "${PKG_PATH}" || ! -f "${PKG_PATH}" ]]; then
   echo "[test-merlin] No built hnd_arm64 package found; building one first..."
   bash "${REPO_ROOT}/packaging/merlin/build-packages.sh" --targets hnd_arm64
-  PKG_PATH="$(ls -1 "${REPO_ROOT}"/dist-merlin/glash_*_merlin_hnd_arm64.tar.gz | head -n 1)"
+  PKG_PATH="$(ls -1 "${REPO_ROOT}"/dist-merlin/glash_merlin_hnd_arm64.tar.gz | head -n 1)"
 fi
 PKG_PATH="$(cd "$(dirname "${PKG_PATH}")" && pwd)/$(basename "${PKG_PATH}")"
 echo "[test-merlin] Testing package: ${PKG_PATH}"
@@ -184,9 +184,9 @@ chmod 0755 /usr/local/bin/dbus /usr/local/bin/nvram /usr/local/bin/cru /usr/loca
 
 echo ""
 echo "=== [Test 1] Koolcenter ks_tar_install.sh compliance ==="
-cp /pkg/glash_merlin.tar.gz /tmp/glash_3.5.0_merlin_hnd_arm64.tar.gz
+cp /pkg/glash_merlin.tar.gz /tmp/glash_merlin_hnd_arm64.tar.gz
 cd /tmp
-tar -zxf glash_3.5.0_merlin_hnd_arm64.tar.gz
+tar -zxf glash_merlin_hnd_arm64.tar.gz
 
 test -f /tmp/glash/install.sh
 test -f /tmp/glash/uninstall.sh
