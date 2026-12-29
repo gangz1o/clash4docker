@@ -1,0 +1,15 @@
+#!/bin/sh
+# Keep OpenWrt fw4 WAN bypass list & dnsmasq drop-in synchronized on WAN/LAN interface events.
+
+[ "$ACTION" = "ifup" ] || exit 0
+[ -x /usr/share/glash/lifecycle.sh ] || exit 0
+
+. /usr/share/glash/common.sh
+glash_load_config
+
+[ "$ENABLED" = "1" ] || exit 0
+glash_mihomo_running || exit 0
+
+if [ "$PROXY_MODE" = "tproxy" ] || [ "$PROXY_MODE" = "tun" ] || [ "$DNS_MODE" = "dnsmasq" ]; then
+	/usr/share/glash/lifecycle.sh up >/dev/null 2>&1 &
+fi

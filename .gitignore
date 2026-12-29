@@ -19,3 +19,7 @@ web/node_modules/
 web/dist/
 internal/api/webdist/*
 !internal/api/webdist/index.html
+
+# Release & OpenWrt packaging outputs
+dist-release/
+dist-openwrt/

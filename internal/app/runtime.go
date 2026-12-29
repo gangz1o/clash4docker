@@ -492,6 +492,7 @@ func (s *Service) StopMihomo() error {
 	if err := s.supervisor.Stop(); err != nil {
 		return err
 	}
+	s.runLifecycleHook("down")
 	s.invalidateDiagnosticsCache()
 	s.prober.InvalidateCache()
 	s.audit.Info("mihomo", "已手动关闭代理服务")
@@ -662,6 +663,11 @@ func (s *Service) compilerOptions(runHooks bool) compiler.Options {
 		SafePaths:           s.legacyEnv.SafePaths,
 		EnableProbeListener: enableProbe,
 		ProbePort:           probePort,
+		ProxyMode:           s.opts.OpenWrtProxyMode,
+		RoutingMark:         s.opts.RoutingMark,
+		ForceTProxyPort:     s.opts.ForceTProxyPort,
+		ForceTUNDevice:      s.opts.ForceTUNDevice,
+		EnsureDNSListen:     s.opts.EnsureDNSListen,
 	}
 }
 

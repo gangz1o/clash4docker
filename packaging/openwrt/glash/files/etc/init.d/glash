@@ -1,0 +1,89 @@
+#!/bin/sh /etc/rc.common
+
+USE_PROCD=1
+START=99
+STOP=10
+
+. /usr/share/glash/common.sh
+
+start_service() {
+	glash_load_config
+
+	if [ "$ENABLED" != "1" ]; then
+		/usr/share/glash/lifecycle.sh down >/dev/null 2>&1 || true
+		return 0
+	fi
+
+	mkdir -p "${CONFIG_DIR}/hooks.d" "$GLASH_GEODATA_DIR" /usr/libexec/glash
+
+	local mihomo_bin
+	mihomo_bin="$(glash_resolve_mihomo_bin "$CONFIG_DIR")"
+	if [ ! -x "$mihomo_bin" ] && [ "$AUTO_DOWNLOAD_CORE" = "1" ]; then
+		glash_log info "未检测到 Mihomo 内核，已在后台触发自动下载 (${CORE_VARIANT})..."
+		/usr/share/glash/core.sh ensure >/dev/null 2>&1 &
+	fi
+
+	procd_open_instance glashd
+	procd_set_param command /usr/bin/glashd
+	procd_set_param env \
+		"GLASH_LISTEN=:${LISTEN_PORT}" \
+		"CONFIG_DIR=${CONFIG_DIR}" \
+		"GEODATA_DIR=${GLASH_GEODATA_DIR}" \
+		"HOOK_DIR=${CONFIG_DIR}/hooks.d" \
+		"MIHOMO_BIN=${mihomo_bin}" \
+		"PID_FILE=${GLASH_PID_FILE}" \
+		"GLASH_CORE_VARIANT=${CORE_VARIANT}" \
+		"GLASH_START_TIMEOUT=${START_TIMEOUT}" \
+		"GLASH_MANAGED_BY=openwrt-pkg" \
+		"GLASH_LIFECYCLE_HOOK=/usr/share/glash/lifecycle.sh"
+
+	if [ "$ALLOW_LUCI_IFRAME" = "1" ]; then
+		procd_append_param env "GLASH_FRAME_ANCESTORS=same-host"
+	fi
+
+	if [ "$LOW_MEMORY" = "1" ]; then
+		procd_append_param env "GLASH_LOW_MEMORY=true"
+	fi
+	[ -n "$GLASH_MEM_LIMIT" ] && procd_append_param env "GLASH_MEM_LIMIT=${GLASH_MEM_LIMIT}"
+	[ -n "$MIHOMO_MEM_LIMIT" ] && procd_append_param env "MIHOMO_MEM_LIMIT=${MIHOMO_MEM_LIMIT}"
+	[ -n "$MIHOMO_GOGC" ] && procd_append_param env "MIHOMO_GOGC=${MIHOMO_GOGC}"
+
+	# Propagate OpenWrt transparent proxy & DNS settings to glashd's compiler.
+	procd_append_param env "GLASH_OPENWRT_PROXY_MODE=${PROXY_MODE}"
+	if [ "$PROXY_MODE" = "tun" ]; then
+		procd_append_param env \
+			"GLASH_TUN_DEVICE=${TUN_DEVICE}" \
+			"GLASH_ROUTING_MARK=${ROUTING_MARK}"
+	elif [ "$PROXY_MODE" = "tproxy" ]; then
+		procd_append_param env \
+			"GLASH_TPROXY_PORT=${TPROXY_PORT}" \
+			"GLASH_ROUTING_MARK=${ROUTING_MARK}"
+	fi
+
+	if [ "$DNS_MODE" != "none" ]; then
+		procd_append_param env "GLASH_ENSURE_DNS_LISTEN=:${DNS_PORT}"
+	fi
+
+	procd_set_param limits nofile="1048576 1048576"
+	procd_set_param respawn 3600 5 5
+	procd_set_param term_timeout 15
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+
+	glash_log info "glashd 服务已启动 (port=${LISTEN_PORT}, proxy=${PROXY_MODE}, dns=${DNS_MODE})"
+}
+
+stop_service() {
+	/usr/share/glash/lifecycle.sh down >/dev/null 2>&1 || true
+	glash_log info "glashd 服务已停止"
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "glash"
+}

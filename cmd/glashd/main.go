@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -60,13 +61,16 @@ func main() {
 
 	// If a newer in-panel self-updated binary exists in the persistent config volume,
 	// hand off immediately via syscall.Exec (preserving PID under tini/systemd) with crash-guard rollback.
-	if decision := selfupdate.PrepareManagedExec(context.Background(), configDir, version); decision.ShouldExec {
-		curExe, _ := os.Executable()
-		argv := append([]string{decision.BinaryPath}, os.Args[1:]...)
-		nextEnv := selfupdate.WithSelfExecEnv(os.Environ(), decision.BundledVersion, curExe)
-		log.Printf("[glashd] 切换到在线更新版本 %s (镜像内置 %s): %s", decision.TargetVersion, decision.BundledVersion, decision.BinaryPath)
-		if err := selfupdate.ExecReplace(decision.BinaryPath, argv, nextEnv); err != nil {
-			log.Printf("[glashd] 切换在线更新版本失败，继续使用当前版本 %s: %v", version, err)
+	// Skip when managed by an OS package manager (e.g. OpenWrt opkg/apk) so package upgrades take effect cleanly.
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("GLASH_MANAGED_BY")), "openwrt-pkg") {
+		if decision := selfupdate.PrepareManagedExec(context.Background(), configDir, version); decision.ShouldExec {
+			curExe, _ := os.Executable()
+			argv := append([]string{decision.BinaryPath}, os.Args[1:]...)
+			nextEnv := selfupdate.WithSelfExecEnv(os.Environ(), decision.BundledVersion, curExe)
+			log.Printf("[glashd] 切换到在线更新版本 %s (镜像内置 %s): %s", decision.TargetVersion, decision.BundledVersion, decision.BinaryPath)
+			if err := selfupdate.ExecReplace(decision.BinaryPath, argv, nextEnv); err != nil {
+				log.Printf("[glashd] 切换在线更新版本失败，继续使用当前版本 %s: %v", version, err)
+			}
 		}
 	}
 
@@ -85,12 +89,18 @@ func main() {
 	internalCtl := envOrDefault("GLASH_INTERNAL_CTL", app.DefaultInternalCtl)
 
 	svc, err := app.NewService(app.Options{
-		ConfigDir:   configDir,
-		GeodataDir:  geodataDir,
-		HooksDir:    hooksDir,
-		MihomoBin:   mihomoBin,
-		PIDFile:     pidFile,
-		InternalCtl: internalCtl,
+		ConfigDir:        configDir,
+		GeodataDir:       geodataDir,
+		HooksDir:         hooksDir,
+		MihomoBin:        mihomoBin,
+		PIDFile:          pidFile,
+		InternalCtl:      internalCtl,
+		OpenWrtProxyMode: strings.TrimSpace(os.Getenv("GLASH_OPENWRT_PROXY_MODE")),
+		RoutingMark:      envIntOrZero("GLASH_ROUTING_MARK"),
+		ForceTProxyPort:  envIntOrZero("GLASH_TPROXY_PORT"),
+		ForceTUNDevice:   strings.TrimSpace(os.Getenv("GLASH_TUN_DEVICE")),
+		EnsureDNSListen:  strings.TrimSpace(os.Getenv("GLASH_ENSURE_DNS_LISTEN")),
+		LifecycleHook:    strings.TrimSpace(os.Getenv("GLASH_LIFECYCLE_HOOK")),
 	}, version)
 	if err != nil {
 		log.Fatalf("[glashd] 初始化失败: %v", err)
@@ -270,4 +280,16 @@ func envOrDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func envIntOrZero(key string) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return 0
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v <= 0 {
+		return 0
+	}
+	return v
 }

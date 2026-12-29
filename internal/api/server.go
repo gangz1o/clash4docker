@@ -2,10 +2,13 @@ package api
 
 import (
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"runtime/debug"
+	"strings"
 
 	"github.com/gangz1o/clash4docker/internal/app"
 )
@@ -142,10 +145,45 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		if !isWebSocketUpgrade(r) {
-			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			if csp := resolveFrameAncestorsCSP(os.Getenv("GLASH_FRAME_ANCESTORS"), r.Host); csp != "" {
+				w.Header().Set("Content-Security-Policy", csp)
+			} else {
+				w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func resolveFrameAncestorsCSP(policy, reqHost string) string {
+	p := strings.TrimSpace(policy)
+	if p == "" {
+		return ""
+	}
+	if strings.EqualFold(p, "same-host") {
+		host := strings.TrimSpace(reqHost)
+		if host == "" {
+			return ""
+		}
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		} else {
+			host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+		}
+		if host == "" || strings.ContainsAny(host, " \t\r\n;'\"/\\") {
+			return ""
+		}
+		fmtHost := host
+		if strings.Contains(host, ":") {
+			fmtHost = "[" + host + "]"
+		}
+		return "frame-ancestors 'self' http://" + fmtHost + " https://" + fmtHost + " http://" + fmtHost + ":* https://" + fmtHost + ":*"
+	}
+	clean := strings.TrimSpace(strings.NewReplacer(";", "", "\r", "", "\n", "").Replace(p))
+	if clean == "" {
+		return ""
+	}
+	return "frame-ancestors 'self' " + clean
 }
 
 func withRecover(next http.Handler) http.Handler {

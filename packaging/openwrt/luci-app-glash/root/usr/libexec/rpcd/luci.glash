@@ -1,0 +1,96 @@
+#!/bin/sh
+# OpenWrt rpcd backend for luci-app-glash (ubus object: luci.glash).
+
+. /usr/share/libubox/jshn.sh
+
+case "$1" in
+	list)
+		cat <<'EOF'
+{
+	"status": {},
+	"logs": {},
+	"action": { "op": "string" },
+	"download_core": { "variant": "string", "mirror": "string" }
+}
+EOF
+		;;
+	call)
+		case "$2" in
+			status)
+				if [ -x /usr/share/glash/status.sh ]; then
+					/usr/share/glash/status.sh
+				else
+					printf '{"error":"status script missing"}\n'
+				fi
+				;;
+			logs)
+				openwrt_log=""
+				if [ -r /tmp/glash-openwrt.log ]; then
+					openwrt_log="$(tail -n 150 /tmp/glash-openwrt.log 2>/dev/null || true)"
+				fi
+				syslog=""
+				if command -v logread >/dev/null 2>&1; then
+					syslog="$(logread -e glash -l 120 2>/dev/null || true)"
+				fi
+				json_init
+				json_add_string "openwrt" "$openwrt_log"
+				json_add_string "syslog" "$syslog"
+				json_dump
+				;;
+			action)
+				read -r input
+				json_load "$input" 2>/dev/null || true
+				json_get_var op op
+				ok=0
+				msg=""
+				case "$op" in
+					start|stop|restart)
+						if [ -x /etc/init.d/glash ]; then
+							/etc/init.d/glash "$op" >/dev/null 2>&1 &
+							ok=1
+							msg="已触发服务操作: ${op}"
+						else
+							msg="未找到 /etc/init.d/glash"
+						fi
+						;;
+					clear_logs)
+						: > /tmp/glash-openwrt.log 2>/dev/null || true
+						ok=1
+						msg="已清空 OpenWrt 集成日志"
+						;;
+					*)
+						msg="不支持的操作"
+						;;
+				esac
+				json_init
+				json_add_boolean "ok" "$ok"
+				json_add_string "message" "$msg"
+				json_dump
+				;;
+			download_core)
+				read -r input
+				json_load "$input" 2>/dev/null || true
+				json_get_var variant variant
+				json_get_var mirror mirror
+				case "$variant" in
+					official|smart) ;;
+					*) variant="" ;;
+				esac
+				# Sanitize mirror URL strictly before handing to background downloader.
+				mirror="$(printf '%s' "$mirror" | tr -cd 'a-zA-Z0-9:/._-')"
+				if [ -x /usr/share/glash/core.sh ]; then
+					/usr/share/glash/core.sh download "$variant" "$mirror" >/dev/null 2>&1 &
+					json_init
+					json_add_boolean "ok" 1
+					json_add_string "message" "已在后台开始下载 Mihomo 内核与 GeoData，请在日志页或稍后刷新查看进度"
+					json_dump
+				else
+					json_init
+					json_add_boolean "ok" 0
+					json_add_string "message" "未找到 /usr/share/glash/core.sh"
+					json_dump
+				fi
+				;;
+		esac
+		;;
+esac

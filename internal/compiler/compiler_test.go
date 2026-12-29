@@ -420,3 +420,72 @@ rules:
 		t.Fatalf("must not force find-process-mode=off when PROCESS-NAME rules exist, got %v", parsed3["find-process-mode"])
 	}
 }
+
+func TestOpenWrtGatewayConstraints(t *testing.T) {
+	baseYAML := `
+mixed-port: 7892
+proxies: []
+rules:
+  - MATCH,DIRECT
+`
+	c := New()
+
+	// 1. TProxy mode: forces routing-mark, tproxy-port, disables TUN, and synthesizes DNS on :1053.
+	outTProxy, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults:  true,
+		SkipMihomoTest:  true,
+		ProxyMode:       "tproxy",
+		RoutingMark:     255,
+		ForceTProxyPort: 7894,
+		EnsureDNSListen: ":1053",
+	})
+	if err != nil {
+		t.Fatalf("Compile tproxy failed: %v", err)
+	}
+	var parsedTP map[string]any
+	if err := yaml.Unmarshal(outTProxy, &parsedTP); err != nil {
+		t.Fatalf("unmarshal tproxy failed: %v", err)
+	}
+	if parsedTP["routing-mark"] != 255 || parsedTP["tproxy-port"] != 7894 {
+		t.Fatalf("expected routing-mark=255 and tproxy-port=7894, got mark=%v port=%v", parsedTP["routing-mark"], parsedTP["tproxy-port"])
+	}
+	tunTP := parsedTP["tun"].(map[string]any)
+	if tunTP["enable"] != false {
+		t.Fatalf("expected tun.enable=false in tproxy mode, got %+v", tunTP)
+	}
+	dnsTP := parsedTP["dns"].(map[string]any)
+	if dnsTP["enable"] != true || dnsTP["listen"] != ":1053" {
+		t.Fatalf("expected dns.enable=true listen=:1053, got %+v", dnsTP)
+	}
+
+	// 2. TUN mode: enables TUN with forced device name while preserving user TUN tweaks.
+	settings := config.DefaultSettings()
+	settings.TUN = config.TUNSettings{
+		Managed:             true,
+		Enable:              false,
+		Stack:               "system",
+		AutoRoute:           true,
+		AutoRedirect:        false,
+		AutoDetectInterface: true,
+		StrictRoute:         true,
+	}
+	outTUN, err := c.Compile(context.Background(), []byte(baseYAML), settings, config.DefaultOverrides(), Options{
+		EnsureDefaults:  true,
+		SkipMihomoTest:  true,
+		ProxyMode:       "tun",
+		RoutingMark:     255,
+		ForceTUNDevice:  "glash0",
+		EnsureDNSListen: ":1053",
+	})
+	if err != nil {
+		t.Fatalf("Compile tun failed: %v", err)
+	}
+	var parsedTUN map[string]any
+	if err := yaml.Unmarshal(outTUN, &parsedTUN); err != nil {
+		t.Fatalf("unmarshal tun failed: %v", err)
+	}
+	tunMap := parsedTUN["tun"].(map[string]any)
+	if tunMap["enable"] != true || tunMap["device"] != "glash0" || tunMap["stack"] != "system" || tunMap["auto-redirect"] != false {
+		t.Fatalf("unexpected tun config in OpenWrt TUN mode: %+v", tunMap)
+	}
+}

@@ -53,6 +53,9 @@ type NetworkStatus struct {
 	HasNftables    bool             `json:"hasNftables"`
 	HasIptables    bool             `json:"hasIptables"`
 	Port53Occupied bool             `json:"port53Occupied"`
+	IsOpenWrt      bool             `json:"isOpenWrt,omitempty"`
+	OpenWrtVersion string           `json:"openWrtVersion,omitempty"`
+	FlowOffloading bool             `json:"flowOffloading,omitempty"`
 	HostIPs        []string         `json:"hostIps"`
 	Hints          []DiagnosticHint `json:"hints"`
 }
@@ -107,8 +110,9 @@ func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
 	hasNft := nftBin || fileExists("/proc/net/nf_tables") || fileExists("/sys/module/nf_tables")
 	hasIpt := iptBin || fileExists("/proc/net/ip_tables_names")
 	port53 := isPort53Occupied(mihomoPID)
+	isOpenWrt, openWrtVer, flowOffloading := detectOpenWrtFrom("/etc/openwrt_release", "/etc/config/firewall")
 
-	hints := make([]DiagnosticHint, 0, 4)
+	hints := make([]DiagnosticHint, 0, 5)
 	if netMode == "bridge" {
 		hints = append(hints, DiagnosticHint{
 			Level:   "info",
@@ -125,6 +129,14 @@ func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
 			Message: "旁路由转发其他局域网设备流量需要开启内核转发：sysctl -w net.ipv4.ip_forward=1。",
 		})
 	}
+	if isOpenWrt && flowOffloading {
+		hints = append(hints, DiagnosticHint{
+			Level:   "warn",
+			Code:    "openwrt_flow_offloading",
+			Title:   "OpenWrt 已开启防火墙 Flow Offloading",
+			Message: "检测到 /etc/config/firewall 启用了软件/硬件流量分载，可能导致部分局域网流量绕过 TUN/TProxy 分流；若出现分流异常，请在 LuCI「网络 → 防火墙 → 路由/NAT 分载」中关闭。",
+		})
+	}
 	if runtime.GOOS == "linux" && tunDev && netAdmin && !hasNft {
 		hints = append(hints, DiagnosticHint{
 			Level:   "warn",
@@ -134,11 +146,15 @@ func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
 		})
 	}
 	if port53 {
+		msg := "检测到 53 端口已有 DNS 服务运行（如 systemd-resolved 或 AdGuardHome），请保持 Mihomo DNS 监听在非 53 端口（如 1053）或配合 TUN dns-hijack 使用。"
+		if isOpenWrt {
+			msg = "检测到 OpenWrt dnsmasq 正在使用 53 端口，请保持 Mihomo DNS 监听在 :1053，并在 LuCI「服务 → Glash」中开启 dnsmasq 上游转发或 TUN DNS 劫持。"
+		}
 		hints = append(hints, DiagnosticHint{
 			Level:   "info",
 			Code:    "port53_occupied",
 			Title:   "53 端口已被宿主机占用",
-			Message: "检测到 53 端口已有 DNS 服务运行（如 systemd-resolved 或 AdGuardHome），请保持 Mihomo DNS 监听在非 53 端口（如 1053）或配合 TUN dns-hijack 使用。",
+			Message: msg,
 		})
 	}
 
@@ -149,9 +165,71 @@ func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
 		HasNftables:    hasNft,
 		HasIptables:    hasIpt,
 		Port53Occupied: port53,
+		IsOpenWrt:      isOpenWrt,
+		OpenWrtVersion: openWrtVer,
+		FlowOffloading: flowOffloading,
 		HostIPs:        ips,
 		Hints:          hints,
 	}
+}
+
+func detectOpenWrtFrom(releasePath, firewallCfgPath string) (bool, string, bool) {
+	raw, err := os.ReadFile(releasePath)
+	if err != nil {
+		return false, "", false
+	}
+	var desc, rel string
+	scanner := bufio.NewScanner(strings.NewReader(string(raw)))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		switch strings.TrimSpace(k) {
+		case "DISTRIB_DESCRIPTION":
+			desc = v
+		case "DISTRIB_RELEASE":
+			rel = v
+		}
+	}
+	ver := desc
+	if ver == "" {
+		ver = rel
+	}
+	return true, ver, detectOpenWrtFlowOffloading(firewallCfgPath)
+}
+
+func detectOpenWrtFlowOffloading(firewallCfgPath string) bool {
+	if firewallCfgPath == "" {
+		return false
+	}
+	f, err := os.Open(firewallCfgPath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 3 && fields[0] == "option" &&
+			(fields[1] == "flow_offloading" || fields[1] == "flow_offloading_hw") {
+			val := strings.Trim(fields[2], `"'`)
+			if val == "1" || strings.EqualFold(val, "true") || strings.EqualFold(val, "yes") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func detectNetworkModeFrom(lanIPs []string, ifaces []net.Interface) string {

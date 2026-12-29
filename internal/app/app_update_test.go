@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -223,4 +224,26 @@ func TestAutoUpdateSettingsAndWatchtowerTrigger(t *testing.T) {
 		t.Fatalf("expected empty lightweight patch for AutoUpdate-only change, got (%v, %v)", patch, ok)
 	}
 	_ = os.RemoveAll(cfgDir)
+}
+
+func TestOpenWrtManagedBlocksSelfUpdate(t *testing.T) {
+	t.Setenv("GLASH_MANAGED_BY", "openwrt-pkg")
+	cfgDir := t.TempDir()
+	svc, err := NewService(Options{
+		ConfigDir: cfgDir,
+		MihomoBin: "/nonexistent-mihomo",
+	}, "3.4.1")
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	info := svc.buildAppUpdateInfo(selfupdate.ReleaseInfo{
+		TagName:     "v9.9.9",
+		DownloadURL: "https://example.com/glashd.gz",
+	}, time.Now().UTC())
+	if info.CanUpgrade || !strings.Contains(info.UpgradeBlocked, "OpenWrt") {
+		t.Fatalf("expected self-update blocked under openwrt-pkg, got %+v", info)
+	}
+	if _, err := svc.UpgradeApp(context.Background()); err == nil {
+		t.Fatal("expected UpgradeApp error under openwrt-pkg")
+	}
 }

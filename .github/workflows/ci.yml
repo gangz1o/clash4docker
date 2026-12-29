@@ -179,6 +179,70 @@ jobs:
           push: false
           outputs: type=cacheonly
 
+  openwrt:
+    name: OpenWrt package lint & smoke build
+    needs:
+      - changes
+    if: needs.changes.outputs.runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate OpenWrt shell, JSON, and LuCI JS syntax
+        run: |
+          set -eu
+          for f in \
+            packaging/openwrt/install-openwrt.sh \
+            packaging/openwrt/glash/files/etc/init.d/glash \
+            packaging/openwrt/glash/files/etc/hotplug.d/iface/99-glash \
+            packaging/openwrt/glash/files/usr/share/glash/*.sh \
+            packaging/openwrt/luci-app-glash/root/etc/uci-defaults/40_luci-glash \
+            packaging/openwrt/luci-app-glash/root/usr/libexec/rpcd/luci.glash; do
+            sh -n "$f"
+          done
+          bash -n packaging/openwrt/build-packages.sh
+          for j in \
+            packaging/openwrt/luci-app-glash/root/usr/share/luci/menu.d/luci-app-glash.json \
+            packaging/openwrt/luci-app-glash/root/usr/share/rpcd/acl.d/luci-app-glash.json; do
+            node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'))" "$j"
+          done
+          for js in packaging/openwrt/luci-app-glash/root/www/luci-static/resources/view/glash/*.js; do
+            node --check "$js"
+          done
+
+      - name: Smoke build x86_64 .ipk and .apk packages
+        run: |
+          set -eu
+          bash packaging/openwrt/build-packages.sh \
+            --arches x86_64 \
+            --format all \
+            --skip-web \
+            --out-dir dist-openwrt
+          for f in dist-openwrt/*.ipk; do
+            tar -tzf "$f" | grep -q 'control.tar.gz'
+            tar -tzf "$f" | grep -q 'data.tar.gz'
+          done
+          docker run --rm -v "${PWD}/dist-openwrt:/out:ro" alpine:edge sh -c '
+            set -eu
+            for f in /out/*.apk; do
+              apk adbdump "$f" | grep -q "name:"
+            done
+          '
+
   ci-gate:
     name: CI Gate
     needs:
@@ -187,6 +251,7 @@ jobs:
       - frontend
       - smoke
       - build
+      - openwrt
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -198,6 +263,7 @@ jobs:
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           SMOKE_RESULT: ${{ needs.smoke.result }}
           BUILD_RESULT: ${{ needs.build.result }}
+          OPENWRT_RESULT: ${{ needs.openwrt.result }}
           RUNTIME_CHANGED: ${{ needs.changes.outputs.runtime }}
         run: |
           set -u
@@ -224,10 +290,12 @@ jobs:
             true)
               report_stage "AMD64 runtime smoke" "$SMOKE_RESULT" "success"
               report_stage "platform builds" "$BUILD_RESULT" "success"
+              report_stage "OpenWrt package lint & smoke build" "$OPENWRT_RESULT" "success"
               ;;
             false)
               report_stage "AMD64 runtime smoke" "$SMOKE_RESULT" "skipped"
               report_stage "platform builds" "$BUILD_RESULT" "skipped"
+              report_stage "OpenWrt package lint & smoke build" "$OPENWRT_RESULT" "skipped"
               ;;
             *)
               printf 'CI Gate failure in changes: runtime classification is unexpected: %s\n' "$RUNTIME_CHANGED" >&2

@@ -1,20 +1,22 @@
 <div align="center">
   <img src="./web/public/icon-512.png" alt="glash Logo" width="96" height="96" />
-  <h1>glash · Clash for Docker & Linux</h1>
-  <p><b>专为 NAS 与 Linux 打造的下一代一体化 Mihomo 代理控制中心</b><br/>
-  零环境变量开箱 · 延迟+IP风控智能选路 · 多机场融合 · 旁路由透明网关 · 崩溃自愈与多通道告警</p>
+  <h1>glash · Clash for Docker, Linux &amp; OpenWrt</h1>
+  <p><b>专为 NAS、Linux 与 OpenWrt 打造的下一代一体化 Mihomo 代理控制中心</b><br/>
+  零环境变量开箱 · 延迟+IP风控智能选路 · 多机场融合 · 旁路由与 OpenWrt 插件 · 崩溃自愈与多通道告警</p>
   <p>
     <a href="https://github.com/gangz1o/clash4docker/stargazers"><img src="https://img.shields.io/github/stars/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Stars" /></a>
     <a href="https://github.com/gangz1o/clash4docker/forks"><img src="https://img.shields.io/github/forks/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Forks" /></a>
     <a href="https://hub.docker.com/r/gangz1o/glash"><img src="https://img.shields.io/docker/pulls/gangz1o/glash?style=for-the-badge" alt="Docker Pulls" /></a>
     <a href="https://github.com/gangz1o/clash4docker/releases"><img src="https://img.shields.io/github/v/release/gangz1o/clash4docker?style=for-the-badge" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64%20%7C%20armv7-107c4e?style=for-the-badge" alt="Multi-Arch" />
+    <img src="https://img.shields.io/badge/OpenWrt-22.03%2B%20(.ipk%20%7C%20.apk)-00b5e2?style=for-the-badge" alt="OpenWrt Plugin" />
   </p>
   <p>
     <a href="#界面预览">界面预览</a> ·
     <a href="#为什么选择-glash">为什么选择 glash</a> ·
     <a href="#核心能力全景">核心能力</a> ·
     <a href="#30-秒极速上手">极速上手</a> ·
+    <a href="#方式四openwrt-2203-插件glash--luci-app-glash">OpenWrt 插件</a> ·
     <a href="#常见-nas-部署指引">NAS 适配</a> ·
     <a href="#接入代理与旁路由">接入代理</a> ·
     <a href="#环境变量">环境变量</a> ·
@@ -61,7 +63,7 @@
 - 改错一行 YAML 容器就崩、直接断网；Mihomo 深夜 OOM 退出后容器依然显示 `healthy`，全家静默断网；
 - 想把多个机场 + 自建节点合在一起，或者手里只有几条 `vless://` / `hy2://` 链接，不得不把隐私订阅交给来路不明的在线转换网站；
 - 用普通 `url-test` 只测延迟，动不动切到高风控机房 IP，导致 **ChatGPT / Claude / Gemini 降智、弹人机验证甚至封号**；
-- 想装 OpenClash 却强绑定 OpenWrt，为了代理还得在 NAS 里专门虚拟一套软路由。
+- 想装 OpenClash 却强绑定 OpenWrt，为了代理还得在 NAS 里专门虚拟一套软路由；而在 OpenWrt 上又嫌传统插件表单冗杂、缺少现代可视化与风控选路。
 
 **`glash` 用纯 Go 控制平面（`glashd`）+ 自研高颜值嵌入式 Web 控制台 + 官方/Smart Mihomo 双内核变体，一次性终结上述全部痛点。**
 
@@ -76,7 +78,7 @@
 | **多机场融合 & 链接直导** | 依赖第三方转换 | 需额外插件 | 有限支持 | ✗ | **本地多源融合 + 全协议分享链接解析** |
 | **NAS 旁路由与设备分流** | 仅实时连接 | 偏路由器 | 无可视化 | 仅端口 | **宿主机体检 + 历史统计 + 单设备分流 + PAC** |
 | **7×24 自愈与告警推送** | ✗ | ✗ | ✗ | 假健康检查 | **指数退避自愈 + 真实 `/healthz` + 5 通道告警** |
-| **部署形态** | 容器/二进制 | 仅 OpenWrt | Linux | 仅 Docker | **Docker + 原生 Linux systemd 双形态** |
+| **部署形态** | 容器/二进制 | 仅 OpenWrt | Linux | 仅 Docker | **Docker + Linux systemd + OpenWrt 插件** |
 
 ---
 
@@ -94,6 +96,10 @@
   - 自动体检容器网络模式（`host`/`bridge`）、`ip_forward`、`nftables`/`iptables`、53 端口占用并给出中文排查建议；
   - 可视化配置 **TUN（含防回环排除网段/接口）**、**Sniffer 域名嗅探**、`redir-port` / `tproxy-port` 及 **内置 `/proxy.pac`**；
   - **持久化历史流量统计**：按小时/天落盘累计流量及局域网源 IP、出口节点、规则 Top 排行，支持给 Apple TV / PS5 / 手机等设备起别名并一键绑定专属 `SRC-IP-CIDR` 分流规则。
+- **原生 OpenWrt 22.03+ 插件（`glash` + `luci-app-glash`）**：
+  - 同时发布 `.ipk`（`opkg`）与 OpenWrt 25.12+ `.apk`（APKv3）双格式安装包，覆盖 `x86_64` / `aarch64` / `armv7` 软路由与中高端 ARM 路由器；
+  - 采用 **薄 LuCI2 壳 + 原生 `glash` 内嵌控制台** 架构：LuCI 负责 `procd` 守护、`fw4` nftables（TUN 与 TProxy 双模式）透明代理、非破坏式 `dnsmasq` 上游转发、绕过网段/设备/QUIC 与低内存防 OOM；
+  - 透明代理与 `dnsmasq` 转发通过 `glashd` 生命周期钩子联动——仅在 Mihomo 实际就绪时接管，停服、崩溃熔断或断电自动撤回规则，绝不导致全屋断网。
 - **排障实验室 & 开源规则库**：
   - 内置 **实时 DNS 查询实验室**（直观标识 Fake-IP）与 **规则命中模拟器**（穿透检测本地及缓存 `RULE-SET`）；
   - 集成 MetaCubeX（2,300+ `.mrs`）、blackmatrix7（660+）、Loyalsoldier 规则库，支持在线预览、跨全量规则集（含二进制 `.mrs`）穿透搜索与一键 PT 直连模板。
@@ -226,7 +232,23 @@ sudo bash scripts/install-linux.sh --uninstall
 
 安装脚本会自动部署 `/usr/local/bin/glashd`、`/usr/local/bin/mihomo`、GeoData 与带 `CAP_NET_ADMIN` 能力的 [`glashd.service`](./packaging/systemd/glashd.service)。
 
-### 方式四：Docker Run / 本地只读单文件模式（`:ro`）
+### 方式四：OpenWrt 22.03+ 插件（`glash` + `luci-app-glash`）
+
+提供面向 OpenWrt 22.03 / 23.05 / 24.10 / 25.12+（`fw4` nftables + LuCI2）的双包插件，同时支持 `.ipk`（`opkg`）与 OpenWrt 25.12+ `.apk`（APKv3），建议路由器内存 ≥ 256MB、可用存储 ≥ 100MB：
+
+```sh
+# 一键在线安装（自动识别 opkg/apk 与 x86_64 / aarch64 / armv7 架构）
+curl -fsSL https://raw.githubusercontent.com/gangz1o/clash4docker/master/packaging/openwrt/install-openwrt.sh | sh
+
+# 国内环境可使用 GitHub 加速镜像
+GITHUB_MIRROR=https://ghfast.top sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/gangz1o/clash4docker/master/packaging/openwrt/install-openwrt.sh)"
+```
+
+也可从 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 手动下载 `.ipk`（`opkg install`）或 `.apk`（`apk add --allow-untrusted`）安装。安装后进入 LuCI **「服务 → Glash」** 即可使用：默认 `proxy.mode=off` 零断网首启，完成订阅导入后再一键切换 **TUN** 或 **TProxy** 透明代理与 **`dnsmasq` 上游转发**。
+
+完整配置指引、本地构建 `.ipk`/`.apk` 与源码编入 OpenWrt 固件说明见 [`packaging/openwrt/README.md`](./packaging/openwrt/README.md)。
+
+### 方式五：Docker Run / 本地只读单文件模式（`:ro`）
 
 <details>
 <summary>展开查看 Docker Run 命令与只读单文件（:ro）Compose 模板</summary>
@@ -440,7 +462,9 @@ internal/
 ├── subparser/              # 全协议分享链接与 Base64 订阅本地解析器
 ├── subscription/           # 订阅抓取与 Subscription-Userinfo 流量/到期解析
 └── telemetry/              # 增量式历史小时/日流量与局域网设备排行持久化引擎
-packaging/systemd/          # 原生 Linux systemd 服务单元
+packaging/
+├── openwrt/                # OpenWrt 22.03+ 双包插件（glash + luci-app-glash，含 .ipk/.apk 打包与一键安装脚本）
+└── systemd/                # 原生 Linux systemd 服务单元
 scripts/install-linux.sh    # 原生 Linux 一键安装/卸载脚本
 web/                        # React 19 + TypeScript + Vite + Tailwind v4 自研控制台（Hash 路由 + 按页分包）
 ```
@@ -457,6 +481,9 @@ pnpm --dir web check
 # 构建 Docker 镜像并执行容器冒烟测试
 docker build -t clash4docker-local .
 bash tests/test_container.sh clash4docker-local
+
+# 构建 OpenWrt .ipk 与 .apk 插件包（输出至 dist-openwrt/）
+bash packaging/openwrt/build-packages.sh --format all
 ```
 
 ## 社区与 Star History

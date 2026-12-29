@@ -177,3 +177,67 @@ jobs:
             dist-release/glashd-*.gz \
             dist-release/checksums.txt \
             --clobber
+
+      - name: Share compiled glashd binaries for OpenWrt packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: glashd-release-bins
+          path: dist-release/glashd-*.gz
+          retention-days: 1
+
+  openwrt-packages:
+    name: Build and upload OpenWrt .ipk & .apk packages
+    needs:
+      - release-binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Download prebuilt glashd binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: glashd-release-bins
+          path: dist-release
+
+      - name: Build OpenWrt .ipk and .apk packages
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -eu
+          NEW_VERSION="${RELEASE_TAG#v}"
+          bash packaging/openwrt/build-packages.sh \
+            --version "${NEW_VERSION}" \
+            --bin-dir dist-release \
+            --out-dir dist-openwrt \
+            --format all
+
+      - name: Verify generated OpenWrt .ipk and .apk artifacts
+        run: |
+          set -eu
+          ls -la dist-openwrt
+          for f in dist-openwrt/*.ipk; do
+            tar -tzf "$f" | grep -q 'data.tar.gz'
+          done
+          docker run --rm -v "${PWD}/dist-openwrt:/out:ro" alpine:edge sh -c '
+            set -eu
+            for f in /out/*.apk; do
+              apk adbdump "$f" | grep -q "name:"
+            done
+          '
+
+      - name: Upload OpenWrt packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "${RELEASE_TAG}" \
+            dist-openwrt/*.ipk \
+            dist-openwrt/*.apk \
+            dist-openwrt/openwrt-checksums.txt \
+            --clobber

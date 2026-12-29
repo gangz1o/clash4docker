@@ -282,3 +282,56 @@ func TestZeroEnvSetupAndAuthFlow(t *testing.T) {
 		t.Fatalf("unexpected gunzipped /overview payload: err=%v body=%s", err, string(unzipped))
 	}
 }
+
+func TestFrameAncestorsSecurityHeaders(t *testing.T) {
+	base := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	h := withSecurityHeaders(base)
+
+	// Default: X-Frame-Options: SAMEORIGIN and no CSP.
+	t.Setenv("GLASH_FRAME_ANCESTORS", "")
+	req := httptest.NewRequest(http.MethodGet, "http://192.168.1.1:9090/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("X-Frame-Options") != "SAMEORIGIN" || rec.Header().Get("Content-Security-Policy") != "" {
+		t.Fatalf("unexpected default frame headers: xfo=%q csp=%q", rec.Header().Get("X-Frame-Options"), rec.Header().Get("Content-Security-Policy"))
+	}
+
+	// OpenWrt LuCI same-host embedding (IPv4 with port).
+	t.Setenv("GLASH_FRAME_ANCESTORS", "same-host")
+	req = httptest.NewRequest(http.MethodGet, "http://192.168.1.1:9090/", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	wantCSP := "frame-ancestors 'self' http://192.168.1.1 https://192.168.1.1 http://192.168.1.1:* https://192.168.1.1:*"
+	if rec.Header().Get("X-Frame-Options") != "" || rec.Header().Get("Content-Security-Policy") != wantCSP {
+		t.Fatalf("unexpected same-host IPv4 headers: xfo=%q csp=%q", rec.Header().Get("X-Frame-Options"), rec.Header().Get("Content-Security-Policy"))
+	}
+
+	// IPv6 host literal.
+	req = httptest.NewRequest(http.MethodGet, "http://[::1]:9090/", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	wantV6 := "frame-ancestors 'self' http://[::1] https://[::1] http://[::1]:* https://[::1]:*"
+	if rec.Header().Get("Content-Security-Policy") != wantV6 {
+		t.Fatalf("unexpected same-host IPv6 CSP: got %q want %q", rec.Header().Get("Content-Security-Policy"), wantV6)
+	}
+
+	// Malformed host falls back to SAMEORIGIN.
+	req = httptest.NewRequest(http.MethodGet, "http://example.com:9090/", nil)
+	req.Host = "evil.com; script-src *"
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("X-Frame-Options") != "SAMEORIGIN" || rec.Header().Get("Content-Security-Policy") != "" {
+		t.Fatalf("expected malformed host fallback to SAMEORIGIN, got xfo=%q csp=%q", rec.Header().Get("X-Frame-Options"), rec.Header().Get("Content-Security-Policy"))
+	}
+
+	// Explicit allowlist.
+	t.Setenv("GLASH_FRAME_ANCESTORS", "http://router.lan https://router.lan")
+	req = httptest.NewRequest(http.MethodGet, "http://192.168.1.1:9090/", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Security-Policy") != "frame-ancestors 'self' http://router.lan https://router.lan" {
+		t.Fatalf("unexpected explicit CSP: %q", rec.Header().Get("Content-Security-Policy"))
+	}
+}

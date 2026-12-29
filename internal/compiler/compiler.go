@@ -23,6 +23,12 @@ type Options struct {
 	SkipMihomoTest      bool
 	EnableProbeListener bool
 	ProbePort           int
+	// Optional host-managed transparent gateway constraints (used by OpenWrt plugin).
+	ProxyMode       string // "" | "off" | "tun" | "tproxy"
+	RoutingMark     int    // Mihomo outbound routing-mark (e.g. 255) for nftables loop prevention
+	ForceTProxyPort int    // Ensures tproxy-port matches nftables TProxy target
+	ForceTUNDevice  string // Ensures TUN interface name matches fw4 allow rules (e.g. glash0)
+	EnsureDNSListen string // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
 }
 
 type Compiler struct{}
@@ -174,6 +180,10 @@ func (c *Compiler) renderYAML(
 				}
 			}
 		}
+	}
+
+	if err := applyGatewayConstraints(root, settings, opts); err != nil {
+		return nil, RuntimeMeta{}, err
 	}
 
 	if opts.EnableProbeListener {
@@ -404,6 +414,67 @@ func applyTUN(root *yaml.Node, s config.Settings) error {
 		m["exclude-interface"] = cleaned
 	}
 	return setMapScalar(root, "tun", m)
+}
+
+func applyGatewayConstraints(root *yaml.Node, s config.Settings, opts Options) error {
+	if opts.RoutingMark > 0 {
+		if err := setMapScalar(root, "routing-mark", opts.RoutingMark); err != nil {
+			return err
+		}
+	}
+	if opts.ForceTProxyPort > 0 {
+		if err := setMapScalar(root, "tproxy-port", opts.ForceTProxyPort); err != nil {
+			return err
+		}
+	}
+	switch strings.ToLower(strings.TrimSpace(opts.ProxyMode)) {
+	case "tproxy":
+		if err := setMapScalar(root, "tun", map[string]any{"enable": false}); err != nil {
+			return err
+		}
+	case "tun":
+		tunSettings := s.TUN
+		if !tunSettings.Managed {
+			tunSettings = config.DefaultTUNSettings()
+		}
+		tunSettings.Managed = true
+		tunSettings.Enable = true
+		if dev := strings.TrimSpace(opts.ForceTUNDevice); dev != "" {
+			tunSettings.Device = dev
+		}
+		adjusted := s
+		adjusted.TUN = tunSettings
+		if err := applyTUN(root, adjusted); err != nil {
+			return err
+		}
+	}
+	if listen := strings.TrimSpace(opts.EnsureDNSListen); listen != "" {
+		if !hasEnabledDNS(root) {
+			dnsCfg := s.DNS
+			if len(dnsCfg.Nameserver) == 0 {
+				dnsCfg = config.DefaultDNSSettings()
+			}
+			dnsCfg.Listen = listen
+			if err := writeDNSBlock(root, dnsCfg); err != nil {
+				return err
+			}
+		} else {
+			dnsNode, _ := findMapValue(root, "dns")
+			if dnsNode != nil && dnsNode.Kind == yaml.AliasNode && dnsNode.Alias != nil {
+				dnsNode = cloneNode(dnsNode.Alias)
+				setMapValue(root, "dns", dnsNode)
+			}
+			if dnsNode != nil && dnsNode.Kind == yaml.MappingNode {
+				if err := setMapScalar(dnsNode, "enable", true); err != nil {
+					return err
+				}
+				if err := setMapScalar(dnsNode, "listen", listen); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func applySniffer(root *yaml.Node, s config.Settings) error {

@@ -132,3 +132,34 @@ func TestProbeGeodataAndHooks(t *testing.T) {
 		t.Fatalf("expected HooksCount=1, got %d", rep.HooksCount)
 	}
 }
+
+func TestDetectOpenWrtAndFlowOffloading(t *testing.T) {
+	dir := t.TempDir()
+	relFile := filepath.Join(dir, "openwrt_release")
+	fwFile := filepath.Join(dir, "firewall")
+
+	if err := os.WriteFile(relFile, []byte("DISTRIB_ID='OpenWrt'\nDISTRIB_RELEASE='24.10.0'\nDISTRIB_DESCRIPTION='OpenWrt 24.10.0 r28427'\n"), 0o644); err != nil {
+		t.Fatalf("write release: %v", err)
+	}
+	if err := os.WriteFile(fwFile, []byte("config defaults\n\toption flow_offloading '1'\n\toption flow_offloading_hw '0'\n"), 0o644); err != nil {
+		t.Fatalf("write firewall: %v", err)
+	}
+
+	isOW, ver, offload := detectOpenWrtFrom(relFile, fwFile)
+	if !isOW || ver != "OpenWrt 24.10.0 r28427" || !offload {
+		t.Fatalf("unexpected OpenWrt detection: isOW=%v ver=%q offload=%v", isOW, ver, offload)
+	}
+
+	if err := os.WriteFile(fwFile, []byte("config defaults\n\toption flow_offloading '0'\n"), 0o644); err != nil {
+		t.Fatalf("write firewall off: %v", err)
+	}
+	isOW, _, offload = detectOpenWrtFrom(relFile, fwFile)
+	if !isOW || offload {
+		t.Fatalf("expected offload=false when disabled, got isOW=%v offload=%v", isOW, offload)
+	}
+
+	isOW, _, _ = detectOpenWrtFrom(filepath.Join(dir, "nonexistent"), fwFile)
+	if isOW {
+		t.Fatal("expected isOW=false when openwrt_release missing")
+	}
+}

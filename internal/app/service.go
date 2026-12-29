@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,12 +36,18 @@ const (
 )
 
 type Options struct {
-	ConfigDir   string
-	GeodataDir  string
-	HooksDir    string
-	MihomoBin   string
-	PIDFile     string
-	InternalCtl string
+	ConfigDir        string
+	GeodataDir       string
+	HooksDir         string
+	MihomoBin        string
+	PIDFile          string
+	InternalCtl      string
+	OpenWrtProxyMode string
+	RoutingMark      int
+	ForceTProxyPort  int
+	ForceTUNDevice   string
+	EnsureDNSListen  string
+	LifecycleHook    string
 }
 
 type Overview struct {
@@ -169,6 +176,8 @@ type Service struct {
 	appReleaseCache  *selfupdate.ReleaseInfo
 	appCheckedAt     time.Time
 	onRequestRestart func(targetBin string)
+
+	lifecycleMu sync.Mutex
 }
 
 func NewService(opts Options, appVersion string) (*Service, error) {
@@ -286,12 +295,16 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		func(ctx context.Context, reason string) {
 			svc.invalidateDiagnosticsCache()
 			svc.prober.InvalidateCache()
+			svc.runLifecycleHook("up")
 			restoreCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			svc.autoSwitch.RestorePersistedSelections(restoreCtx)
 		},
 		func(reason string, paused bool, recentStderr []string) {
 			svc.invalidateDiagnosticsCache()
+			if paused {
+				svc.runLifecycleHook("down")
+			}
 			title := "Mihomo 内核异常退出"
 			if paused {
 				title = "Mihomo 内核连续崩溃已触发熔断"
@@ -419,7 +432,22 @@ func (s *Service) bootstrapFromState(ctx context.Context) error {
 	}
 
 	s.setAppMode(config.AppModeManaged)
-	if s.store.HasRuntimeConfig() {
+	if s.hasOpenWrtCompilerOverrides() && profiles.ActiveID != "" {
+		s.applyMu.Lock()
+		err := s.compileAndApplyActiveLocked(ctx, "启动同步 OpenWrt 网关配置", false)
+		s.applyMu.Unlock()
+		if err != nil {
+			s.audit.Warn("bootstrap", "同步 OpenWrt 网关配置失败，尝试回退现有 config.yaml: "+err.Error())
+			if s.store.HasRuntimeConfig() {
+				if raw, rErr := s.store.ReadRuntimeConfig(); rErr == nil {
+					s.refreshRuntimeMeta(raw)
+				}
+				if sErr := s.supervisor.Start(ctx); sErr != nil {
+					s.audit.Error("bootstrap", "回退现有 config.yaml 启动失败: "+sErr.Error())
+				}
+			}
+		}
+	} else if s.store.HasRuntimeConfig() {
 		if raw, err := s.store.ReadRuntimeConfig(); err == nil {
 			s.refreshRuntimeMeta(raw)
 		}
@@ -570,6 +598,47 @@ func (s *Service) Shutdown() {
 	s.autoSwitch.Stop()
 	s.scheduler.Stop()
 	_ = s.supervisor.Stop()
+	s.runLifecycleHook("down")
+}
+
+func (s *Service) hasOpenWrtCompilerOverrides() bool {
+	return strings.TrimSpace(s.opts.OpenWrtProxyMode) != "" ||
+		s.opts.RoutingMark > 0 ||
+		s.opts.ForceTProxyPort > 0 ||
+		strings.TrimSpace(s.opts.ForceTUNDevice) != "" ||
+		strings.TrimSpace(s.opts.EnsureDNSListen) != ""
+}
+
+// runLifecycleHook invokes an optional host-level hook (e.g. OpenWrt fw4/dnsmasq sync)
+// whenever Mihomo becomes ready ("up") or stops/shuts down ("down").
+func (s *Service) runLifecycleHook(action string) {
+	hook := strings.TrimSpace(s.opts.LifecycleHook)
+	if hook == "" {
+		return
+	}
+	info, err := os.Stat(hook)
+	if err != nil || info.IsDir() || info.Mode()&0o111 == 0 {
+		return
+	}
+
+	s.lifecycleMu.Lock()
+	defer s.lifecycleMu.Unlock()
+
+	if action == "up" && s.supervisor != nil && !s.supervisor.Status().Running {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, hook, action).CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			s.audit.Warn("lifecycle", fmt.Sprintf("生命周期钩子 %s %s 失败: %v (%s)", hook, action, err, msg))
+		} else {
+			s.audit.Warn("lifecycle", fmt.Sprintf("生命周期钩子 %s %s 失败: %v", hook, action, err))
+		}
+	}
 }
 
 // HealthCheck reports real runtime health for Docker HEALTHCHECK and external probes.

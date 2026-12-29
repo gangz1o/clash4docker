@@ -1,0 +1,37 @@
+{
+	"admin/services/glash": {
+		"title": "Glash",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-glash" ],
+			"uci": { "glash": true }
+		}
+	},
+	"admin/services/glash/overview": {
+		"title": "控制台与状态",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "glash/overview"
+		}
+	},
+	"admin/services/glash/config": {
+		"title": "OpenWrt 集成设置",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "glash/config"
+		}
+	},
+	"admin/services/glash/log": {
+		"title": "运行日志",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "glash/log"
+		}
+	}
+}

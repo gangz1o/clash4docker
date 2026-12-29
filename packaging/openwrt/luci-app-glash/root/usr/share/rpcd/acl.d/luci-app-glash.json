@@ -1,0 +1,17 @@
+{
+	"luci-app-glash": {
+		"description": "Grant UCI and ubus access to LuCI app glash",
+		"read": {
+			"ubus": {
+				"luci.glash": [ "status", "logs" ]
+			},
+			"uci": [ "glash" ]
+		},
+		"write": {
+			"ubus": {
+				"luci.glash": [ "action", "download_core" ]
+			},
+			"uci": [ "glash" ]
+		}
+	}
+}
