@@ -465,6 +465,14 @@ bash tests/test_container.sh clash4docker-local
 
 [![Star History Chart](https://star-history.dera.page/svg?repos=gangz1o/clash4docker&type=date&legend=top-left)](https://star-history.dera.page/#gangz1o/clash4docker&type=date&legend=top-left)
 
+## 赞赏支持
+
+如果 **glash** 帮你在 NAS 或 Linux 服务器上省下了折腾时间，欢迎请作者喝杯咖啡支持持续维护（也可以直接点仓库右上角的 **Sponsor**）：
+
+<p align="center">
+  <img src="./docs/assets/wechat-sponsor.jpg" alt="微信赞赏码" width="220" />
+</p>
+
 ## 致谢与协议
 
 感谢 [Mihomo](https://github.com/MetaCubeX/mihomo)、[vernesong/mihomo](https://github.com/vernesong/mihomo)、[MetaCubeX/meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)、[blackmatrix7/ios_rule_script](https://github.com/blackmatrix7/ios_rule_script) 与 [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)。
