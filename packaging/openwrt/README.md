@@ -8,10 +8,31 @@
 ## 硬件与系统要求
 
 - **OpenWrt 版本**：22.03+（需使用 `firewall4` / `nftables`，同时支持旧版 `opkg` `.ipk` 与 25.12+ `apk` `.apk`）
-- **CPU 架构**：`x86_64`、`aarch64_generic`、`aarch64_cortex-a53`、`aarch64_cortex-a72`、`aarch64_cortex-a76`、`arm_cortex-a7_neon-vfpv4`（其他 `aarch64_*` / `arm_cortex-a*` 也可直接运行）
-- **建议配置**：内存 **≥ 256MB**（推荐 ≥ 512MB），可用存储 **≥ 100MB**
+- **建议配置**：内存 **≥ 256MB**（推荐 **≥ 512MB**；256MB 机型请保持低内存模式开启并使用轻量 `.mrs` 规则集），可用存储 **≥ 100MB**
+- **架构与常见机型速查**（一键软件源会自动识别；手动挑包时可先在路由器 SSH 执行 `opkg print-architecture` 或 `apk --print-arch`）：
+
+| 架构名 | 典型设备 / 芯片 |
+| --- | --- |
+| `x86_64` | Intel N100 / J4125 / N5105、PVE / ESXi 软路由 |
+| `aarch64_cortex-a53` | 红米 AX6000、小米 AX3000T / WR30U、GL.iNet MT6000、NanoPi R2S / R4S、斐讯 N1（MT7981 / MT7986 / RK3328 等） |
+| `aarch64_cortex-a72` | 树莓派 4B / CM4、部分 RK3399 平台 |
+| `aarch64_cortex-a76` | 树莓派 5、NanoPi R6S / R6C、Orange Pi 5（RK3588 / BCM2712） |
+| `aarch64_generic` | 通用 ARM64 OpenWrt / ImmortalWrt 固件、ARM64 虚拟机 |
+| `arm_cortex-a7_neon-vfpv4` | 32 位 ARMv7 路由器（老款 IPQ40xx、树莓派 2/3 32 位系统等） |
 
 ## 安装方式
+
+### 方式零（小白强烈推荐）：复制 Prompt 让 AI Agent 帮我装
+
+如果你装了 **Claude Code / Codex / Antigravity / Cursor / OpenClaw** 等 AI Agent，直接复制下面这段话发给它即可（自动体检架构/内存/冲突插件、零断网安装并验收）：
+
+```markdown
+请通过 SSH 帮我在 OpenWrt 路由器（<填写 root@192.168.1.1>）上安装开源代理控制中心 glash（https://github.com/gangz1o/clash4docker）：
+1. 先只读体检：检查 /etc/openwrt_release、fw4 (nft)、架构（25.12+ 读 /etc/apk/arch，24.10 及以前跑 opkg print-architecture）、内存/闪存、/dev/net/tun，以及是否已装 OpenClash / PassWall / Nikki / HomeProxy（若有冲突先汇报并等我确认）。
+2. 优先运行官方签名源 `curl -fsSL https://gangz1o.github.io/clash4docker/feed.sh | sh`（无 curl 用 `uclient-fetch -qO-`），然后安装 `opkg install luci-app-glash`（22.03–24.10）或 `apk add luci-app-glash`（25.12+）；若 GitHub Pages 不可达则用 `GITHUB_MIRROR=https://ghfast.top` 回退执行 `install-openwrt.sh`。
+3. 严守零断网原则：安装后保持 `proxy.mode=off` 和 `dns_mode=none`，不要在导入订阅前修改防火墙或 dnsmasq。
+4. 验证 `ubus call luci.glash status` 和 `:9090/healthz` 正常后，把 LuCI 入口与原生面板地址发给我，并指导我下一步导入订阅和开启 TUN/TProxy。
+```
 
 ### 方式一：添加官方签名软件源（最推荐 · 支持 LuCI 软件包直接搜索安装与升级）
 

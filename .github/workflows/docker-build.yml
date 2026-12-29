@@ -252,3 +252,45 @@ jobs:
             dist-openwrt/*.apk \
             dist-openwrt/openwrt-checksums.txt \
             --clobber
+
+  merlin-packages:
+    name: Build and upload Asuswrt-Merlin Koolcenter packages
+    needs:
+      - release-binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+
+      - name: Download prebuilt glashd binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: glashd-release-bins
+          path: dist-release
+
+      - name: Build Koolcenter Merlin .tar.gz offline packages
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -eu
+          NEW_VERSION="${RELEASE_TAG#v}"
+          bash packaging/merlin/build-packages.sh \
+            --version "${NEW_VERSION}" \
+            --bin-dir dist-release \
+            --out-dir dist-merlin
+
+      - name: Upload Merlin packages to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "${RELEASE_TAG}" \
+            dist-merlin/glash_*_merlin_*.tar.gz \
+            dist-merlin/merlin-checksums.txt \
+            dist-merlin/merlin-md5sums.txt \
+            --clobber

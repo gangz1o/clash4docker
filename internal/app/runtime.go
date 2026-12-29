@@ -663,11 +663,13 @@ func (s *Service) compilerOptions(runHooks bool) compiler.Options {
 		SafePaths:           s.legacyEnv.SafePaths,
 		EnableProbeListener: enableProbe,
 		ProbePort:           probePort,
-		ProxyMode:           s.opts.OpenWrtProxyMode,
-		RoutingMark:         s.opts.RoutingMark,
-		ForceTProxyPort:     s.opts.ForceTProxyPort,
-		ForceTUNDevice:      s.opts.ForceTUNDevice,
-		EnsureDNSListen:     s.opts.EnsureDNSListen,
+		ProxyMode:              s.opts.OpenWrtProxyMode,
+		RoutingMark:            s.opts.RoutingMark,
+		ForceRedirPort:         s.opts.ForceRedirPort,
+		ForceTProxyPort:        s.opts.ForceTProxyPort,
+		ForceTUNDevice:         s.opts.ForceTUNDevice,
+		DisableTUNAutoRedirect: s.opts.DisableTUNAutoRedirect,
+		EnsureDNSListen:        s.opts.EnsureDNSListen,
 	}
 }
 

@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./web/public/icon-512.png" alt="glash Logo" width="96" height="96" />
-  <h1>glash · Clash for Docker, Linux &amp; OpenWrt</h1>
-  <p><b>专为 NAS、Linux 与 OpenWrt 打造的下一代一体化 Mihomo 代理控制中心</b><br/>
-  零环境变量开箱 · 延迟+IP风控智能选路 · 多机场融合 · 旁路由与 OpenWrt 插件 · 崩溃自愈与多通道告警</p>
+  <h1>glash · Clash for Docker, Linux, OpenWrt &amp; Merlin</h1>
+  <p><b>专为 NAS、Linux、OpenWrt 与华硕梅林打造的下一代一体化 Mihomo 代理控制中心</b><br/>
+  零环境变量开箱 · 延迟+IP风控智能选路 · 多机场融合 · 旁路由 / OpenWrt / 梅林插件 · 崩溃自愈与多通道告警</p>
   <p>
     <a href="https://github.com/gangz1o/clash4docker/stargazers"><img src="https://img.shields.io/github/stars/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Stars" /></a>
     <a href="https://github.com/gangz1o/clash4docker/forks"><img src="https://img.shields.io/github/forks/gangz1o/clash4docker?style=for-the-badge" alt="GitHub Forks" /></a>
@@ -10,13 +10,17 @@
     <a href="https://github.com/gangz1o/clash4docker/releases"><img src="https://img.shields.io/github/v/release/gangz1o/clash4docker?style=for-the-badge" alt="Latest Release" /></a>
     <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64%20%7C%20armv7-107c4e?style=for-the-badge" alt="Multi-Arch" />
     <img src="https://img.shields.io/badge/OpenWrt-22.03%2B%20(.ipk%20%7C%20.apk)-00b5e2?style=for-the-badge" alt="OpenWrt Plugin" />
+    <img src="https://img.shields.io/badge/Merlin-Koolcenter%20(.tar.gz)-e63946?style=for-the-badge" alt="Merlin Plugin" />
   </p>
   <p>
     <a href="#界面预览">界面预览</a> ·
     <a href="#为什么选择-glash">为什么选择 glash</a> ·
     <a href="#核心能力全景">核心能力</a> ·
+    <a href="#ai-agent-一键安装小白强烈推荐">AI 一键安装</a> ·
+    <a href="#选型与安装包速查">选包指南</a> ·
     <a href="#30-秒极速上手">极速上手</a> ·
     <a href="#方式四openwrt-2203-插件glash--luci-app-glash">OpenWrt 插件</a> ·
+    <a href="#方式五华硕梅林-koolcenter-软件中心插件">梅林插件</a> ·
     <a href="#常见-nas-部署指引">NAS 适配</a> ·
     <a href="#接入代理与旁路由">接入代理</a> ·
     <a href="#环境变量">环境变量</a> ·
@@ -78,7 +82,7 @@
 | **多机场融合 & 链接直导** | 依赖第三方转换 | 需额外插件 | 有限支持 | ✗ | **本地多源融合 + 全协议分享链接解析** |
 | **NAS 旁路由与设备分流** | 仅实时连接 | 偏路由器 | 无可视化 | 仅端口 | **宿主机体检 + 历史统计 + 单设备分流 + PAC** |
 | **7×24 自愈与告警推送** | ✗ | ✗ | ✗ | 假健康检查 | **指数退避自愈 + 真实 `/healthz` + 5 通道告警** |
-| **部署形态** | 容器/二进制 | 仅 OpenWrt | Linux | 仅 Docker | **Docker + Linux systemd + OpenWrt 插件** |
+| **部署形态** | 容器/二进制 | 仅 OpenWrt | Linux | 仅 Docker | **Docker + Linux + OpenWrt + 梅林插件** |
 
 ---
 
@@ -96,10 +100,10 @@
   - 自动体检容器网络模式（`host`/`bridge`）、`ip_forward`、`nftables`/`iptables`、53 端口占用并给出中文排查建议；
   - 可视化配置 **TUN（含防回环排除网段/接口）**、**Sniffer 域名嗅探**、`redir-port` / `tproxy-port` 及 **内置 `/proxy.pac`**；
   - **持久化历史流量统计**：按小时/天落盘累计流量及局域网源 IP、出口节点、规则 Top 排行，支持给 Apple TV / PS5 / 手机等设备起别名并一键绑定专属 `SRC-IP-CIDR` 分流规则。
-- **原生 OpenWrt 22.03+ 插件（`glash` + `luci-app-glash`）**：
-  - 同时发布 `.ipk`（`opkg`）与 OpenWrt 25.12+ `.apk`（APKv3）双格式安装包，覆盖 `x86_64` / `aarch64` / `armv7` 软路由与中高端 ARM 路由器；
-  - 采用 **薄 LuCI2 壳 + 原生 `glash` 内嵌控制台** 架构：LuCI 负责 `procd` 守护、`fw4` nftables（TUN 与 TProxy 双模式）透明代理、非破坏式 `dnsmasq` 上游转发、绕过网段/设备/QUIC 与低内存防 OOM；
-  - 透明代理与 `dnsmasq` 转发通过 `glashd` 生命周期钩子联动——仅在 Mihomo 实际就绪时接管，停服、崩溃熔断或断电自动撤回规则，绝不导致全屋断网。
+- **原生 OpenWrt 22.03+ & 华硕梅林 Koolcenter 双路由器插件**：
+  - **OpenWrt 插件（`glash` + `luci-app-glash`）**：同时发布 `.ipk`（`opkg`）与 OpenWrt 25.12+ `.apk`（APKv3）双格式安装包及官方签名软件源，覆盖 `x86_64` / `aarch64` / `armv7`，集成 `procd` 守护、`fw4` nftables（TUN / TProxy）与非破坏式 `dnsmasq` 转发；
+  - **梅林插件（Koolcenter 软件中心 `.tar.gz`）**：覆盖 RT-BE88U / AX88U Pro / GT-AX6000 / AX86U / TX-AX6000 等 `hnd` / `mtk` / `ipq64` / `qca` 机型，集成 `iptables + ipset`（TUN / REDIRECT+TProxy / TProxy / REDIRECT）、`dnsmasq.postconf` 断电自动恢复与 USB 外置存储目录一键切换；
+  - 两大路由器插件均采用 **薄控制壳 + 原生 `:9090` 控制台** 架构，透明代理与 DNS 接管通过 `glashd` 生命周期钩子联动——仅在 Mihomo 实际就绪时接管，停服、崩溃熔断或断电自动撤回规则，绝不导致全屋断网。
 - **排障实验室 & 开源规则库**：
   - 内置 **实时 DNS 查询实验室**（直观标识 Fake-IP）与 **规则命中模拟器**（穿透检测本地及缓存 `RULE-SET`）；
   - 集成 MetaCubeX（2,300+ `.mrs`）、blackmatrix7（660+）、Loyalsoldier 规则库，支持在线预览、跨全量规则集（含二进制 `.mrs`）穿透搜索与一键 PT 直连模板。
@@ -154,6 +158,108 @@
     </td>
   </tr>
 </table>
+
+---
+
+## AI Agent 一键安装（小白强烈推荐）
+
+> **不想研究 CPU 架构、不会敲 SSH / Docker 命令、怕把路由器搞断网？**
+> 直接把下面这段通用 Prompt 复制发给你的 AI Agent（支持 **Claude Code、Codex、Antigravity、Cursor、Gemini CLI、OpenCode、OpenClaw** 等任意可操作终端 / SSH 的 Agent），它会自动体检设备、选对安装包、防断网安装并帮你验收跑通：
+
+```markdown
+请帮我部署开源代理控制中心 glash（仓库：https://github.com/gangz1o/clash4docker）。
+目标设备：<填写「本机」或「SSH 地址，例如 root@192.168.1.1，端口 22」>
+期望用途：<填写「仅代理端口」或「全屋透明代理网关（旁路由/主路由）」；不确定可先仅安装面板>
+
+请严格按以下步骤执行：
+1. 环境体检（只读，先汇报再操作）：
+   - 检测设备类型与系统：OpenWrt（/etc/openwrt_release）、华硕梅林 Koolcenter（/koolshare/.valid）、Docker/NAS（docker --version）或原生 Linux（systemctl）。
+   - 检查 CPU 架构（uname -m；OpenWrt 25.12+ 读 /etc/apk/arch，24.10 及以前跑 opkg print-architecture）、可用内存（free -m）、可用存储/JFFS/USB 挂载点（df -h）、端口占用（9090/7890/7891/7892）以及是否已运行冲突代理插件（OpenClash / PassWall / Nikki / HomeProxy / FancySS / MerlinClash）。
+   - 若内存/空间不足、架构不支持（如梅林老款 arm384/386）或存在冲突插件/端口占用，先暂停并向我说明处理方案，不要擅自删除已有服务。
+
+2. 按设备类型执行官方推荐安装（国内下载慢或失败时自动回退 https://ghfast.top 镜像或 ghcr.io）：
+   - OpenWrt 22.03+（fw4）：优先添加官方签名源 `curl -fsSL https://gangz1o.github.io/clash4docker/feed.sh | sh`（无 curl 用 `uclient-fetch -qO-`），然后安装 `opkg install luci-app-glash`（22.03–24.10）或 `apk add luci-app-glash`（25.12+）；若 GitHub Pages 不可达，改用 `GITHUB_MIRROR=https://ghfast.top` 执行 `packaging/openwrt/install-openwrt.sh`。
+   - 华硕梅林 Koolcenter：根据 `/koolshare/.valid` 与 `uname -m` 匹配最新 Release 的 `glash_<ver>_merlin_<平台>.tar.gz`（hnd_arm64 / hnd_armv7 / mtk_arm64 / ipq64_arm64 / qca_armv7），检查是否开启 JFFS custom scripts 及是否建议将内核放到 USB U 盘，帮我下载好离线包并指导（或经我确认后）完成安装。
+   - Docker / NAS（群晖 / 飞牛OS / 威联通 / Unraid / PVE）：生成规范的 `docker-compose.yml`（透明旁路由用 `docker-compose.gateway.yml` 并检查 `net.ipv4.ip_forward=1` 与 `/dev/net/tun`），如 9090 被占用自动改 `GLASH_LISTEN` 避让，拉取 `gangz1o/glash:latest`（或 `ghcr.io/gangz1o/glash:latest`）并启动。
+   - 原生 Linux 裸机（无 Docker）：克隆仓库并执行 `sudo bash scripts/install-linux.sh --variant official`（按需加 `--mirror https://ghfast.top`）。
+
+3. 零断网安全护栏（必须遵守）：
+   - 安装阶段保持路由器透明代理与 DNS 接管为关闭状态（proxy_mode=off、dns_mode=none），严禁在我导入订阅并确认 Mihomo 正常运行前劫持防火墙或修改 dnsmasq，禁止破坏现有网络与 `/etc/config/dhcp`。
+
+4. 安装验收与新手交付：
+   - 验证控制面健康接口 `/healthz` 返回正常（OpenWrt 同时检查 `ubus call luci.glash status`，Docker 检查 `docker ps`，Linux 检查 `systemctl is-active glashd`）。
+   - 用通俗中文给我汇总：可直接点击访问的 Web 面板地址（以及 OpenWrt LuCI / 梅林软件中心入口）、如何在 30 秒向导里导入订阅，以及等我确认节点连通后如何一步开启全屋 TUN / TProxy 透明代理。
+```
+
+> 💡 **小贴士**：
+> - 切勿把路由器/NAS 密码直接贴到公开论坛；在本地 Agent（如 Claude Code / Cursor / Antigravity）里直接对话即可，推荐优先使用 SSH 密钥登录。
+> - 安装完面板并导入订阅后，还可以继续对 Agent 说：**「我的订阅已导入且节点测速正常，帮我开启 TUN（或 TProxy）透明代理和 dnsmasq 转发，并检查 Flow Offloading 等潜在冲突」**。
+
+---
+
+## 选型与安装包速查
+
+面对 Docker、Linux、OpenWrt、梅林这么多版本，只需 **10 秒对号入座**：
+
+### 1. 我该用哪种方式安装？（按设备选）
+
+| 你的设备 / 系统 | 推荐安装方式 | 最低 / 推荐配置 | 说明与提示 |
+| --- | --- | --- | --- |
+| **NAS / 家用服务器 / VPS**<br/>群晖、飞牛OS、威联通、Unraid、PVE | **[方式一：Docker Compose](#方式一docker-compose推荐--全平台-100-零报错首启)**<br/>旁路由看 [方式二](#方式二nas--linux-透明旁路由网关tun--host-网络) | 内存 ≥ 256MB（推荐 ≥ 512MB）<br/>存储 ≥ 150MB | **最省心首选**，Docker 自动拉取对应架构镜像（`amd64`/`arm64`/`armv7`），无需去 Release 手动挑包 |
+| **纯 Linux 裸机 / 单板机**<br/>Debian、Ubuntu、Alpine、树莓派、N1 | **[方式三：Linux 一键脚本](#方式三原生-linux-裸机一键部署systemd无需-docker)** | 内存 ≥ 256MB（推荐 ≥ 512MB）<br/>存储 ≥ 150MB | 不装 Docker 的场景直接跑，脚本自动识别 CPU 架构并配置 `systemd` 守护 |
+| **OpenWrt / ImmortalWrt / iStoreOS**<br/>22.03 / 23.05 / 24.10 / 25.12+ (`fw4`) | **[方式四：添加官方软件源](#方式四openwrt-2203-插件glash--luci-app-glash)** | 内存 ≥ 256MB（推荐 ≥ 512MB）<br/>可用存储 ≥ 100MB | **强烈推荐先装官方软件源**，自动识别 `opkg`/`apk` 与芯片架构，无需手动下载多个包 |
+| **华硕梅林改版 / 官改**<br/>带 Koolcenter 软件中心的华硕路由器 | **[方式五：梅林离线包 `.tar.gz`](#方式五华硕梅林-koolcenter-软件中心插件)** | 内存 ≥ 512MB（推荐 ≥ 1GB）<br/>JFFS 剩余 ≥ 25MB（插 U 盘更佳） | 下载对应平台的 **1 个 `.tar.gz`** 在软件中心「离线安装」上传即可；**不支持**老款 AC68U/AC88U（Linux 2.6 内核） |
+
+### 2. GitHub Releases 一堆文件怎么挑？（一眼对照表）
+
+打开 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 看到二十多个文件别慌，按用途分为以下几类：
+
+| Release 文件名格式 | 谁需要下载？ | 怎么选具体文件？ |
+| --- | --- | --- |
+| **`glash_<版本>_merlin_<平台>.tar.gz`** | **华硕梅林 Koolcenter 软件中心用户** | 按下方「梅林机型速查表」**只下 1 个**，在软件中心直接离线上传 |
+| **`glash_<版本>-r1_<架构>.ipk`**<br/>**+ `luci-app-glash_<版本>-r1_all.ipk`** | **OpenWrt 22.03 / 23.05 / 24.10 手动安装**（`opkg` / iStoreOS） | **必须成对安装**（1 个核心包 + 1 个 `all` 界面包）；优先用官方软件源免手动挑包 |
+| **`glash-<版本>-r1-<架构>.apk`**<br/>**+ `luci-app-glash-<版本>-r1-noarch.apk`** | **OpenWrt 25.12+ / Snapshot 手动安装**（`apk`） | **必须成对安装**（1 个核心包 + 1 个 `noarch` 界面包）；优先用官方软件源 |
+| **`glashd-linux-{amd64,arm64,armv7}-v<版本>.gz`** | **通常不用手动下！** | 给 Docker / Linux 面板内「在线热更新」自动拉取用（以及裸机极客手动替换二进制），**路由器插件用户请忽略** |
+| **`*-checksums.txt` / `*-md5sums.txt`** | 仅用于校验文件完整性 | 非安装包，无需安装 |
+
+<details open>
+<summary><b>📌 华硕梅林（Koolcenter）具体机型选包速查表</b></summary>
+
+| 离线安装包 | 软件中心平台 | 典型华硕机型 | 透明代理推荐模式 |
+| --- | :---: | --- | --- |
+| **`glash_<版本>_merlin_hnd_arm64.tar.gz`** | `hnd`（64 位） | **RT-BE88U**、RT-BE86U、GT-BE96、RT-AX88U Pro、GT-AX6000、RT-AX86U / Pro、RT-AX88U、RT-AC86U、GT-AX11000 等 64 位博通旗舰/中高端（**主流首选**） | **TUN 模式**（3006/BE88U 首选）或 **TCP REDIRECT + UDP TProxy** |
+| `glash_<版本>_merlin_hnd_armv7.tar.gz` | `hnd`（32 位） | RT-AX56U、RT-AX58U、TUF-AX3000 等 32 位博通 HND 机型 | **TCP REDIRECT + UDP TProxy**（开启低内存模式） |
+| `glash_<版本>_merlin_mtk_arm64.tar.gz` | `mtk`（64 位） | 天选路由 TX-AX6000、TUF-AX4200Q 等联发科平台 | **TUN 模式** 或 **TCP REDIRECT + UDP TProxy** |
+| `glash_<版本>_merlin_ipq64_arm64.tar.gz` | `ipq64`（64 位） | 64 位高通 IPQ 平台机型 | **TUN 模式** 或 **TCP REDIRECT + UDP TProxy** |
+| `glash_<版本>_merlin_qca_armv7.tar.gz` | `qca`（32 位） | RT-AX89X 等 32 位高通 QCA 平台 | **TCP REDIRECT + UDP TProxy** |
+
+> 不确定手头华硕路由器是 64 位还是 32 位？SSH 登录路由器执行 `uname -m`：输出 **`aarch64`** 选 `*_arm64.tar.gz`，输出 **`armv7l`** 选 `*_armv7.tar.gz`。老款 `arm384`/`arm386`（AC68U / AC88U / AC5300，Linux 2.6.36 内核）受 Go 1.24 与新版 Mihomo 内核限制**不支持**。
+
+</details>
+
+<details open>
+<summary><b>📌 OpenWrt 具体机型架构速查表（手动安装 .ipk / .apk 时参考）</b></summary>
+
+| 架构后缀 | 典型软路由 / 硬路由机型 |
+| --- | --- |
+| **`x86_64`** | Intel N100 / J4125 / N5105 / N5095、PVE / ESXi 虚拟机等 x86 软路由 |
+| **`aarch64_cortex-a53`** | **最常见 ARM64 路由器**：红米 AX6000、小米 AX3000T / WR30U、GL.iNet MT6000、NanoPi R2S / R4S、斐讯 N1、360 T7（MT7981 / MT7986 / RK3328 等） |
+| **`aarch64_cortex-a72`** | 树莓派 4B / CM4、部分 RK3399 平台 |
+| **`aarch64_cortex-a76`** | 树莓派 5、NanoPi R6S / R6C、Orange Pi 5（RK3588 / BCM2712） |
+| **`aarch64_generic`** | 通用 ARM64 OpenWrt / ImmortalWrt 固件、ARM64 虚拟机 |
+| **`arm_cortex-a7_neon-vfpv4`** | 32 位 ARMv7 路由器（老款 IPQ40xx、树莓派 2/3 32 位系统等） |
+
+> 不确定自己的 OpenWrt 架构？SSH 执行 `opkg print-architecture`（OpenWrt 22.03–24.10）或 `cat /etc/apk/arch`（OpenWrt 25.12+），或者直接跑一键官方软件源脚本自动识别。
+
+</details>
+
+### 3. 硬件分档与配置建议（避坑不踩雷）
+
+| 硬件档次 | 典型机型 | 建议配置与玩法 |
+| --- | --- | --- |
+| **入门级**<br/>256MB 内存 / 32~64MB 闪存 | 小米 AX3000T / WR30U、老款 256MB OpenWrt 路由 | 仅建议装 OpenWrt；开启 **低内存模式**（`glashd 16~20MiB` / `mihomo 96~128MiB`）、优先使用官方 Mihomo 内核 + 轻量 `.mrs` 规则集，避免下载完整 `geosite.dat` |
+| **甜点级**<br/>512MB~1GB 内存 / ≥64MB 闪存或 USB | 红米 AX6000、GL.iNet MT6000、NanoPi R4S、华硕 RT-AX86U / AX88U Pro / GT-AX6000 / TX-AX6000 | 流畅运行全功能（含 IP 风控智能选路与规则实验室）；**梅林机型**若 JFFS 剩余不足 40MB，建议插一个小 U 盘并在插件设置里一键把数据/内核目录切到 USB，同时开启「精简 GeoData」 |
+| **旗舰 / 软路由 / NAS**<br/>≥ 2GB 内存 / 大存储 | **华硕 RT-BE88U**、N100 / J4125 软路由、群晖 / 飞牛 / 威联通 NAS、树莓派 4/5、NanoPi R6S | **闭眼满血运行**：可关闭低内存模式、自由选用 Official 或 **Smart（LightGBM）** 内核、全量规则库穿透检索、历史设备统计、3D 路由雷达与全屋 TUN 透明网关全开无压力 |
 
 ---
 
@@ -250,7 +356,17 @@ GITHUB_MIRROR=https://ghfast.top sh -c "$(curl -fsSL https://ghfast.top/https://
 
 完整配置指引、官方软件源页（[gangz1o.github.io/clash4docker](https://gangz1o.github.io/clash4docker/)）、本地构建与源码编入固件说明见 [`packaging/openwrt/README.md`](./packaging/openwrt/README.md)。
 
-### 方式五：Docker Run / 本地只读单文件模式（`:ro`）
+### 方式五：华硕梅林 Koolcenter 软件中心插件
+
+提供面向 **Koolcenter 梅林改版 / 官改软件中心** 的离线安装包（`.tar.gz`，覆盖 **RT-BE88U** / AX88U Pro / GT-AX6000 / AX86U 等 `hnd_arm64`、32 位 `hnd_armv7`、`mtk_arm64`、`ipq64_arm64`、`qca_armv7`）：
+
+1. 从 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 下载对应平台离线包（如 **RT-BE88U** 选择 `glash_<ver>_merlin_hnd_arm64.tar.gz`）；
+2. 进入路由器 **「软件中心 → 离线安装」** 上传安装（默认 `proxy_mode=off` 零断网首启）；
+3. 在插件页一键下载 Mihomo 内核（支持将内核与 GeoData 存放到 USB U 盘）、导入订阅后，即可开启 **TUN** 或 **TCP REDIRECT + UDP TProxy** 透明代理与 **`dnsmasq.postconf` 断电自动恢复** 接管。
+
+完整说明与本地打包命令见 [`packaging/merlin/README.md`](./packaging/merlin/README.md)。
+
+### 方式六：Docker Run / 本地只读单文件模式（`:ro`）
 
 <details>
 <summary>展开查看 Docker Run 命令与只读单文件（:ro）Compose 模板</summary>
@@ -465,7 +581,8 @@ internal/
 ├── subscription/           # 订阅抓取与 Subscription-Userinfo 流量/到期解析
 └── telemetry/              # 增量式历史小时/日流量与局域网设备排行持久化引擎
 packaging/
-├── openwrt/                # OpenWrt 22.03+ 双包插件（glash + luci-app-glash，含 .ipk/.apk 打包与一键安装脚本）
+├── merlin/                 # 华硕梅林 Koolcenter 软件中心离线插件（.tar.gz 打包脚本、iptables/dnsmasq 联动、Module_glash.asp）
+├── openwrt/                # OpenWrt 22.03+ 双包插件（glash + luci-app-glash，含 .ipk/.apk 打包与签名软件源脚本）
 └── systemd/                # 原生 Linux systemd 服务单元
 scripts/install-linux.sh    # 原生 Linux 一键安装/卸载脚本
 web/                        # React 19 + TypeScript + Vite + Tailwind v4 自研控制台（Hash 路由 + 按页分包）
@@ -486,6 +603,9 @@ bash tests/test_container.sh clash4docker-local
 
 # 构建 OpenWrt .ipk 与 .apk 插件包（输出至 dist-openwrt/）
 bash packaging/openwrt/build-packages.sh --format all
+
+# 构建华硕梅林 Koolcenter 离线安装包（输出至 dist-merlin/）
+bash packaging/merlin/build-packages.sh
 ```
 
 ## 社区与 Star History

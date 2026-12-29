@@ -61,8 +61,9 @@ func main() {
 
 	// If a newer in-panel self-updated binary exists in the persistent config volume,
 	// hand off immediately via syscall.Exec (preserving PID under tini/systemd) with crash-guard rollback.
-	// Skip when managed by an OS package manager (e.g. OpenWrt opkg/apk) so package upgrades take effect cleanly.
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("GLASH_MANAGED_BY")), "openwrt-pkg") {
+	// Skip when managed by an OS/router package manager (e.g. OpenWrt opkg/apk or Merlin Koolcenter)
+	// so package upgrades take effect cleanly without keeping duplicate binaries on flash.
+	if !isExternallyManagedPkg(os.Getenv("GLASH_MANAGED_BY")) {
 		if decision := selfupdate.PrepareManagedExec(context.Background(), configDir, version); decision.ShouldExec {
 			curExe, _ := os.Executable()
 			argv := append([]string{decision.BinaryPath}, os.Args[1:]...)
@@ -88,19 +89,23 @@ func main() {
 	pidFile := envOrDefault("PID_FILE", "/var/run/mihomo.pid")
 	internalCtl := envOrDefault("GLASH_INTERNAL_CTL", app.DefaultInternalCtl)
 
+	proxyMode := strings.TrimSpace(envOrDefault("GLASH_PROXY_MODE", os.Getenv("GLASH_OPENWRT_PROXY_MODE")))
+
 	svc, err := app.NewService(app.Options{
-		ConfigDir:        configDir,
-		GeodataDir:       geodataDir,
-		HooksDir:         hooksDir,
-		MihomoBin:        mihomoBin,
-		PIDFile:          pidFile,
-		InternalCtl:      internalCtl,
-		OpenWrtProxyMode: strings.TrimSpace(os.Getenv("GLASH_OPENWRT_PROXY_MODE")),
-		RoutingMark:      envIntOrZero("GLASH_ROUTING_MARK"),
-		ForceTProxyPort:  envIntOrZero("GLASH_TPROXY_PORT"),
-		ForceTUNDevice:   strings.TrimSpace(os.Getenv("GLASH_TUN_DEVICE")),
-		EnsureDNSListen:  strings.TrimSpace(os.Getenv("GLASH_ENSURE_DNS_LISTEN")),
-		LifecycleHook:    strings.TrimSpace(os.Getenv("GLASH_LIFECYCLE_HOOK")),
+		ConfigDir:              configDir,
+		GeodataDir:             geodataDir,
+		HooksDir:               hooksDir,
+		MihomoBin:              mihomoBin,
+		PIDFile:                pidFile,
+		InternalCtl:            internalCtl,
+		OpenWrtProxyMode:       proxyMode,
+		RoutingMark:            envIntOrZero("GLASH_ROUTING_MARK"),
+		ForceRedirPort:         envIntOrZero("GLASH_REDIR_PORT"),
+		ForceTProxyPort:        envIntOrZero("GLASH_TPROXY_PORT"),
+		ForceTUNDevice:         strings.TrimSpace(os.Getenv("GLASH_TUN_DEVICE")),
+		DisableTUNAutoRedirect: envBool("GLASH_TUN_NO_AUTO_REDIRECT"),
+		EnsureDNSListen:        strings.TrimSpace(os.Getenv("GLASH_ENSURE_DNS_LISTEN")),
+		LifecycleHook:          strings.TrimSpace(os.Getenv("GLASH_LIFECYCLE_HOOK")),
 	}, version)
 	if err != nil {
 		log.Fatalf("[glashd] 初始化失败: %v", err)
@@ -292,4 +297,22 @@ func envIntOrZero(key string) int {
 		return 0
 	}
 	return v
+}
+
+func envBool(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func isExternallyManagedPkg(v string) bool {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "openwrt-pkg", "merlin-pkg":
+		return true
+	default:
+		return false
+	}
 }

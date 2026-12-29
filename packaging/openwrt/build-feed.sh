@@ -261,6 +261,9 @@ cat > "${OUT_DIR}/index.html" <<EOF
     code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; background:var(--code-bg); padding:2px 6px; border-radius:6px; }
     pre code { background:none; padding:0; }
     .pill { display:inline-block; font-size:12px; font-weight:600; color:var(--accent); border:1px solid var(--line); border-radius:999px; padding:2px 10px; margin-bottom:12px; }
+    .btn { cursor:pointer; background:var(--accent); color:#fff; border:none; border-radius:8px; padding:7px 14px; font-size:13px; font-weight:600; }
+    .btn:hover { opacity:0.9; }
+    .row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:8px; }
     a { color:var(--accent); text-decoration:none; }
     a:hover { text-decoration:underline; }
   </style>
@@ -276,7 +279,20 @@ cat > "${OUT_DIR}/index.html" <<EOF
     </div>
 
     <div class="card">
-      <h2>1. 一键添加软件源（自动识别 opkg / apk 与架构）</h2>
+      <div class="row">
+        <h2 style="margin:0;">小白强烈推荐：复制 Prompt 让 AI Agent 帮你全自动安装</h2>
+        <button class="btn" id="copy-prompt" type="button">一键复制 Prompt</button>
+      </div>
+      <p>直接粘贴给 <strong>Claude Code / Codex / Antigravity / Cursor / OpenClaw</strong> 等 AI Agent，自动检测架构与冲突插件、零断网安装并验收：</p>
+      <pre><code id="agent-prompt">请通过 SSH 帮我在 OpenWrt 路由器（&lt;填写 root@192.168.1.1&gt;）上安装开源代理控制中心 glash（https://github.com/gangz1o/clash4docker）：
+1. 先只读体检：检查 /etc/openwrt_release、fw4 (nft)、架构（25.12+ 读 /etc/apk/arch，24.10 及以前跑 opkg print-architecture）、内存/闪存、/dev/net/tun，以及是否已装 OpenClash / PassWall / Nikki / HomeProxy（若有冲突先汇报并等我确认）。
+2. 优先运行官方签名源 curl -fsSL ${FEED_URL}/feed.sh | sh（无 curl 用 uclient-fetch -qO-），然后安装 opkg install luci-app-glash（22.03–24.10）或 apk add luci-app-glash（25.12+）；若不可达则用 GITHUB_MIRROR=https://ghfast.top 回退执行 install-openwrt.sh。
+3. 严守零断网原则：安装后保持 proxy.mode=off 与 dns_mode=none，不要在导入订阅前劫持防火墙或修改 dnsmasq。
+4. 验证 ubus call luci.glash status 与 :9090/healthz 正常后，把 LuCI 入口与原生面板地址发给我，并指导我导入订阅后开启 TUN/TProxy。</code></pre>
+    </div>
+
+    <div class="card">
+      <h2>1. 手动一键添加软件源（自动识别 opkg / apk 与架构）</h2>
       <pre><code>curl -fsSL ${FEED_URL}/feed.sh | sh</code></pre>
       <p>如已安装 <code>uclient-fetch</code> 且无 <code>curl</code>：</p>
       <pre><code>uclient-fetch -qO- ${FEED_URL}/feed.sh | sh</code></pre>
@@ -300,6 +316,16 @@ apk add luci-app-glash</code></pre>
       </p>
     </div>
   </main>
+  <script>
+    document.getElementById('copy-prompt').addEventListener('click', function () {
+      var text = document.getElementById('agent-prompt').innerText;
+      var btn = this;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = '已复制 ✓';
+        setTimeout(function () { btn.textContent = '一键复制 Prompt'; }, 2000);
+      });
+    });
+  </script>
 </body>
 </html>
 EOF

@@ -36,18 +36,20 @@ const (
 )
 
 type Options struct {
-	ConfigDir        string
-	GeodataDir       string
-	HooksDir         string
-	MihomoBin        string
-	PIDFile          string
-	InternalCtl      string
-	OpenWrtProxyMode string
-	RoutingMark      int
-	ForceTProxyPort  int
-	ForceTUNDevice   string
-	EnsureDNSListen  string
-	LifecycleHook    string
+	ConfigDir              string
+	GeodataDir             string
+	HooksDir               string
+	MihomoBin              string
+	PIDFile                string
+	InternalCtl            string
+	OpenWrtProxyMode       string
+	RoutingMark            int
+	ForceRedirPort         int
+	ForceTProxyPort        int
+	ForceTUNDevice         string
+	DisableTUNAutoRedirect bool
+	EnsureDNSListen        string
+	LifecycleHook          string
 }
 
 type Overview struct {
@@ -604,8 +606,10 @@ func (s *Service) Shutdown() {
 func (s *Service) hasOpenWrtCompilerOverrides() bool {
 	return strings.TrimSpace(s.opts.OpenWrtProxyMode) != "" ||
 		s.opts.RoutingMark > 0 ||
+		s.opts.ForceRedirPort > 0 ||
 		s.opts.ForceTProxyPort > 0 ||
 		strings.TrimSpace(s.opts.ForceTUNDevice) != "" ||
+		s.opts.DisableTUNAutoRedirect ||
 		strings.TrimSpace(s.opts.EnsureDNSListen) != ""
 }
 

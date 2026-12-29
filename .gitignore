@@ -20,7 +20,8 @@ web/dist/
 internal/api/webdist/*
 !internal/api/webdist/index.html
 
-# Release & OpenWrt packaging outputs
+# Release & router packaging outputs
 dist-release/
 dist-openwrt/
 dist-feed/
+dist-merlin/

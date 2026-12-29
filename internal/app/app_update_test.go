@@ -247,3 +247,25 @@ func TestOpenWrtManagedBlocksSelfUpdate(t *testing.T) {
 		t.Fatal("expected UpgradeApp error under openwrt-pkg")
 	}
 }
+
+func TestMerlinManagedBlocksSelfUpdate(t *testing.T) {
+	t.Setenv("GLASH_MANAGED_BY", "merlin-pkg")
+	cfgDir := t.TempDir()
+	svc, err := NewService(Options{
+		ConfigDir: cfgDir,
+		MihomoBin: "/nonexistent-mihomo",
+	}, "3.5.0")
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	info := svc.buildAppUpdateInfo(selfupdate.ReleaseInfo{
+		TagName:     "v9.9.9",
+		DownloadURL: "https://example.com/glashd.gz",
+	}, time.Now().UTC())
+	if info.CanUpgrade || !strings.Contains(info.UpgradeBlocked, "梅林") {
+		t.Fatalf("expected self-update blocked under merlin-pkg, got %+v", info)
+	}
+	if _, err := svc.UpgradeApp(context.Background()); err == nil {
+		t.Fatal("expected UpgradeApp error under merlin-pkg")
+	}
+}

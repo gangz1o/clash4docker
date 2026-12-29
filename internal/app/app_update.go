@@ -131,9 +131,9 @@ func (s *Service) buildAppUpdateInfo(rel selfupdate.ReleaseInfo, checkedAt time.
 	blocked := ""
 	platformSupported := selfupdate.ArchSuffix(runtime.GOOS, runtime.GOARCH) != ""
 	switch {
-	case isExternalPkgManaged():
+	case externalPkgManagedReason() != "":
 		canUpgrade = false
-		blocked = "当前由 OpenWrt 软件包管理（opkg/apk），请通过最新 .ipk / .apk 安装包或软件源升级 glash"
+		blocked = externalPkgManagedReason()
 	case s.store.IsReadOnly():
 		canUpgrade = false
 		blocked = "只读挂载模式下无法原地更新控制面，请使用 Watchtower 或 Docker 镜像更新"
@@ -193,23 +193,30 @@ func (s *Service) CheckAppUpdate(ctx context.Context, force bool) (AppUpdateInfo
 	return s.buildAppUpdateInfo(rel, now), nil
 }
 
-func isExternalPkgManaged() bool {
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("GLASH_MANAGED_BY")), "openwrt-pkg") {
-		return true
+func externalPkgManagedReason() string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLASH_MANAGED_BY"))) {
+	case "openwrt-pkg":
+		return "当前由 OpenWrt 软件包管理（opkg/apk），请通过最新 .ipk / .apk 安装包或软件源升级 glash"
+	case "merlin-pkg":
+		return "当前由梅林 Koolcenter 软件中心管理，请通过最新离线安装包 (.tar.gz) 覆盖安装升级 glash"
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLASH_DISABLE_SELF_UPDATE"))) {
 	case "1", "true", "yes", "on":
-		return true
+		return "当前环境已禁用在线自更新，请通过外部包管理器或离线安装包升级 glash"
 	default:
-		return false
+		return ""
 	}
+}
+
+func isExternalPkgManaged() bool {
+	return externalPkgManagedReason() != ""
 }
 
 // UpgradeApp downloads and verifies the latest glashd binary, stages it atomically with a crash-guard
 // rollback marker, and triggers an in-place graceful restart after returning to the caller.
 func (s *Service) UpgradeApp(ctx context.Context) (AppUpgradeResult, error) {
-	if isExternalPkgManaged() {
-		return AppUpgradeResult{}, errors.New("当前由 OpenWrt 软件包管理（opkg/apk），请通过最新 .ipk / .apk 安装包或软件源升级 glash")
+	if reason := externalPkgManagedReason(); reason != "" {
+		return AppUpgradeResult{}, errors.New(reason)
 	}
 	if s.store.IsReadOnly() {
 		return AppUpgradeResult{}, errors.New("只读挂载模式下无法在线自更新 glashd")

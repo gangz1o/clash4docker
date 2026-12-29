@@ -488,4 +488,51 @@ rules:
 	if tunMap["enable"] != true || tunMap["device"] != "glash0" || tunMap["stack"] != "system" || tunMap["auto-redirect"] != false {
 		t.Fatalf("unexpected tun config in OpenWrt TUN mode: %+v", tunMap)
 	}
+
+	// 3. Merlin redir-tproxy mode: forces redir-port + tproxy-port + routing-mark and disables TUN.
+	outRedir, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults:  true,
+		SkipMihomoTest:  true,
+		ProxyMode:       "redir-tproxy",
+		RoutingMark:     255,
+		ForceRedirPort:  7893,
+		ForceTProxyPort: 7894,
+		EnsureDNSListen: ":1053",
+	})
+	if err != nil {
+		t.Fatalf("Compile redir-tproxy failed: %v", err)
+	}
+	var parsedRedir map[string]any
+	if err := yaml.Unmarshal(outRedir, &parsedRedir); err != nil {
+		t.Fatalf("unmarshal redir-tproxy failed: %v", err)
+	}
+	if parsedRedir["routing-mark"] != 255 || parsedRedir["redir-port"] != 7893 || parsedRedir["tproxy-port"] != 7894 {
+		t.Fatalf("expected routing-mark=255 redir-port=7893 tproxy-port=7894, got %v/%v/%v",
+			parsedRedir["routing-mark"], parsedRedir["redir-port"], parsedRedir["tproxy-port"])
+	}
+	if tunR := parsedRedir["tun"].(map[string]any); tunR["enable"] != false {
+		t.Fatalf("expected tun.enable=false in redir-tproxy mode, got %+v", tunR)
+	}
+
+	// 4. Merlin TUN mode with DisableTUNAutoRedirect: overrides default auto-redirect=true -> false.
+	outMerlinTUN, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults:         true,
+		SkipMihomoTest:         true,
+		ProxyMode:              "tun",
+		RoutingMark:            255,
+		ForceTUNDevice:         "glash0",
+		DisableTUNAutoRedirect: true,
+		EnsureDNSListen:        ":1053",
+	})
+	if err != nil {
+		t.Fatalf("Compile merlin tun failed: %v", err)
+	}
+	var parsedMTUN map[string]any
+	if err := yaml.Unmarshal(outMerlinTUN, &parsedMTUN); err != nil {
+		t.Fatalf("unmarshal merlin tun failed: %v", err)
+	}
+	mtun := parsedMTUN["tun"].(map[string]any)
+	if mtun["enable"] != true || mtun["device"] != "glash0" || mtun["auto-redirect"] != false {
+		t.Fatalf("expected auto-redirect=false on Merlin TUN, got %+v", mtun)
+	}
 }

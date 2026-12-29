@@ -23,12 +23,14 @@ type Options struct {
 	SkipMihomoTest      bool
 	EnableProbeListener bool
 	ProbePort           int
-	// Optional host-managed transparent gateway constraints (used by OpenWrt plugin).
-	ProxyMode       string // "" | "off" | "tun" | "tproxy"
-	RoutingMark     int    // Mihomo outbound routing-mark (e.g. 255) for nftables loop prevention
-	ForceTProxyPort int    // Ensures tproxy-port matches nftables TProxy target
-	ForceTUNDevice  string // Ensures TUN interface name matches fw4 allow rules (e.g. glash0)
-	EnsureDNSListen string // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
+	// Optional host-managed transparent gateway constraints (used by OpenWrt / Merlin plugins).
+	ProxyMode              string // "" | "off" | "tun" | "tproxy" | "redir" | "redir-tproxy"
+	RoutingMark            int    // Mihomo outbound routing-mark (e.g. 255) for iptables/nftables loop prevention
+	ForceRedirPort         int    // Ensures redir-port matches iptables REDIRECT target
+	ForceTProxyPort        int    // Ensures tproxy-port matches iptables/nftables TProxy target
+	ForceTUNDevice         string // Ensures TUN interface name matches firewall allow rules (e.g. glash0)
+	DisableTUNAutoRedirect bool   // Forces tun.auto-redirect=false on iptables-only kernels (e.g. Asuswrt-Merlin)
+	EnsureDNSListen        string // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
 }
 
 type Compiler struct{}
@@ -422,13 +424,18 @@ func applyGatewayConstraints(root *yaml.Node, s config.Settings, opts Options) e
 			return err
 		}
 	}
+	if opts.ForceRedirPort > 0 {
+		if err := setMapScalar(root, "redir-port", opts.ForceRedirPort); err != nil {
+			return err
+		}
+	}
 	if opts.ForceTProxyPort > 0 {
 		if err := setMapScalar(root, "tproxy-port", opts.ForceTProxyPort); err != nil {
 			return err
 		}
 	}
 	switch strings.ToLower(strings.TrimSpace(opts.ProxyMode)) {
-	case "tproxy":
+	case "tproxy", "redir", "redir-tproxy":
 		if err := setMapScalar(root, "tun", map[string]any{"enable": false}); err != nil {
 			return err
 		}
@@ -439,6 +446,9 @@ func applyGatewayConstraints(root *yaml.Node, s config.Settings, opts Options) e
 		}
 		tunSettings.Managed = true
 		tunSettings.Enable = true
+		if opts.DisableTUNAutoRedirect {
+			tunSettings.AutoRedirect = false
+		}
 		if dev := strings.TrimSpace(opts.ForceTUNDevice); dev != "" {
 			tunSettings.Device = dev
 		}
