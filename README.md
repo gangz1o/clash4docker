@@ -234,19 +234,21 @@ sudo bash scripts/install-linux.sh --uninstall
 
 ### 方式四：OpenWrt 22.03+ 插件（`glash` + `luci-app-glash`）
 
-提供面向 OpenWrt 22.03 / 23.05 / 24.10 / 25.12+（`fw4` nftables + LuCI2）的双包插件，同时支持 `.ipk`（`opkg`）与 OpenWrt 25.12+ `.apk`（APKv3），建议路由器内存 ≥ 256MB、可用存储 ≥ 100MB：
+提供面向 OpenWrt 22.03 / 23.05 / 24.10 / 25.12+（`fw4` nftables + LuCI2）的双包插件与**官方签名软件源**（同时支持 `opkg` `.ipk` 与 OpenWrt 25.12+ `apk` `.apk`），建议路由器内存 ≥ 256MB、可用存储 ≥ 100MB：
 
 ```sh
-# 一键在线安装（自动识别 opkg/apk 与 x86_64 / aarch64 / armv7 架构）
-curl -fsSL https://raw.githubusercontent.com/gangz1o/clash4docker/master/packaging/openwrt/install-openwrt.sh | sh
+# 推荐：一键添加官方签名软件源（之后可在 LuCI「系统 → 软件包」搜索 luci-app-glash 安装与升级）
+curl -fsSL https://gangz1o.github.io/clash4docker/feed.sh | sh
+opkg install luci-app-glash   # OpenWrt 22.03-24.10
+# apk add luci-app-glash      # OpenWrt 25.12+（完整签名，无需 --allow-untrusted）
 
-# 国内环境可使用 GitHub 加速镜像
+# 或使用国内 GitHub 镜像单次脚本安装：
 GITHUB_MIRROR=https://ghfast.top sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/gangz1o/clash4docker/master/packaging/openwrt/install-openwrt.sh)"
 ```
 
-也可从 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 手动下载 `.ipk`（`opkg install`）或 `.apk`（`apk add --allow-untrusted`）安装。安装后进入 LuCI **「服务 → Glash」** 即可使用：默认 `proxy.mode=off` 零断网首启，完成订阅导入后再一键切换 **TUN** 或 **TProxy** 透明代理与 **`dnsmasq` 上游转发**。
+安装后进入 LuCI **「服务 → Glash」** 即可使用：默认 `proxy.mode=off` 零断网首启，完成订阅导入后再一键切换 **TUN** 或 **TProxy** 透明代理与 **`dnsmasq` 上游转发**。
 
-完整配置指引、本地构建 `.ipk`/`.apk` 与源码编入 OpenWrt 固件说明见 [`packaging/openwrt/README.md`](./packaging/openwrt/README.md)。
+完整配置指引、官方软件源页（[gangz1o.github.io/clash4docker](https://gangz1o.github.io/clash4docker/)）、本地构建与源码编入固件说明见 [`packaging/openwrt/README.md`](./packaging/openwrt/README.md)。
 
 ### 方式五：Docker Run / 本地只读单文件模式（`:ro`）
 

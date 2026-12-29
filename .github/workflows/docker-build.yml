@@ -208,14 +208,25 @@ jobs:
       - name: Build OpenWrt .ipk and .apk packages
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
+          OPENWRT_APK_KEY: ${{ secrets.OPENWRT_APK_KEY }}
         run: |
           set -eu
           NEW_VERSION="${RELEASE_TAG#v}"
+          KEY_DIR="$(mktemp -d)"
+          trap 'rm -rf "${KEY_DIR}"' EXIT
+          APK_KEY_ARGS=""
+          if [ -n "${OPENWRT_APK_KEY}" ]; then
+            printf '%s\n' "${OPENWRT_APK_KEY}" > "${KEY_DIR}/apk-signing.pem"
+            chmod 0600 "${KEY_DIR}/apk-signing.pem"
+            APK_KEY_ARGS="--apk-sign-key ${KEY_DIR}/apk-signing.pem"
+          fi
+          # shellcheck disable=SC2086
           bash packaging/openwrt/build-packages.sh \
             --version "${NEW_VERSION}" \
             --bin-dir dist-release \
             --out-dir dist-openwrt \
-            --format all
+            --format all \
+            ${APK_KEY_ARGS}
 
       - name: Verify generated OpenWrt .ipk and .apk artifacts
         run: |

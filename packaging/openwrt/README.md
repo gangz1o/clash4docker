@@ -8,12 +8,28 @@
 ## 硬件与系统要求
 
 - **OpenWrt 版本**：22.03+（需使用 `firewall4` / `nftables`，同时支持旧版 `opkg` `.ipk` 与 25.12+ `apk` `.apk`）
-- **CPU 架构**：`x86_64`、`aarch64_generic`、`aarch64_cortex-a53`、`aarch64_cortex-a72`、`arm_cortex-a7_neon-vfpv4`（其他 `aarch64_*` / `arm_cortex-a*` 也可直接运行）
+- **CPU 架构**：`x86_64`、`aarch64_generic`、`aarch64_cortex-a53`、`aarch64_cortex-a72`、`aarch64_cortex-a76`、`arm_cortex-a7_neon-vfpv4`（其他 `aarch64_*` / `arm_cortex-a*` 也可直接运行）
 - **建议配置**：内存 **≥ 256MB**（推荐 ≥ 512MB），可用存储 **≥ 100MB**
 
 ## 安装方式
 
-### 方式一：一键在线安装（自动识别 `opkg` / `apk` 与架构）
+### 方式一：添加官方签名软件源（最推荐 · 支持 LuCI 软件包直接搜索安装与升级）
+
+添加官方软件源（托管于 `https://gangz1o.github.io/clash4docker/`，支持 `opkg` `usign` 签名与 OpenWrt 25.12+ `apk` ECDSA 签名）：
+
+```sh
+# 1. 一键导入公钥并配置软件源（自动识别 opkg/apk 与架构）
+curl -fsSL https://gangz1o.github.io/clash4docker/feed.sh | sh
+# 如无 curl 可用：uclient-fetch -qO- https://gangz1o.github.io/clash4docker/feed.sh | sh
+
+# 2. 在 LuCI「系统 → 软件包」搜索 luci-app-glash 安装，或命令行安装：
+opkg install luci-app-glash   # OpenWrt 22.03 / 23.05 / 24.10
+apk add luci-app-glash        # OpenWrt 25.12+（已完整签名，无需 --allow-untrusted）
+```
+
+> 后续发新版本时，在 LuCI「系统 → 软件包」点击「更新列表 → 升级」即可自动升级；如需移除软件源，执行 `curl -fsSL https://gangz1o.github.io/clash4docker/feed.sh | sh -s -- --remove`。
+
+### 方式二：单次一键脚本安装（适合不添加长期软件源或使用 GitHub 加速镜像）
 
 ```sh
 # 直连 GitHub
@@ -23,7 +39,7 @@ curl -fsSL https://raw.githubusercontent.com/gangz1o/clash4docker/master/packagi
 GITHUB_MIRROR=https://ghfast.top sh -c "$(curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/gangz1o/clash4docker/master/packaging/openwrt/install-openwrt.sh)"
 ```
 
-### 方式二：手动下载 Release 安装包
+### 方式三：手动下载 Release 安装包（或 iStore 手动安装）
 
 从 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases) 下载对应架构的核心包与界面包：
 
@@ -37,8 +53,9 @@ GITHUB_MIRROR=https://ghfast.top sh -c "$(curl -fsSL https://ghfast.top/https://
   apk update
   apk add --allow-untrusted ./glash-<ver>-r1-<arch>.apk ./luci-app-glash-<ver>-r1-noarch.apk
   ```
+- **iStoreOS**：在 iStore 商店右上角点击「手动安装」，依次上传两个 `.ipk` 即可。
 
-### 方式三：集成到 OpenWrt / ImmortalWrt 源码编译
+### 方式四：集成到 OpenWrt / ImmortalWrt 源码编译
 
 `packaging/openwrt/glash` 与 `packaging/openwrt/luci-app-glash` 均包含标准 OpenWrt `Makefile`，可直接复制到源码树的 `package/` 目录，在 `make menuconfig` 中勾选 `LuCI → Applications → luci-app-glash` 编入固件。
 

@@ -86,7 +86,7 @@ fi
 RESOLVED_ARCH="$OW_ARCH"
 FORCE_ARCH=0
 case "$OW_ARCH" in
-	x86_64|aarch64_generic|aarch64_cortex-a53|aarch64_cortex-a72|arm_cortex-a7_neon-vfpv4)
+	x86_64|aarch64_generic|aarch64_cortex-a53|aarch64_cortex-a72|aarch64_cortex-a76|arm_cortex-a7_neon-vfpv4)
 		;;
 	aarch64_*)
 		RESOLVED_ARCH="aarch64_generic"

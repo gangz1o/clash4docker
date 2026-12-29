@@ -206,6 +206,7 @@ jobs:
         run: |
           set -eu
           for f in \
+            packaging/openwrt/feed.sh \
             packaging/openwrt/install-openwrt.sh \
             packaging/openwrt/glash/files/etc/init.d/glash \
             packaging/openwrt/glash/files/etc/hotplug.d/iface/99-glash \
@@ -215,6 +216,7 @@ jobs:
             sh -n "$f"
           done
           bash -n packaging/openwrt/build-packages.sh
+          bash -n packaging/openwrt/build-feed.sh
           for j in \
             packaging/openwrt/luci-app-glash/root/usr/share/luci/menu.d/luci-app-glash.json \
             packaging/openwrt/luci-app-glash/root/usr/share/rpcd/acl.d/luci-app-glash.json; do

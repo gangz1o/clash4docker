@@ -11,8 +11,9 @@ set -Eeuo pipefail
 #   --version <ver>       Package version without leading 'v' (default: read from cmd/glashd/main.go)
 #   --release <num>       Package release number (default: 1)
 #   --arches <csv>        Comma-separated OpenWrt target arches
-#                         (default: x86_64,aarch64_generic,aarch64_cortex-a53,aarch64_cortex-a72,arm_cortex-a7_neon-vfpv4)
+#                         (default: x86_64,aarch64_generic,aarch64_cortex-a53,aarch64_cortex-a72,aarch64_cortex-a76,arm_cortex-a7_neon-vfpv4)
 #   --format <fmt>        ipk | apk | all (default: all)
+#   --apk-sign-key <file> Optional PEM private key to sign generated .apk packages
 #   --bin-dir <dir>       Optional directory containing prebuilt glashd-linux-{amd64,arm64,armv7} binaries
 #   --skip-web            Skip building web UI (use existing internal/api/webdist)
 #   --out-dir <dir>       Output directory (default: dist-openwrt)
@@ -22,8 +23,9 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 VERSION=""
 RELEASE="1"
-ARCHES="x86_64,aarch64_generic,aarch64_cortex-a53,aarch64_cortex-a72,arm_cortex-a7_neon-vfpv4"
+ARCHES="x86_64,aarch64_generic,aarch64_cortex-a53,aarch64_cortex-a72,aarch64_cortex-a76,arm_cortex-a7_neon-vfpv4"
 FORMAT="all"
+APK_SIGN_KEY=""
 BIN_DIR=""
 SKIP_WEB=false
 OUT_DIR="${REPO_ROOT}/dist-openwrt"
@@ -35,6 +37,7 @@ while [[ $# -gt 0 ]]; do
     --release) RELEASE="$2"; shift 2 ;;
     --arches) ARCHES="$2"; shift 2 ;;
     --format) FORMAT="$2"; shift 2 ;;
+    --apk-sign-key) APK_SIGN_KEY="$2"; shift 2 ;;
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
     --skip-web) SKIP_WEB=true; shift ;;
     --out-dir) OUT_DIR="$2"; shift 2 ;;
@@ -109,6 +112,9 @@ mkdir -p "${OUT_DIR}" "${WORK_DIR}/bins" "${WORK_DIR}/scripts"
 OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 if [[ -n "${BIN_DIR}" ]]; then
   BIN_DIR="$(cd "${BIN_DIR}" && pwd)"
+fi
+if [[ -n "${APK_SIGN_KEY}" ]]; then
+  APK_SIGN_KEY="$(cd "$(dirname "${APK_SIGN_KEY}")" && pwd)/$(basename "${APK_SIGN_KEY}")"
 fi
 
 # Determine which Go architectures are needed.
@@ -355,6 +361,12 @@ run_apk_mkpkg_batch() {
 APK_BATCH_DIR="${WORK_DIR}/apk-batch"
 mkdir -p "${APK_BATCH_DIR}/roots" "${APK_BATCH_DIR}/scripts"
 cp "${WORK_DIR}/scripts/"* "${APK_BATCH_DIR}/scripts/"
+APK_SIGN_FLAG=""
+if [[ -n "${APK_SIGN_KEY}" ]]; then
+  cp "${APK_SIGN_KEY}" "${APK_BATCH_DIR}/apk-signing.pem"
+  chmod 0600 "${APK_BATCH_DIR}/apk-signing.pem"
+  APK_SIGN_FLAG=' --sign-key "${WORK}/apk-signing.pem"'
+fi
 
 cat > "${APK_BATCH_DIR}/run-mkpkg.sh" <<'EOF'
 #!/bin/sh
@@ -379,7 +391,7 @@ queue_apk() {
   cp -R "${root_dir}" "${APK_BATCH_DIR}/${rel_root}"
 
   {
-    printf 'apk mkpkg --xattrs=no --files "${WORK}/%s"' "${rel_root}"
+    printf 'apk mkpkg --xattrs=no%s --files "${WORK}/%s"' "${APK_SIGN_FLAG}" "${rel_root}"
     printf ' --info "name:%s"' "${pkg_name}"
     printf ' --info "version:%s-r%s"' "${VERSION}" "${RELEASE}"
     printf ' --info "arch:%s"' "${pkg_arch}"

@@ -1,0 +1,152 @@
+name: Deploy Signed OpenWrt Feed to GitHub Pages
+
+on:
+  workflow_run:
+    workflows:
+      - Build and Push Docker Image on Release
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to OpenWrt Feed (defaults to latest release)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: openwrt-pages
+  cancel-in-progress: false
+
+jobs:
+  build-feed:
+    name: Build signed opkg & apk Feed
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Resolve target release tag
+        id: rel
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -eu
+          TAG="${INPUT_TAG}"
+          if [ -z "${TAG}" ]; then
+            TAG="$(gh release view --json tagName --jq '.tagName')"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${VER}" >> "${GITHUB_OUTPUT}"
+          echo "Publishing OpenWrt Feed for ${TAG} (version ${VER})"
+
+      - name: Download prebuilt glashd binaries from GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: |
+          set -eu
+          mkdir -p dist-release
+          gh release download "${TAG}" \
+            --pattern "glashd-linux-*.gz" \
+            --dir dist-release
+          ls -lh dist-release
+
+      - name: Build signed .ipk/.apk packages and signed opkg+apk Feed
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+          OPENWRT_USIGN_KEY: ${{ secrets.OPENWRT_USIGN_KEY }}
+          OPENWRT_APK_KEY: ${{ secrets.OPENWRT_APK_KEY }}
+        run: |
+          set -eu
+          KEY_DIR="$(mktemp -d)"
+          trap 'rm -rf "${KEY_DIR}"' EXIT
+
+          APK_KEY_ARGS=""
+          FEED_APK_ARGS=""
+          if [ -n "${OPENWRT_APK_KEY}" ]; then
+            printf '%s\n' "${OPENWRT_APK_KEY}" > "${KEY_DIR}/apk-signing.pem"
+            chmod 0600 "${KEY_DIR}/apk-signing.pem"
+            APK_KEY_ARGS="--apk-sign-key ${KEY_DIR}/apk-signing.pem"
+            FEED_APK_ARGS="--apk-sign-key ${KEY_DIR}/apk-signing.pem"
+          fi
+
+          FEED_USIGN_ARGS=""
+          if [ -n "${OPENWRT_USIGN_KEY}" ]; then
+            printf '%s\n' "${OPENWRT_USIGN_KEY}" > "${KEY_DIR}/key-build"
+            chmod 0600 "${KEY_DIR}/key-build"
+            FEED_USIGN_ARGS="--usign-key ${KEY_DIR}/key-build"
+          fi
+
+          # shellcheck disable=SC2086
+          bash packaging/openwrt/build-packages.sh \
+            --version "${VERSION}" \
+            --bin-dir dist-release \
+            --out-dir dist-openwrt \
+            --format all \
+            ${APK_KEY_ARGS}
+
+          # shellcheck disable=SC2086
+          bash packaging/openwrt/build-feed.sh \
+            --pkg-dir dist-openwrt \
+            --out-dir dist-feed \
+            --version "${VERSION}" \
+            --feed-url "https://gangz1o.github.io/clash4docker" \
+            ${FEED_USIGN_ARGS} \
+            ${FEED_APK_ARGS}
+
+      - name: Verify signed Feed signatures and indexes
+        run: |
+          set -eu
+          test -s dist-feed/index.html
+          test -s dist-feed/feed.sh
+          test -s dist-feed/key-build.pub
+          test -s dist-feed/public-key.pem
+
+          # Verify every opkg Packages.sig against public key-build.pub
+          docker run --rm -v "${PWD}/dist-feed:/feed:ro" openwrt/rootfs:x86-64-openwrt-24.10 sh -c '
+            set -eu
+            for p in /feed/opkg/*/Packages; do
+              usign -V -m "$p" -p /feed/key-build.pub -x "${p}.sig"
+            done
+            echo "All opkg Packages.sig verified!"
+          '
+
+          # Verify every apk packages.adb index
+          docker run --rm -v "${PWD}/dist-feed:/feed:ro" alpine:edge sh -c '
+            set -eu
+            for idx in /feed/apk/*/packages.adb; do
+              apk adbdump "$idx" | grep -q "luci-app-glash"
+            done
+            echo "All apk packages.adb verified!"
+          '
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist-feed
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs:
+      - build-feed
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
