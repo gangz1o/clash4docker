@@ -28,9 +28,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/overview-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screenshots/overview-light.png" />
-    <img src="./docs/assets/screenshots/overview-light.png" alt="glash 控制台概览、3D 全球路由雷达与双栈出口纯净度（自动适配浅色与深色模式）" width="100%" />
+    <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/hero-overview-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screenshots/hero-overview-light.png" />
+    <img src="./docs/assets/screenshots/hero-overview-light.png" alt="glash 控制台概览、3D 全球路由雷达与双栈出口纯净度（自动适配浅色与深色模式）" width="100%" />
   </picture>
 </p>
 
@@ -88,7 +88,7 @@
 
 ---
 
-### 🧩 3. 插件商店 & 社区插件联盟（MoviePilot 风格）
+### 🧩 3. 插件商店 & 社区插件联盟
 
 内置官方与社区 <a href="https://github.com/gangz1o/glash-plugins"><b>glash-plugins</b></a> 插件生态，支持一键安装、在线升级、可视化表单配置与 Goja 沙箱隔离运行。
 
@@ -120,7 +120,7 @@
 - **全平台一套代码**：覆盖 **Docker / NAS、原生 Linux、OpenWrt（`.ipk/.apk` 官方签名源）与华硕梅林（免 U 盘内存盘模式）**；支持 **Official + Smart (LightGBM)** 双内核、**多机场本地融合**、**`mihomo -t` 预检 + 10 份快照回滚**、**免 `docker.sock` 面板内热更新**与 5 通道告警。
 
 <p align="center">
-  <img src="./docs/assets/screenshots/proxies-autoswitch.png" alt="glash 延迟与 IP 风控智能选路评分榜" width="100%" />
+  <img src="./docs/assets/screenshots/feature-autoswitch.png" alt="glash 延迟与 IP 风控智能选路评分榜" width="100%" />
 </p>
 
 <details>
@@ -354,21 +354,21 @@ sudo bash scripts/install-linux.sh --variant official   # Smart 内核改为 --v
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/overview-radar-2d.png" alt="2D 世界地图路由雷达与活跃地理链路" /><br/>
+      <img src="./docs/assets/screenshots/gallery-radar-2d.png" alt="2D 世界地图路由雷达与活跃地理链路" /><br/>
       <sub><b>🗺️ 2D 全球路由雷达与跨国活跃流量链路追踪</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/proxies-groups.png" alt="双列代理策略组与国旗徽章" /><br/>
+      <img src="./docs/assets/screenshots/gallery-proxies-groups.png" alt="双列代理策略组与国旗徽章" /><br/>
       <sub><b>🧩 默认双列策略组（支持单/双列切换）、Smart 组与在线编辑</b></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/devices-telemetry.png" alt="局域网设备与历史流量统计" /><br/>
+      <img src="./docs/assets/screenshots/gallery-devices.png" alt="局域网设备与历史流量统计" /><br/>
       <sub><b>📊 局域网设备持久化流量统计、别名备注与单设备一键分流</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/settings-maintenance.png" alt="双栏设置页与免 docker.sock 面板内热更新" /><br/>
+      <img src="./docs/assets/screenshots/gallery-maintenance.png" alt="双栏设置页与免 docker.sock 面板内热更新" /><br/>
       <sub><b>🔄 双栏设置页 · 免 docker.sock 面板热更新、Smart 内核与定时任务</b></sub>
     </td>
   </tr>
