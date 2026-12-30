@@ -93,6 +93,7 @@ type BackendSummary struct {
 }
 
 type SetupRequest struct {
+	Skip          bool   `json:"skip"`
 	Secret        string `json:"secret"`
 	ProfileName   string `json:"profileName"`
 	ProfileType   string `json:"profileType"` // subscription | local
@@ -101,7 +102,7 @@ type SetupRequest struct {
 	UserAgent     string `json:"userAgent"`
 	ExternalProxy string `json:"externalProxy"`
 	RawYAML       string `json:"rawYaml"`
-	AllowLAN      bool   `json:"allowLan"`
+	AllowLAN      *bool  `json:"allowLan,omitempty"`
 	HTTPPort      int    `json:"httpPort"`
 	SocksPort     int    `json:"socksPort"`
 	MixedPort     int    `json:"mixedPort"`
@@ -156,14 +157,16 @@ type Service struct {
 	// - modeMu: protects appMode reads/writes
 	// - iconMu / deviceMu: protect lightweight metadata writes independently of core apply
 	// - inflightMu: singleflight guard for concurrent long network tasks (sub refresh, geodata, core upgrade)
+	// - geoDownloadMu: serializes GeoData disk writes and on-demand auto-downloads completely outside applyMu
 	// - metaMu: caches parsed runtime YAML summary/ports/auth so /overview polling does zero YAML parsing
-	applyMu    sync.Mutex
-	modeMu     sync.RWMutex
-	iconMu     sync.Mutex
-	deviceMu   sync.Mutex
-	inflightMu sync.Mutex
-	inflight   map[string]bool
-	metaMu     sync.RWMutex
+	applyMu       sync.Mutex
+	modeMu        sync.RWMutex
+	iconMu        sync.Mutex
+	deviceMu      sync.Mutex
+	inflightMu    sync.Mutex
+	inflight      map[string]bool
+	geoDownloadMu sync.Mutex
+	metaMu        sync.RWMutex
 	rtMeta     cachedRuntimeMeta
 
 	diagMu    sync.Mutex
@@ -368,6 +371,7 @@ func (s *Service) Supervisor() *mihomo.Supervisor { return s.supervisor }
 func (s *Service) Audit() *audit.Logger           { return s.audit }
 func (s *Service) InternalCtl() string            { return s.internalCtl }
 func (s *Service) InternalSecret() string         { return s.internalSecret }
+func (s *Service) Version() string                { return s.version }
 
 func (s *Service) AppMode() config.AppMode {
 	s.modeMu.RLock()

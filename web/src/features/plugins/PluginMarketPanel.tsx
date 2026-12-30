@@ -86,8 +86,8 @@ export function PluginMarketPanel({
             compact
             value={query}
             onValueChange={onQueryChange}
-            placeholder="搜索插件名称、功能、作者或标签..."
-            wrapperClassName="flex-1 min-w-[200px]"
+            placeholder="搜索插件、作者或标签..."
+            wrapperClassName="w-full sm:w-auto sm:flex-1 sm:min-w-[200px]"
           />
           <Select
             variant="compact"
@@ -95,7 +95,7 @@ export function PluginMarketPanel({
             onChange={(e) => onRepoFilterChange(e.target.value)}
             options={repoOptions}
             aria-label="筛选插件源"
-            className="w-[155px]"
+            className="flex-1 min-w-[120px] sm:flex-none sm:w-[155px]"
           />
           <Select
             variant="compact"
@@ -103,7 +103,7 @@ export function PluginMarketPanel({
             onChange={(e) => onSortChange(e.target.value as PluginSortBy)}
             options={SORT_OPTIONS}
             aria-label="排序方式"
-            className="w-[125px]"
+            className="flex-1 min-w-[110px] sm:flex-none sm:w-[125px]"
           />
         </div>
 
@@ -122,11 +122,11 @@ export function PluginMarketPanel({
       </Card>
 
       {repoErrors.length > 0 ? (
-        <div className="rounded-card border border-st-warn-bd bg-st-warn-bg px-3.5 py-2.5 flex items-start justify-between gap-3">
+        <div className="rounded-card bg-st-warn-bg px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-start justify-between gap-2.5">
           <div className="flex items-start gap-2 text-xs text-st-warn-tx min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="space-y-0.5 min-w-0">
-              <div className="font-medium">部分插件仓库拉取失败（可在「设置 → 系统维护」配置 GitHub 加速镜像）</div>
+              <div className="font-medium">部分仓库拉取失败</div>
               {repoErrors.map(([rid, msg]) => (
                 <div key={rid} className="opacity-85 break-all">
                   {rid}: {msg}
@@ -136,13 +136,13 @@ export function PluginMarketPanel({
           </div>
           <Button size="xs" variant="secondary" onClick={onOpenRepos} className="shrink-0">
             <Store className="w-3.5 h-3.5" />
-            仓库设置
+            仓库管理
           </Button>
         </div>
       ) : null}
 
       {loading && !market ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
           {[1, 2, 3, 4, 5, 6].map((k) => (
             <Card key={k} className="p-4 space-y-3">
               <div className="flex items-center gap-3">
@@ -159,24 +159,24 @@ export function PluginMarketPanel({
         </div>
       ) : (market?.items?.length ?? 0) === 0 ? (
         <EmptyState
-          title="没有匹配的插件"
-          description="尝试清空搜索词或筛选标签，也可以在「仓库管理」中添加社区联盟插件仓库或刷新索引。"
+          title="无匹配插件"
+          description="尝试调整筛选或刷新索引"
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-center gap-2">
               <Button size="sm" variant="secondary" onClick={onRefresh}>
                 <RefreshCw className="w-3.5 h-3.5" />
-                刷新商店索引
+                刷新索引
               </Button>
               <Button size="sm" variant="primary" onClick={onOpenRepos}>
                 <Store className="w-3.5 h-3.5" />
-                管理仓库源
+                仓库管理
               </Button>
             </div>
           }
         />
       ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
             {visibleItems.map((item) => (
               <PluginMarketCard
                 key={`${item.repoId}:${item.id}`}
@@ -197,7 +197,7 @@ export function PluginMarketPanel({
                 variant="secondary"
                 onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
               >
-                加载更多（剩余 {(market?.items?.length ?? 0) - visibleCount} 个插件）
+                加载更多（剩余 {(market?.items?.length ?? 0) - visibleCount}）
               </Button>
             </div>
           ) : null}

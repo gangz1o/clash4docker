@@ -82,8 +82,8 @@ export function drawFlagPill(ctx: CanvasRenderingContext2D, opts: FlagPillOption
   const w = Math.ceil(padL + iconW + gap + tagW + textW + padR);
 
   const tryPos = (right: boolean, dy: number): LabelRect => ({
-    x: Math.max(8, Math.min(bounds.w - w - 8, right ? x + 10 : x - 10 - w)),
-    y: Math.max(8, Math.min(bounds.h - h - 28, y + dy - h * 0.5)),
+    x: Math.max(12, Math.min(bounds.w - w - 12, right ? x + 10 : x - 10 - w)),
+    y: Math.max(54, Math.min(bounds.h - h - 56, y + dy - h * 0.5)),
     w,
     h,
   });

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -71,6 +72,35 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) allowSetupRequest(w http.ResponseWriter, r *http.Request) bool {
+	if !s.auth.setupTokenRequired() {
+		return true
+	}
+	if ok, retryAfter := s.auth.allowSetupAttempt(r); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
+		writeJSONError(w, http.StatusTooManyRequests, fmt.Sprintf("初始化口令尝试失败次数过多，请在 %d 秒后重试", retryAfter))
+		return false
+	}
+	return true
+}
+
+func (s *Server) verifySetupToken(w http.ResponseWriter, r *http.Request, bodyToken string) bool {
+	if !s.auth.setupTokenRequired() {
+		return true
+	}
+	tok := strings.TrimSpace(bodyToken)
+	if tok == "" {
+		tok = strings.TrimSpace(r.Header.Get("X-Glash-Setup-Token"))
+	}
+	if !s.auth.validateSetupToken(tok) {
+		s.auth.recordSetupFailure(r)
+		writeJSONError(w, http.StatusUnauthorized, "初始化口令（GLASH_SETUP_TOKEN）无效")
+		return false
+	}
+	s.auth.resetSetupFailures(r)
+	return true
+}
+
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -82,6 +112,9 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusUnauthorized, "系统已初始化，请先登录")
 		return
 	}
+	if !initialized && !s.allowSetupRequest(w, r) {
+		return
+	}
 	var req struct {
 		app.SetupRequest
 		SetupToken string `json:"setupToken"`
@@ -90,22 +123,69 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !initialized && s.auth.setupTokenRequired() {
-		tok := strings.TrimSpace(req.SetupToken)
-		if tok == "" {
-			tok = strings.TrimSpace(r.Header.Get("X-Glash-Setup-Token"))
-		}
-		if !s.auth.validateSetupToken(tok) {
-			writeJSONError(w, http.StatusUnauthorized, "初始化口令（GLASH_SETUP_TOKEN）无效")
+	if !initialized && !s.verifySetupToken(w, r, req.SetupToken) {
+		return
+	}
+	var err error
+	if !initialized {
+		err = s.svc.CompleteInitialSetup(r.Context(), req.SetupRequest)
+	} else {
+		err = s.svc.CompleteSetup(r.Context(), req.SetupRequest)
+	}
+	if err != nil {
+		if errors.Is(err, app.ErrAlreadyInitialized) {
+			writeJSONError(w, http.StatusConflict, err.Error())
 			return
 		}
-	}
-	if err := s.svc.CompleteSetup(r.Context(), req.SetupRequest); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if strings.TrimSpace(req.Secret) != "" {
 		s.auth.setSessionCookie(w, r, strings.TrimSpace(req.Secret))
+	}
+	writeJSON(w, http.StatusOK, s.svc.GetOverview())
+}
+
+func (s *Server) handleSetupRestore(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	initialized := s.svc.GetAuthStatus().Initialized
+	if initialized && !s.auth.isAuthenticated(r) {
+		writeJSONError(w, http.StatusUnauthorized, "系统已初始化，请先登录")
+		return
+	}
+	if !initialized && !s.allowSetupRequest(w, r) {
+		return
+	}
+	var req struct {
+		Bundle     app.BackupBundle `json:"bundle"`
+		SetupToken string           `json:"setupToken"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !initialized && !s.verifySetupToken(w, r, req.SetupToken) {
+		return
+	}
+	var err error
+	if !initialized {
+		err = s.svc.ImportSetupBackup(r.Context(), req.Bundle)
+	} else {
+		err = s.svc.ImportBackup(r.Context(), req.Bundle)
+	}
+	if err != nil {
+		if errors.Is(err, app.ErrAlreadyInitialized) {
+			writeJSONError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if secret := strings.TrimSpace(s.svc.ActiveSecret()); secret != "" {
+		s.auth.setSessionCookie(w, r, secret)
 	}
 	writeJSON(w, http.StatusOK, s.svc.GetOverview())
 }

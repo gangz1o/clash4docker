@@ -1,7 +1,7 @@
 import { drawGlobeBackdrop3D } from '@/features/overview/globe/globeBackdrop3d';
 import { drawCountryBorders3D } from '@/features/overview/globe/globeCountriesDraw';
 import { arcColor, beaconColor, drawBeaconCore, drawFlagPill, drawSecondaryFlagPills, makeArcHit, makeBeaconHit, pickBestHit, type HitEntry, type LabelRect } from '@/features/overview/globe/globeDrawUtils';
-import { latLonToVec3, makeTrig3D, sampleGreatCircle3D, type Vec3 } from '@/features/overview/globe/globeProjection';
+import { GLOBE_CAM_DIST, latLonToVec3, makeTrig3D, MAX_ARC_PROJ_SCALE_3D, sampleGreatCircle3D, type Vec3 } from '@/features/overview/globe/globeProjection';
 import { rgba, type GlobePalette } from '@/features/overview/globe/globeTheme';
 import type { HoverTarget, RouteRadarModel } from '@/features/overview/globe/routeTypes';
 import { getSphereLandDots } from '@/features/overview/globe/worldLandMask';
@@ -10,6 +10,7 @@ export interface Render3DInput {
   ctx: CanvasRenderingContext2D;
   width: number;
   height: number;
+  dpr: number;
   yaw: number;
   pitch: number;
   timeSec: number;
@@ -21,7 +22,10 @@ export interface Render3DInput {
 }
 
 const ARC_STEPS = 44;
-const CAM_DIST = 3.1;
+const CAM_DIST = GLOBE_CAM_DIST;
+const SAFE_TOP = 38;
+const SAFE_BOTTOM = 28;
+const SAFE_SIDE = 28;
 
 interface Model3DCache {
   active3D: Vec3[];
@@ -58,19 +62,22 @@ function flushCircleBucket(ctx: CanvasRenderingContext2D, buf: number[], fillSty
 }
 
 export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
-  const { ctx, width, height, yaw, pitch, timeSec, reducedMotion, palette: p, model, activeRouteId, pointer } = input;
+  const { ctx, width, height, dpr, yaw, pitch, timeSec, reducedMotion, palette: p, model, activeRouteId, pointer } = input;
   const cx = width * 0.5;
-  const cy = height * 0.53;
-  const radius = Math.min(width * 0.32, height * 0.388);
+  const cy = height * 0.515;
+  const maxExtentY = Math.min(cy - SAFE_TOP, height - SAFE_BOTTOM - cy);
+  const maxExtentX = width * 0.5 - SAFE_SIDE;
+  const radius = Math.min(maxExtentX, maxExtentY) / MAX_ARC_PROJ_SCALE_3D;
   if (radius < 30) return null;
 
   const trig = makeTrig3D(yaw, pitch);
   const { cy: cosY, sy: sinY, cp: cosP, sp: sinP } = trig;
+  const collectHits = pointer !== null;
   const hits: HitEntry[] = [];
   const cached = getModel3DCache(model);
 
   // 1. Atmospheric halo, ocean silhouette, horizon rim & precomputed graticule.
-  drawGlobeBackdrop3D(ctx, cx, cy, radius, trig, p);
+  drawGlobeBackdrop3D(ctx, cx, cy, radius, dpr, trig, p);
 
   // 2. Zero-alloc inline scalar pixel-dot continents (7 batched fill() calls).
   for (let b = 0; b < 7; b++) dotBuckets[b].length = 0;
@@ -96,14 +103,14 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
       const b = active3D[j];
       if (d.x * b.x + d.y * b.y + d.z * b.z > 0.992) { near = true; break; }
     }
-    const r = (d.coastal ? 0.96 : 0.8) * (0.76 + depth * 0.36) * scale;
+    const r = (d.coastal ? 0.98 : 0.82) * (0.76 + depth * 0.36) * scale;
     const idx = near ? 6 : d.coastal ? (depth > 0.5 ? 5 : 4) : depth > 0.66 ? 3 : depth > 0.33 ? 2 : 1;
     dotBuckets[idx].push(sx, sy, r);
   }
 
   const backBuf = dotBuckets[0];
   if (backBuf.length > 0) {
-    ctx.fillStyle = rgba(p.dotBack, p.isDark ? 0.09 : 0.11);
+    ctx.fillStyle = rgba(p.dotBack, p.isDark ? 0.24 : 0.3);
     ctx.beginPath();
     for (let i = 0; i < backBuf.length; i += 3) {
       const sz = backBuf[i + 2];
@@ -112,12 +119,12 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
     ctx.fill();
   }
   const dk = p.isDark;
-  flushCircleBucket(ctx, dotBuckets[1], rgba(p.dotFront, dk ? 0.3 : 0.28));
-  flushCircleBucket(ctx, dotBuckets[2], rgba(p.dotFront, dk ? 0.5 : 0.45));
-  flushCircleBucket(ctx, dotBuckets[3], rgba(p.dotFront, dk ? 0.72 : 0.64));
-  flushCircleBucket(ctx, dotBuckets[4], rgba(p.dotCoast, dk ? 0.54 : 0.5));
-  flushCircleBucket(ctx, dotBuckets[5], rgba(p.dotCoast, dk ? 0.86 : 0.78));
-  flushCircleBucket(ctx, dotBuckets[6], rgba(p.brand, dk ? 0.9 : 0.82));
+  flushCircleBucket(ctx, dotBuckets[1], rgba(p.dotFront, dk ? 0.36 : 0.38));
+  flushCircleBucket(ctx, dotBuckets[2], rgba(p.dotFront, dk ? 0.56 : 0.58));
+  flushCircleBucket(ctx, dotBuckets[3], rgba(p.dotFront, dk ? 0.78 : 0.76));
+  flushCircleBucket(ctx, dotBuckets[4], rgba(p.dotCoast, dk ? 0.58 : 0.58));
+  flushCircleBucket(ctx, dotBuckets[5], rgba(p.dotCoast, dk ? 0.9 : 0.84));
+  flushCircleBucket(ctx, dotBuckets[6], rgba(p.brand, dk ? 0.92 : 0.86));
 
   // 2.5 Crisp 3D country borders + active country outlines (zero alloc).
   drawCountryBorders3D(ctx, cx, cy, radius, trig, model, p);
@@ -141,8 +148,8 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
       arcProjBuf[o + 1] = cy - y2 * persp;
       arcProjBuf[o + 2] = z2;
     }
-    const baseAlpha = dimmed ? 0.1 : arc.standby ? 0.36 : isFocus ? 0.92 : 0.42 + arc.weight * 0.44;
-    const lineW = isFocus ? 2.2 : arc.standby ? 1.1 : 1.15 + arc.weight * 1.15;
+    const baseAlpha = dimmed ? 0.1 : arc.standby ? 0.42 : isFocus ? 0.94 : 0.46 + arc.weight * 0.44;
+    const lineW = isFocus ? 2.2 : arc.standby ? 1.15 : 1.2 + arc.weight * 1.15;
 
     ctx.lineCap = 'round';
     for (let i = 0; i < ARC_STEPS; i++) {
@@ -183,8 +190,10 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
       }
     }
 
-    const mo = (ARC_STEPS >> 1) * 3;
-    if (arcProjBuf[mo + 2] > -0.05) hits.push(makeArcHit(arcProjBuf[mo], arcProjBuf[mo + 1], arc));
+    if (collectHits) {
+      const mo = (ARC_STEPS >> 1) * 3;
+      if (arcProjBuf[mo + 2] > -0.05) hits.push(makeArcHit(arcProjBuf[mo], arcProjBuf[mo + 1], arc));
+    }
   }
 
   // 4. Pass 1: all glowing beacon cores; Pass 2: all flag pills on top so dots never cover text.
@@ -208,7 +217,7 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
     if (b.role === 'origin') primaryLabels.push({ x: sx, y: sy - 12, b, isOrigin: true });
     else if (model.primaryProxy && b.id === model.primaryProxy.id) primaryLabels.push({ x: sx, y: sy + 12, b, isOrigin: false });
     else if (z2 > 0.12) secondaryLabels.push({ x: sx, y: sy, b });
-    hits.push(makeBeaconHit(sx, sy, b));
+    if (collectHits) hits.push(makeBeaconHit(sx, sy, b));
   }
 
   for (const item of primaryLabels) {
@@ -220,5 +229,5 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
   }
   drawSecondaryFlagPills(ctx, secondaryLabels, model, cx, bounds, placed, p, (r) => beaconColor(r, p));
 
-  return pickBestHit(hits, pointer);
+  return collectHits ? pickBestHit(hits, pointer) : null;
 }

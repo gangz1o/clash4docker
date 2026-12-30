@@ -7,9 +7,9 @@ import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 
 const MODE_OPTIONS = [
-  { value: 'rule', label: '规则', tip: '规则模式：按分流规则智能转发' },
-  { value: 'global', label: '全局', tip: '全局模式：所有流量统一走代理' },
-  { value: 'direct', label: '直连', tip: '直连模式：所有流量直接连接' },
+  { value: 'rule', label: '规则', tip: '规则分流' },
+  { value: 'global', label: '全局', tip: '全局代理' },
+  { value: 'direct', label: '直连', tip: '全部直连' },
 ] as const;
 
 export function ModePillSwitch() {

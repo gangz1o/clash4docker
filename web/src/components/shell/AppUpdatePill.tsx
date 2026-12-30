@@ -17,7 +17,7 @@ export function AppUpdatePill({ onOpenMaintenance }: AppUpdatePillProps) {
     return (
       <Badge tone="info" size="xs" className="shrink-0">
         <Loader2 className="w-3 h-3 animate-spin" />
-        <span>正在切换新版本...</span>
+        <span>更新重启中...</span>
       </Badge>
     );
   }
@@ -30,11 +30,11 @@ export function AppUpdatePill({ onOpenMaintenance }: AppUpdatePillProps) {
       size="xs"
       dot
       onClick={onOpenMaintenance}
-      tooltip={`检测到 glash ${info.latestVersion}，点击前往系统维护更新`}
+      tooltip={`glash ${info.latestVersion} 可用，点击前往更新`}
       className="shrink-0 hidden sm:inline-flex"
     >
       <ArrowUpCircle className="w-3 h-3" />
-      <span>{info.latestVersion} 可更新</span>
+      <span>{info.latestVersion}</span>
     </Badge>
   );
 }

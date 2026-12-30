@@ -36,6 +36,7 @@ type GeodataStatus struct {
 	GeoIPMetaDB bool `json:"geoipMetadb"`
 	GeoSiteDat  bool `json:"geositeDat"`
 	CountryMMDB bool `json:"countryMmdb"`
+	ASNMMDB     bool `json:"asnMmdb"`
 	SmartModel  bool `json:"smartModel"`
 }
 
@@ -48,6 +49,8 @@ type DiagnosticHint struct {
 
 type NetworkStatus struct {
 	NetworkMode    string           `json:"networkMode"` // host | bridge | none | unknown
+	InContainer    bool             `json:"inContainer,omitempty"`
+	HostPID        bool             `json:"hostPid,omitempty"`
 	IPv4Forward    bool             `json:"ipv4Forward"`
 	IPv6Forward    bool             `json:"ipv6Forward"`
 	HasNftables    bool             `json:"hasNftables"`
@@ -82,10 +85,11 @@ func ProbeWithMihomoPID(configDir, hooksDir string, readOnly bool, mihomoPID int
 	netAdmin := hasCapNetAdmin()
 	netRaw := hasCapNetRaw()
 	geodata := GeodataStatus{
-		GeoIPMetaDB: fileExists(filepath.Join(configDir, "geoip.metadb")),
-		GeoSiteDat:  fileExists(filepath.Join(configDir, "geosite.dat")),
-		CountryMMDB: fileExists(filepath.Join(configDir, "country.mmdb")),
-		SmartModel:  fileExists(filepath.Join(configDir, "Model.bin")),
+		GeoIPMetaDB: hasFileCaseInsensitive(configDir, "geoip.metadb"),
+		GeoSiteDat:  hasFileCaseInsensitive(configDir, "geosite.dat"),
+		CountryMMDB: hasFileCaseInsensitive(configDir, "country.mmdb"),
+		ASNMMDB:     hasFileCaseInsensitive(configDir, "ASN.mmdb"),
+		SmartModel:  hasFileCaseInsensitive(configDir, "Model.bin"),
 	}
 	netStatus := probeNetwork(tunDev, netAdmin, mihomoPID)
 	return Report{
@@ -103,6 +107,8 @@ func ProbeWithMihomoPID(configDir, hooksDir string, readOnly bool, mihomoPID int
 func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
 	ifaces, _ := net.Interfaces()
 	ips := listHostLANIPsFrom(ifaces)
+	inContainer := runtime.GOOS == "linux" && (fileExists("/.dockerenv") || fileExists("/run/.containerenv"))
+	hostPID := detectHostPID(inContainer)
 	netMode := detectNetworkModeFrom(ips, ifaces)
 	v4Fwd := readSysctlBool("/proc/sys/net/ipv4/ip_forward")
 	v6Fwd := readSysctlBool("/proc/sys/net/ipv6/conf/all/forwarding")
@@ -160,6 +166,8 @@ func probeNetwork(tunDev, netAdmin bool, mihomoPID int) NetworkStatus {
 
 	return NetworkStatus{
 		NetworkMode:    netMode,
+		InContainer:    inContainer,
+		HostPID:        hostPID,
 		IPv4Forward:    v4Fwd,
 		IPv6Forward:    v6Fwd,
 		HasNftables:    hasNft,
@@ -510,6 +518,48 @@ func hasBinary(name string) bool {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func hasFileCaseInsensitive(dir, name string) bool {
+	if strings.TrimSpace(dir) == "" || strings.TrimSpace(name) == "" {
+		return false
+	}
+	if info, err := os.Stat(filepath.Join(dir, name)); err == nil && !info.IsDir() && info.Size() > 0 {
+		return true
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.EqualFold(entry.Name(), name) {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(dir, entry.Name())); err == nil && !info.IsDir() && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func detectHostPID(inContainer bool) bool {
+	if !inContainer {
+		return true
+	}
+	raw, err := os.ReadFile("/proc/1/comm")
+	if err != nil {
+		return false
+	}
+	comm := strings.TrimSpace(string(raw))
+	if comm == "" {
+		return false
+	}
+	switch comm {
+	case "tini", "glashd", "mihomo", "sh", "bash", "ash", "docker-init", "dumb-init":
+		return false
+	default:
+		return true
+	}
 }
 
 func hasCapNetAdmin() bool {

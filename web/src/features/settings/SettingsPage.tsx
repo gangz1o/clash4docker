@@ -1,36 +1,25 @@
 import { AlertTriangle, RefreshCw, Save } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { DnsSettingsForm } from '@/features/settings/DnsSettingsForm';
 import { GeneralSettingsForm } from '@/features/settings/GeneralSettingsForm';
 import { MaintenancePanel } from '@/features/settings/MaintenancePanel';
+import { McpSettingsForm } from '@/features/settings/McpSettingsForm';
 import { NotifySettingsForm } from '@/features/settings/NotifySettingsForm';
 import { SecurityBackendsForm } from '@/features/settings/SecurityBackendsForm';
+import { SettingsNav } from '@/features/settings/SettingsNav';
 import { SnifferSmartForm } from '@/features/settings/SnifferSmartForm';
 import { TunSettingsForm } from '@/features/settings/TunSettingsForm';
-import { buildSaveFeedback, validateSettings } from '@/features/settings/settingsValidation';
+import { buildSaveFeedback, validateSettings, type SettingsTab } from '@/features/settings/settingsValidation';
 import type { Settings } from '@/types/glash';
-
-export type SettingsTab = 'general' | 'dns' | 'tun' | 'sniffer' | 'notify' | 'security' | 'maintenance';
-
-const TABS: { value: SettingsTab; label: string }[] = [
-  { value: 'general', label: '基础与端口' },
-  { value: 'dns', label: 'DNS' },
-  { value: 'tun', label: 'TUN 旁路由' },
-  { value: 'sniffer', label: '嗅探与 Smart' },
-  { value: 'notify', label: '通知告警' },
-  { value: 'security', label: '安全与远端' },
-  { value: 'maintenance', label: '系统维护' },
-];
+export type { SettingsTab };
 
 interface SettingsPageProps {
   activeTab?: SettingsTab;
@@ -38,11 +27,7 @@ interface SettingsPageProps {
   onDirtyChange?: (dirty: boolean) => void;
 }
 
-export function SettingsPage({
-  activeTab,
-  onTabChange,
-  onDirtyChange,
-}: SettingsPageProps = {}) {
+export function SettingsPage({ activeTab, onTabChange, onDirtyChange }: SettingsPageProps = {}) {
   const { overview, mihomoConfig, settingsVersion, refreshAll } = useAppSession();
   const { push } = useToast();
   const [innerTab, setInnerTab] = useState<SettingsTab>('general');
@@ -76,14 +61,12 @@ export function SettingsPage({
     }
   }, [push]);
 
-  useEffect(() => {
-    void loadSettings();
-  }, [loadSettings, settingsVersion]);
+  useEffect(() => { void loadSettings(); }, [loadSettings, settingsVersion]);
 
-  const isDirty = useMemo(() => {
-    if (!settings || !baseline) return false;
-    return JSON.stringify(settings) !== JSON.stringify(baseline);
-  }, [settings, baseline]);
+  const isDirty = useMemo(
+    () => Boolean(settings && baseline && JSON.stringify(settings) !== JSON.stringify(baseline)),
+    [settings, baseline],
+  );
 
   useEffect(() => {
     onDirtyChangeRef.current?.(isDirty);
@@ -92,10 +75,7 @@ export function SettingsPage({
 
   useEffect(() => {
     if (!isDirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty]);
@@ -119,11 +99,7 @@ export function SettingsPage({
     setSaving(true);
     try {
       const latest = await glashApi.getSettings();
-      const target: Settings = {
-        ...latest,
-        tun: { ...latest.tun, ...tunPatch },
-      };
-      const saved = await glashApi.saveSettings(target);
+      const saved = await glashApi.saveSettings({ ...latest, tun: { ...latest.tun, ...tunPatch } });
       setBaseline(saved);
       setSettings((prev) => (prev ? { ...prev, tun: saved.tun } : saved));
       await refreshAll();
@@ -138,16 +114,9 @@ export function SettingsPage({
   const handleSave = () => {
     if (!settings) return;
     const errors = validateSettings(settings);
-    if (errors.length > 0) {
-      push('err', errors[0]);
-      return;
-    }
-    if (baseline?.secret && !settings.secret.trim()) {
-      setConfirmClearSecret(true);
-      return;
-    }
-    const msg = buildSaveFeedback(baseline, settings, proxyRunning);
-    void persistSettings(settings, msg);
+    if (errors.length > 0) { push('err', errors[0]); return; }
+    if (baseline?.secret && !settings.secret.trim()) { setConfirmClearSecret(true); return; }
+    void persistSettings(settings, buildSaveFeedback(baseline, settings, proxyRunning));
   };
 
   if (loading && !settings) {
@@ -158,41 +127,35 @@ export function SettingsPage({
     return (
       <Card className="p-6 space-y-3">
         <div className="flex items-center gap-2 text-sm font-medium text-st-err-tx">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          加载持久化设置失败
+          <AlertTriangle className="w-4 h-4 shrink-0" />加载设置失败
         </div>
         {loadError ? <div className="text-xs mono text-ink-2">{loadError}</div> : null}
-        <div>
-          <Button size="sm" variant="primary" onClick={() => void loadSettings()}>
-            <RefreshCw className="w-3.5 h-3.5" />
-            重新加载
-          </Button>
-        </div>
+        <Button size="sm" variant="primary" onClick={() => void loadSettings()}>
+          <RefreshCw className="w-3.5 h-3.5" />重新加载
+        </Button>
       </Card>
     );
   }
 
   return (
-    <div className={`space-y-4 ${isDirty && !readOnly ? 'pb-14 lg:pb-0' : ''}`}>
+    <div className="space-y-4 min-w-0">
       <PageHeader
-        title="持久化设置"
-        subtitle="所有设置均落盘保存并在订阅更新时持续生效，告别繁琐的 Docker 环境变量"
+        title="设置"
         actions={
           !readOnly ? (
-            <div className="flex items-center gap-2">
-              {isDirty ? <Badge tone="warn">有未保存更改</Badge> : null}
-              <Button variant="primary" size="sm" disabled={saving} onClick={handleSave}>
-                <Save className="w-3.5 h-3.5" />
-                {saving ? '校验并热重载中...' : '保存全部设置'}
-              </Button>
-            </div>
+            <Button variant="primary" size="sm" disabled={saving} onClick={handleSave}>
+              <Save className="w-3.5 h-3.5" />
+              {saving ? '保存中...' : '保存设置'}
+            </Button>
           ) : null
         }
       />
 
-      <SegmentedControl options={TABS} value={tab} onChange={setTab} fullWidth />
+      <div className="space-y-4 xl:space-y-0 xl:grid xl:grid-cols-[212px_minmax(0,1fr)] xl:gap-5 xl:items-start">
+        <SettingsNav value={tab} onChange={setTab} />
 
-      {tab === 'general' ? <GeneralSettingsForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}
+        <div className="min-w-0 space-y-4">
+          {tab === 'general' ? <GeneralSettingsForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}
       {tab === 'dns' ? <DnsSettingsForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}
       {tab === 'tun' ? (
         <TunSettingsForm
@@ -208,6 +171,18 @@ export function SettingsPage({
       ) : null}
       {tab === 'sniffer' ? <SnifferSmartForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}
       {tab === 'notify' ? <NotifySettingsForm settings={settings} readOnly={readOnly} onChange={setSettings} /> : null}
+      {tab === 'mcp' ? (
+        <McpSettingsForm
+          settings={settings}
+          savedMcp={baseline?.mcp}
+          readOnly={readOnly}
+          onChange={setSettings}
+          onTokenRotated={(m) => {
+            setSettings((p) => (p ? { ...p, mcp: { ...(p.mcp ?? m), token: m.token } } : p));
+            setBaseline((p) => (p ? { ...p, mcp: m } : p));
+          }}
+        />
+      ) : null}
       {tab === 'security' ? (
         <SecurityBackendsForm
           settings={settings}
@@ -226,29 +201,31 @@ export function SettingsPage({
         />
       ) : null}
 
-      {isDirty && !readOnly ? (
-        <div className="lg:hidden fixed left-3 right-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-20 surface-card px-3.5 py-2.5 border-st-warn-bd flex items-center justify-between gap-2 shadow-popover">
-          <Badge tone="warn" size="xs" dot>有未保存更改</Badge>
-          <Button variant="primary" size="sm" disabled={saving} onClick={handleSave}>
-            <Save className="w-3.5 h-3.5" />
-            {saving ? '热重载中...' : '保存设置'}
-          </Button>
+          {isDirty && !readOnly ? (
+            <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] lg:bottom-5 z-20 flex justify-center pointer-events-none pt-1">
+              <div className="pointer-events-auto inline-flex items-center gap-2 sm:gap-2.5 pl-3.5 sm:pl-4 pr-1.5 py-1.5 max-w-full rounded-pill bg-card/96 shadow-dialog">
+                <span className="inline-flex items-center gap-1.5 sm:gap-2 text-xs font-medium text-ink whitespace-nowrap">
+                  <span className="w-2 h-2 rounded-full bg-st-warn-dot shrink-0" aria-hidden="true" />有未保存更改
+                </span>
+                <Button size="xs" variant="ghost" disabled={saving} onClick={() => baseline && setSettings(baseline)}>放弃</Button>
+                <Button variant="primary" size="xs" disabled={saving} onClick={handleSave}>
+                  <Save className="w-3.5 h-3.5" />{saving ? '保存中...' : '保存设置'}
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
 
       <ConfirmDialog
         open={confirmClearSecret}
-        title="确认清空控制台访问密钥？"
-        description="清空访问密钥后，任何能够访问当前端口的设备均可免密登录控制台并修改配置。若暴露在公网或不信任局域网，存在严重安全风险。"
-        confirmText="确认清空并保存"
+        title="清空访问密钥？"
+        description="清空后任何能访问此端口的设备均可免密登录并修改配置。"
+        confirmText="确认清空"
         tone="danger"
         busy={saving}
         onCancel={() => setConfirmClearSecret(false)}
-        onConfirm={() => {
-          setConfirmClearSecret(false);
-          const msg = buildSaveFeedback(baseline, settings, proxyRunning);
-          void persistSettings(settings, msg);
-        }}
+        onConfirm={() => { setConfirmClearSecret(false); void persistSettings(settings, buildSaveFeedback(baseline, settings, proxyRunning)); }}
       />
     </div>
   );

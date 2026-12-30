@@ -124,10 +124,12 @@ download_core() {
 	glash_log info "Mihomo 内核下载并验证成功: ${ver}"
 
 	# Download GeoData files if missing (or when explicitly updating).
-	local f geo_url geo_tmp
-	for f in geoip.metadb geosite.dat country.mmdb; do
+	local f src_f geo_url geo_tmp
+	for f in geoip.metadb geosite.dat country.mmdb ASN.mmdb; do
+		src_f="$f"
+		[ "$f" = "ASN.mmdb" ] && src_f="GeoLite2-ASN.mmdb"
 		if [ ! -s "${GLASH_GEODATA_DIR}/${f}" ] && [ ! -s "${CONFIG_DIR}/${f}" ]; then
-			geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${f}"
+			geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${src_f}"
 			geo_tmp="${GLASH_GEODATA_DIR}/${f}.tmp.$$"
 			if fetch_url "$geo_url" "$geo_tmp" "$mirror"; then
 				mv -f "$geo_tmp" "${GLASH_GEODATA_DIR}/${f}"

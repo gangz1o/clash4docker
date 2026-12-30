@@ -243,6 +243,26 @@ func (s *Store) LoadSettingsInitialized() (bool, error) {
 	return st.Initialized, nil
 }
 
+// LoadMCPSettings returns settings.MCP without deep-cloning unrelated Settings slices.
+func (s *Store) LoadMCPSettings() (MCPSettings, error) {
+	path := filepath.Join(s.stateDir, "settings.yaml")
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if s.settingsCached && s.settingsStamp == stamp {
+		mcpCfg := s.settingsCache.MCP
+		s.mu.RUnlock()
+		return mcpCfg, nil
+	}
+	s.mu.RUnlock()
+
+	st, err := s.LoadSettings()
+	if err != nil {
+		return DefaultMCPSettings(), err
+	}
+	return st.MCP, nil
+}
+
 func (s *Store) LoadSettings() (Settings, error) {
 	path := filepath.Join(s.stateDir, "settings.yaml")
 	stamp := statFileStamp(path)
@@ -926,6 +946,9 @@ func normalizeOverrides(out *Overrides) {
 	if out.GroupMemberRemovals == nil {
 		out.GroupMemberRemovals = map[string][]string{}
 	}
+	if out.Chains == nil {
+		out.Chains = []ProxyChain{}
+	}
 }
 
 func normalizeSettings(out *Settings) {
@@ -968,6 +991,12 @@ func normalizeSettings(out *Settings) {
 	if out.RemoteBackends == nil {
 		out.RemoteBackends = []RemoteBackend{}
 	}
+	switch out.MCP.AccessMode {
+	case MCPAccessReadOnly, MCPAccessStandard, MCPAccessFull:
+	default:
+		out.MCP.AccessMode = MCPAccessStandard
+	}
+	out.MCP.Token = strings.TrimSpace(out.MCP.Token)
 }
 
 func cloneSettings(src Settings) Settings {
@@ -1031,6 +1060,7 @@ func CloneOverrides(src Overrides) Overrides {
 		DeletedGroups:       append([]string{}, src.DeletedGroups...),
 		GroupMemberAdds:     cloneStringSliceMap(src.GroupMemberAdds),
 		GroupMemberRemovals: cloneStringSliceMap(src.GroupMemberRemovals),
+		Chains:              CloneProxyChains(src.Chains),
 	}
 	normalizeOverrides(&out)
 	return out

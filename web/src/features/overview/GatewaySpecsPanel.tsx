@@ -83,7 +83,7 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
   const allowLan = mihomoConfig?.['allow-lan'];
   const tunOn = Boolean(mihomoConfig?.tun?.enable);
   const ipv6On = Boolean(mihomoConfig?.ipv6);
-  const dnsText = runtime?.dnsEnabled ? runtime.dnsEnhancedMode || 'enabled' : 'default';
+  const dnsText = runtime?.dnsEnabled ? runtime.dnsEnhancedMode || 'on' : 'default';
 
   const assets = [
     { label: '节点', value: leafNodeCount, target: 'proxies' as NavSection, accent: 'text-brand-ink' },
@@ -95,36 +95,32 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
   const handleCopy = async (key: string, value: string) => {
     if (await copyToClipboard(value)) {
       setCopiedKey(key);
-      push('ok', '已复制到剪贴板');
+      push('ok', '已复制');
       window.setTimeout(() => setCopiedKey(''), 1400);
     }
   };
 
   return (
-    <section className="instrument-panel flex-1 flex flex-col justify-between divide-y divide-line">
-      <div className="px-4 sm:px-5 py-3.5 space-y-2.5">
+    <section className="bg-card rounded-panel shadow-card p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
+      <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0 truncate">
                 {!isLocal
-                  ? remoteBackend?.name || '远端 Mihomo 实例'
-                  : activeProfile?.name || (readOnly ? '只读本地配置' : '配置与网关')}
+                  ? remoteBackend?.name || '远端实例'
+                  : activeProfile?.name || (readOnly ? '只读配置' : '配置与网关')}
               </h2>
-              {!isLocal ? <Badge variant="tag" size="xs" tone="info">远端模式</Badge> : null}
+              {!isLocal ? <Badge variant="tag" size="xs" tone="info">远端</Badge> : null}
             </div>
-            <div className="text-xs text-ink-2 tabular mt-0.5 truncate">
-              {!isLocal ? (
-                <span className="mono">{remoteBackend?.url || '未配置地址'}</span>
-              ) : (
-                <>
-                  更新于 {formatRelativeTime(activeProfile?.updatedAt)}
-                  {activeProfile?.cron ? (
-                    <span className="text-quiet mono"> · {activeProfile.cron}</span>
-                  ) : null}
-                </>
-              )}
-            </div>
+            {!isLocal && remoteBackend?.url ? (
+              <div className="text-2xs mono text-quiet truncate mt-0.5">{remoteBackend.url}</div>
+            ) : activeProfile ? (
+              <div className="text-2xs text-quiet tabular truncate mt-0.5">
+                {formatRelativeTime(activeProfile.updatedAt)}
+                {activeProfile.cron ? ` · ${activeProfile.cron}` : ''}
+              </div>
+            ) : null}
           </div>
 
           {isLocal ? (
@@ -144,7 +140,7 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
         </div>
 
         {quota ? (
-          <div className="space-y-1.5 pt-0.5">
+          <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs tabular">
               <span className="text-ink font-medium">
                 剩余 {formatBytes(remaining)}
@@ -154,9 +150,9 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
                 {expireMeta.label} · {formatUnixDate(quota.expire)}
               </Badge>
             </div>
-            <div className="h-1.5 rounded-full bg-well overflow-hidden">
+            <div className="h-1.5 rounded-pill bg-well overflow-hidden">
               <div
-                className="h-full rounded-full"
+                className="h-full rounded-pill"
                 style={{ width: `${pct}%`, background: pct > 85 ? 'var(--st-err-dot)' : 'var(--brand)' }}
               />
             </div>
@@ -164,24 +160,24 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-4 divide-x divide-line">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {assets.map((item) => (
           <button
             key={item.label}
             type="button"
             onClick={() => onNavigate(item.target)}
-            className="px-2.5 py-2.5 sm:px-3.5 sm:py-3 text-left bg-transparent hover:bg-shell border-0 cursor-pointer transition-colors"
+            className="px-2.5 py-2.5 rounded-card bg-well hover:bg-well-hover text-left border-0 cursor-pointer transition-colors"
           >
-            <div className="text-2xs sm:text-xs font-medium text-ink-2">{item.label}</div>
+            <div className="text-2xs text-quiet">{item.label}</div>
             <div className={`text-md sm:text-lg font-semibold tabular mt-0.5 ${item.accent}`}>{item.value}</div>
           </button>
         ))}
       </div>
 
-      <div className="px-4 sm:px-5 py-3.5 space-y-2.5">
+      <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="tag" size="xs" tone={allowLan ? 'ok' : 'mute'}>
-            LAN {allowLan ? '开放' : allowLan === false ? '仅本机' : '--'}
+            LAN {allowLan ? '开放' : allowLan === false ? '本机' : '--'}
           </Badge>
           <Badge
             variant="tag"
@@ -209,15 +205,15 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
         </div>
 
         {portItems.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 pt-2 border-t border-line">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {portItems.map((item) => (
-              <Tooltip key={item.key} content={`点击复制 ${item.copy}`}>
+              <Tooltip key={item.key} content={`复制 ${item.copy}`}>
                 <button
                   type="button"
                   onClick={() => void handleCopy(item.key, item.copy)}
-                  className="flex items-center justify-between gap-2 py-1 px-1.5 -mx-1.5 rounded-xs bg-transparent hover:bg-well border-0 cursor-pointer text-left transition-colors"
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-card bg-well hover:bg-well-hover border-0 cursor-pointer text-left transition-colors"
                 >
-                  <span className="text-xs font-medium text-ink-2 shrink-0">{item.label}</span>
+                  <span className="text-xs font-medium text-quiet shrink-0">{item.label}</span>
                   <span className="inline-flex items-center gap-1.5 min-w-0">
                     <span className="text-xs mono font-medium text-ink truncate">{item.display}</span>
                     {copiedKey === item.key ? (
@@ -231,9 +227,7 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
             ))}
           </div>
         ) : (
-          <div className="pt-2 border-t border-line text-xs text-quiet">
-            未检测到远端代理端口配置
-          </div>
+          <div className="text-xs text-quiet">--</div>
         )}
       </div>
     </section>

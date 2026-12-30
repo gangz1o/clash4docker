@@ -1,4 +1,4 @@
-import { History, Plus, RefreshCw } from 'lucide-react';
+import { History, Link2, Plus, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
@@ -11,6 +11,7 @@ import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
 import { ProfileCard } from '@/features/profiles/ProfileCard';
 import { ProfileEditorDrawer } from '@/features/profiles/ProfileEditorDrawer';
+import type { ProfileEditorKind } from '@/features/profiles/ProfileEditorFields';
 import { ProfileYamlDrawer } from '@/features/profiles/ProfileYamlDrawer';
 import { SnapshotsDrawer } from '@/features/profiles/SnapshotsDrawer';
 import type { Profile, ProfilesState } from '@/types/glash';
@@ -25,6 +26,7 @@ export function ProfilesPage() {
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [activatingId, setActivatingId] = useState('');
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editorInitialKind, setEditorInitialKind] = useState<ProfileEditorKind>('subscription');
   const [editing, setEditing] = useState<Profile | null>(null);
   const [viewingYaml, setViewingYaml] = useState<Profile | null>(null);
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
@@ -109,8 +111,8 @@ export function ProfilesPage() {
 
   const handleDelete = async (profile: Profile) => {
     const ok = await confirm({
-      title: `删除配置源「${profile.name}」？`,
-      description: '删除后该配置源及其本地缓存文件将被移除，此操作无法撤销。',
+      title: `删除「${profile.name}」？`,
+      description: '将移除该配置源及本地缓存，无法撤销。',
       confirmText: '确认删除',
       cancelText: '取消',
       tone: 'danger',
@@ -129,35 +131,40 @@ export function ProfilesPage() {
     (p) => p.type === 'subscription' || p.type === 'composite',
   );
 
+  const openEditor = (kind: ProfileEditorKind, target: Profile | null = null) => {
+    setEditing(target);
+    setEditorInitialKind(kind);
+    setEditorOpen(true);
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
-        title="订阅与配置源"
-        subtitle="管理多个 Mihomo 订阅或本地 YAML 配置，支持定时拉取、校验与历史回滚"
+        title="订阅配置"
+        subtitle={state.items.length > 0 ? `${state.items.length} 个配置源` : undefined}
         actions={
           <>
             {!readOnly && hasRefreshable ? (
               <Button size="sm" disabled={refreshingAll} onClick={() => void handleRefreshAll()}>
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
-                {refreshingAll ? '全部更新中...' : '全部更新订阅'}
+                {refreshingAll ? '更新中...' : '全部更新'}
               </Button>
             ) : null}
             <Button size="sm" onClick={() => setSnapshotsOpen(true)}>
               <History className="w-3.5 h-3.5" />
-              历史快照
+              快照
             </Button>
             {!readOnly ? (
-              <Button
-                size="sm"
-                variant="primary"
-                onClick={() => {
-                  setEditing(null);
-                  setEditorOpen(true);
-                }}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                新增配置源
-              </Button>
+              <>
+                <Button size="sm" variant="secondary" onClick={() => openEditor('nodes')}>
+                  <Link2 className="w-3.5 h-3.5" />
+                  自建节点
+                </Button>
+                <Button size="sm" variant="primary" onClick={() => openEditor('subscription')}>
+                  <Plus className="w-3.5 h-3.5" />
+                  新增配置
+                </Button>
+              </>
             ) : null}
           </>
         }
@@ -180,24 +187,17 @@ export function ProfilesPage() {
         </div>
       ) : state.items.length === 0 ? (
         <EmptyState
-          title="还没有配置源"
+          title="暂无配置源"
           description={
             readOnly
-              ? '当前为只读单文件挂载模式，直接使用挂载的 config.yaml。'
-              : '添加一个远程订阅链接或本地 YAML 配置即可启动 Mihomo。'
+              ? '只读挂载模式，使用外部 config.yaml'
+              : '添加远程订阅或本地 YAML 即可启动'
           }
           action={
             !readOnly ? (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setEditing(null);
-                  setEditorOpen(true);
-                }}
-              >
+              <Button variant="primary" size="sm" onClick={() => openEditor('subscription')}>
                 <Plus className="w-3.5 h-3.5" />
-                新增配置源
+                新增配置
               </Button>
             ) : undefined
           }
@@ -228,6 +228,7 @@ export function ProfilesPage() {
       <ProfileEditorDrawer
         open={editorOpen}
         editing={editing}
+        initialKind={editorInitialKind}
         availableSources={state.items}
         onClose={() => setEditorOpen(false)}
         onSaved={async () => {

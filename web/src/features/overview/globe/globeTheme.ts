@@ -2,6 +2,9 @@ export type RGB = [number, number, number];
 
 export interface GlobePalette {
   isDark: boolean;
+  ocean: RGB;
+  land: RGB;
+  coast: RGB;
   canvasBg: RGB;
   globeTint: RGB;
   dotFront: RGB;
@@ -23,26 +26,38 @@ export interface GlobePalette {
 function parseColor(raw: string, fallback: RGB): RGB {
   const s = raw.trim();
   if (!s) return fallback;
+  let r = NaN;
+  let g = NaN;
+  let b = NaN;
   if (s.startsWith('#')) {
     const hex = s.slice(1);
     if (hex.length === 3) {
-      return [
-        parseInt(hex[0] + hex[0], 16),
-        parseInt(hex[1] + hex[1], 16),
-        parseInt(hex[2] + hex[2], 16),
-      ];
+      r = parseInt(hex[0] + hex[0], 16);
+      g = parseInt(hex[1] + hex[1], 16);
+      b = parseInt(hex[2] + hex[2], 16);
+    } else if (hex.length >= 6) {
+      r = parseInt(hex.slice(0, 2), 16);
+      g = parseInt(hex.slice(2, 4), 16);
+      b = parseInt(hex.slice(4, 6), 16);
     }
-    if (hex.length >= 6) {
-      return [
-        parseInt(hex.slice(0, 2), 16),
-        parseInt(hex.slice(2, 4), 16),
-        parseInt(hex.slice(4, 6), 16),
-      ];
+  } else {
+    const m = s.match(/(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)/);
+    if (m) {
+      r = Number(m[1]);
+      g = Number(m[2]);
+      b = Number(m[3]);
     }
   }
-  const m = s.match(/(\d+)\s*[, ]\s*(\d+)\s*[, ]\s*(\d+)/);
-  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
-  return fallback;
+  return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? [r, g, b] : fallback;
+}
+
+export function mixRgb(a: RGB, b: RGB, t: number): RGB {
+  const k = Math.max(0, Math.min(1, t));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ];
 }
 
 export function rgba(c: RGB, a: number): string {
@@ -55,24 +70,28 @@ export function readGlobePalette(): GlobePalette {
   const cs = getComputedStyle(root);
   const get = (name: string, fb: RGB) => parseColor(cs.getPropertyValue(name), fb);
 
-  const ink = get('--ink', isDark ? [250, 250, 250] : [9, 9, 11]);
-  const ink2 = get('--ink-2', isDark ? [161, 161, 170] : [82, 82, 91]);
-  const quiet = get('--quiet', [113, 113, 122]);
-  const faint = get('--faint', isDark ? [63, 63, 70] : [212, 212, 216]);
-  const card = get('--card', isDark ? [17, 17, 20] : [255, 255, 255]);
-  const well = get('--well', isDark ? [24, 24, 27] : [244, 244, 245]);
+  const ink = get('--ink', isDark ? [241, 245, 249] : [15, 23, 42]);
+  const ink2 = get('--ink-2', isDark ? [148, 163, 184] : [71, 85, 105]);
+  const quiet = get('--quiet', isDark ? [122, 134, 154] : [100, 116, 139]);
+  const card = get('--card', isDark ? [17, 21, 31] : [255, 255, 255]);
+  const ocean = get('--map-ocean', isDark ? [13, 17, 26] : [235, 240, 247]);
+  const land = get('--map-land', isDark ? [35, 44, 63] : [197, 209, 224]);
+  const coast = get('--map-coast', isDark ? [67, 83, 116] : [124, 143, 166]);
 
   return {
     isDark,
+    ocean,
+    land,
+    coast,
     canvasBg: card,
-    globeTint: well,
-    dotFront: isDark ? ink2 : quiet,
-    dotCoast: isDark ? ink : ink2,
-    dotBack: faint,
-    gridLine: faint,
-    ring: faint,
-    brand: get('--brand', isDark ? [52, 211, 153] : [16, 124, 78]),
-    brandInk: get('--brand-ink', isDark ? [110, 231, 183] : [4, 120, 87]),
+    globeTint: isDark ? mixRgb(land, ocean, 0.52) : mixRgb(card, ocean, 0.35),
+    dotFront: isDark ? mixRgb(coast, ink2, 0.35) : coast,
+    dotCoast: isDark ? ink2 : mixRgb(coast, ink2, 0.5),
+    dotBack: land,
+    gridLine: coast,
+    ring: coast,
+    brand: get('--brand', isDark ? [52, 211, 153] : [14, 138, 88]),
+    brandInk: get('--brand-ink', isDark ? [110, 231, 183] : [11, 114, 73]),
     direct: get('--st-info-dot', isDark ? [96, 165, 250] : [59, 130, 246]),
     relay: get('--st-ai-dot', isDark ? [167, 139, 250] : [139, 92, 246]),
     reject: get('--st-err-dot', isDark ? [248, 113, 113] : [239, 68, 68]),

@@ -5,6 +5,7 @@ import {
 import { Suspense, lazy, type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AppUpdatePill } from '@/components/shell/AppUpdatePill';
 import { BackendSwitcher } from '@/components/shell/BackendSwitcher';
+import { CommunityLinks } from '@/components/shell/CommunityLinks';
 import { MihomoCoreControl } from '@/components/shell/MihomoCoreControl';
 import { ModePillSwitch } from '@/components/shell/ModePillSwitch';
 import { ProxyPowerButton } from '@/components/shell/ProxyPowerButton';
@@ -13,7 +14,6 @@ import { TunPillToggle } from '@/components/shell/TunPillToggle';
 import { Badge } from '@/components/ui/Badge';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
-import { Separator } from '@/components/ui/Separator';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useAppSession } from '@/context/AppSessionContext';
 import type { NavSection } from '@/types/glash';
@@ -127,18 +127,14 @@ export function AppShell({
           </div>
 
           <div className="rail-bottom-stack">
-            {overview ? (
-              <div className="rail-group" aria-label="运行控制与内核">
-                <ProxyPowerButton variant="rail" railExpanded={railExpanded} />
-                <TunPillToggle variant="rail" railExpanded={railExpanded} onOpenSettings={onOpenTunSettings} />
-                {showProxyControl || showTunControl ? <div className="rail-divider" aria-hidden="true" /> : null}
-                <MihomoCoreControl variant="rail" railExpanded={railExpanded} onOpenMaintenance={onOpenMaintenance} />
-              </div>
-            ) : null}
-
-            <Separator />
-
-            <div className="rail-group">
+            <div className="rail-group" aria-label="内核与控制">
+              {overview ? (
+                <MihomoCoreControl
+                  variant="rail"
+                  railExpanded={railExpanded}
+                  onOpenMaintenance={onOpenMaintenance}
+                />
+              ) : null}
               <Tooltip content={railExpanded ? '收起侧边栏 (⌘B)' : '展开侧边栏 (⌘B)'} side="right" disabled={railExpanded}>
                 <button
                   type="button"
@@ -151,7 +147,6 @@ export function AppShell({
                   <span className="rail-label" aria-hidden={!railExpanded}>收起侧边栏</span>
                 </button>
               </Tooltip>
-              <ThemeToggle showLabel hideTitle={railExpanded} />
               {auth?.authEnabled ? (
                 <Tooltip content="退出登录" side="right" disabled={railExpanded}>
                   <button type="button" onClick={() => void logout()} aria-label="退出登录" className="rail-btn">
@@ -161,48 +156,59 @@ export function AppShell({
                 </Tooltip>
               ) : null}
             </div>
+            <CommunityLinks variant="rail" railExpanded={railExpanded} />
           </div>
         </aside>
 
         <div className="workspace-frame">
-          <header className="workspace-topbar px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-2 min-w-0">
+          <header className="workspace-topbar">
+            <div className="workspace-topbar-inner flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <BrandLogo size={22} className="lg:hidden shrink-0" decorative />
-              <span className="hidden sm:inline font-semibold text-sm tracking-tight text-quiet">glash</span>
-              <span className="hidden sm:inline text-faint">/</span>
-              <span className="text-sm font-semibold text-ink truncate">{currentMeta.label}</span>
+              <span className="text-md font-semibold tracking-[-0.015em] text-ink truncate">
+                {currentMeta.label}
+              </span>
               {overview?.readOnly ? <Badge tone="warn" size="xs">只读</Badge> : null}
-              <AppUpdatePill onOpenMaintenance={onOpenMaintenance} />
-              <div className="lg:hidden flex items-center min-w-0">
+              <div className="hidden lg:flex items-center gap-2 ml-1">
+                <ModePillSwitch />
+                <BackendSwitcher />
+                <AppUpdatePill onOpenMaintenance={onOpenMaintenance} />
+              </div>
+              <div className="lg:hidden flex items-center gap-1.5 min-w-0">
+                <AppUpdatePill onOpenMaintenance={onOpenMaintenance} />
                 <MihomoCoreControl variant="topbar" onOpenMaintenance={onOpenMaintenance} />
               </div>
             </div>
 
-            <div className="hidden lg:flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={openCmd}
-                className="h-8 pl-3 pr-2 text-quiet hover:text-ink gap-2 font-normal"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span className="text-xs">快速命令...</span>
-                <span className="kbd-hint">⌘K</span>
-              </Button>
-              <BackendSwitcher />
-              <ModePillSwitch />
+            <div className="hidden lg:flex items-center gap-2 shrink-0">
+              <Tooltip content="命令面板 (⌘K)" side="bottom">
+                <button
+                  type="button"
+                  onClick={openCmd}
+                  aria-label="打开命令面板"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-pill bg-card shadow-card text-quiet hover:text-ink hover:bg-well transition-colors cursor-pointer"
+                >
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-2xs mono font-medium leading-none">⌘K</span>
+                </button>
+              </Tooltip>
+              <ProxyPowerButton compact />
+              <TunPillToggle onOpenSettings={onOpenTunSettings} />
+              <ThemeToggle variant="topbar" />
             </div>
 
             <div className="lg:hidden flex items-center gap-1 shrink-0">
+              <CommunityLinks variant="topbar" className="hidden sm:inline-flex" />
               <Button size="icon-sm" variant="ghost" aria-label="打开命令面板" onClick={openCmd}>
                 <Search className="w-4 h-4" />
               </Button>
-              <ThemeToggle className="!w-8 !h-8" />
+              <ThemeToggle variant="topbar" />
               {auth?.authEnabled ? (
                 <Button size="icon-sm" variant="ghost" aria-label="退出登录" onClick={() => void logout()}>
                   <LogOut className="w-4 h-4" />
                 </Button>
               ) : null}
+            </div>
             </div>
           </header>
 

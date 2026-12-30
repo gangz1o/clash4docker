@@ -45,7 +45,7 @@ export function Field({ label, hint, actions, className = '', children }: FieldP
 }
 
 const INPUT_BASE =
-  'w-full rounded-md border border-line-strong bg-canvas text-ink placeholder:text-quiet text-sm px-3 outline-none hover:border-ink-2 focus:border-brand focus:ring-2 focus:ring-brand/15 transition-colors disabled:opacity-55 disabled:bg-well';
+  'w-full rounded-md border border-transparent bg-input-bg shadow-input text-ink placeholder:text-quiet text-sm px-3 outline-none hover:bg-input-hover focus:bg-canvas focus:border-brand focus:ring-2 focus:ring-brand/15 transition-[background-color,border-color,box-shadow] disabled:opacity-55 disabled:cursor-not-allowed';
 
 export function Input({
   ref,

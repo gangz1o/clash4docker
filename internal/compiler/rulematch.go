@@ -13,6 +13,7 @@ type RuleMatchInput struct {
 	Host    string `json:"host"`
 	IP      string `json:"ip"`
 	Port    int    `json:"port"`
+	SrcPort int    `json:"srcPort"`
 	SrcIP   string `json:"srcIp"`
 	Process string `json:"process"`
 }
@@ -31,9 +32,21 @@ type RuleMatchResult struct {
 // RuleProviderMatcher checks whether a named RULE-SET matches the input and returns the matched line.
 type RuleProviderMatcher func(providerName string, input RuleMatchInput) (matched bool, matchedLine string)
 
+// RuleMatchOptions provides optional callbacks for external rule providers and local MMDB lookups.
+type RuleMatchOptions struct {
+	ProviderMatcher RuleProviderMatcher
+	ASNLookup       func(ip netip.Addr) (asn string, org string, ok bool)
+	GeoIPLookup     func(ip netip.Addr) (codes []string, ok bool)
+}
+
 // SimulateRuleMatch evaluates top-level `rules` in compiled runtime YAML in order
 // and returns the first matching rule.
 func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher RuleProviderMatcher) (RuleMatchResult, error) {
+	return SimulateRuleMatchWithOptions(runtimeYAML, in, RuleMatchOptions{ProviderMatcher: providerMatcher})
+}
+
+// SimulateRuleMatchWithOptions evaluates top-level `rules` with optional RULE-SET and MMDB callbacks.
+func SimulateRuleMatchWithOptions(runtimeYAML []byte, in RuleMatchInput, opts RuleMatchOptions) (RuleMatchResult, error) {
 	_, root, err := parseSelectedMappingDoc(runtimeYAML, "rules")
 	if err != nil {
 		return RuleMatchResult{}, err
@@ -69,6 +82,21 @@ func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher Ru
 	proc := strings.TrimSpace(in.Process)
 	skippedGeo := make([]string, 0)
 
+	// Cache per-call MMDB results so multiple IP-ASN / GEOIP rules only query once.
+	var (
+		dstASNChecked bool
+		dstASN        string
+		dstASNOrg     string
+		dstASNOk      bool
+		srcASNChecked bool
+		srcASN        string
+		srcASNOrg     string
+		srcASNOk      bool
+		dstGeoChecked bool
+		dstGeoCodes   []string
+		dstGeoOk      bool
+	)
+
 	for idx, item := range rulesNode.Content {
 		if item.Kind != yaml.ScalarNode {
 			continue
@@ -77,13 +105,11 @@ func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher Ru
 		if line == "" {
 			continue
 		}
-		parts := strings.Split(line, ",")
-		ruleType := strings.ToUpper(strings.TrimSpace(parts[0]))
+		ruleType, payload, target, ok := splitRuleLine(line)
+		if !ok {
+			continue
+		}
 		if ruleType == "MATCH" || ruleType == "FINAL" {
-			target := ""
-			if len(parts) >= 2 {
-				target = strings.TrimSpace(parts[1])
-			}
 			res := RuleMatchResult{
 				Matched:   true,
 				RuleIndex: idx + 1,
@@ -96,11 +122,6 @@ func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher Ru
 			}
 			return res, nil
 		}
-		if len(parts) < 3 {
-			continue
-		}
-		payload := strings.TrimSpace(parts[1])
-		target := strings.TrimSpace(parts[2])
 
 		switch ruleType {
 		case "DOMAIN":
@@ -138,25 +159,82 @@ func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher Ru
 			if in.Port > 0 && matchPortExpr(in.Port, payload) {
 				return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, ""), skippedGeo), nil
 			}
+		case "SRC-PORT":
+			if in.SrcPort > 0 && matchPortExpr(in.SrcPort, payload) {
+				return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, ""), skippedGeo), nil
+			}
 		case "PROCESS-NAME":
 			if proc != "" && strings.EqualFold(proc, payload) {
 				return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, ""), skippedGeo), nil
 			}
+		case "IP-ASN":
+			wantASN := NormalizeRulePayload("IP-ASN", payload)
+			if hasDstIP && opts.ASNLookup != nil {
+				if !dstASNChecked {
+					dstASN, dstASNOrg, dstASNOk = opts.ASNLookup(dstAddr)
+					dstASNChecked = true
+				}
+				if dstASNOk {
+					if dstASN == wantASN {
+						entry := "AS" + dstASN
+						if dstASNOrg != "" {
+							entry += " " + dstASNOrg
+						}
+						return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, entry), skippedGeo), nil
+					}
+					continue
+				}
+			}
+			skippedGeo = append(skippedGeo, line)
+		case "SRC-IP-ASN":
+			wantASN := NormalizeRulePayload("SRC-IP-ASN", payload)
+			if hasSrcIP && opts.ASNLookup != nil {
+				if !srcASNChecked {
+					srcASN, srcASNOrg, srcASNOk = opts.ASNLookup(srcAddr)
+					srcASNChecked = true
+				}
+				if srcASNOk {
+					if srcASN == wantASN {
+						entry := "AS" + srcASN
+						if srcASNOrg != "" {
+							entry += " " + srcASNOrg
+						}
+						return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, entry), skippedGeo), nil
+					}
+					continue
+				}
+			}
+			skippedGeo = append(skippedGeo, line)
 		case "GEOIP":
 			if strings.EqualFold(payload, "LAN") && hasDstIP && (dstAddr.IsPrivate() || dstAddr.IsLoopback() || dstAddr.IsLinkLocalUnicast()) {
-				return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, ""), skippedGeo), nil
+				return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, "LAN"), skippedGeo), nil
 			}
 			if !strings.EqualFold(payload, "LAN") {
+				if hasDstIP && opts.GeoIPLookup != nil {
+					if !dstGeoChecked {
+						dstGeoCodes, dstGeoOk = opts.GeoIPLookup(dstAddr)
+						dstGeoChecked = true
+					}
+					if dstGeoOk {
+						for _, code := range dstGeoCodes {
+							if strings.EqualFold(code, payload) {
+								return withSkippedGeoNote(hit(idx, line, ruleType, payload, target, code), skippedGeo), nil
+							}
+						}
+						continue
+					}
+				}
 				skippedGeo = append(skippedGeo, line)
 			}
 		case "GEOSITE":
 			skippedGeo = append(skippedGeo, line)
 		case "RULE-SET":
-			if providerMatcher != nil {
-				if ok, entry := providerMatcher(payload, RuleMatchInput{
+			if opts.ProviderMatcher != nil {
+				if ok, entry := opts.ProviderMatcher(payload, RuleMatchInput{
 					Host:    host,
 					IP:      ipStr,
 					Port:    in.Port,
+					SrcPort: in.SrcPort,
 					SrcIP:   in.SrcIP,
 					Process: proc,
 				}); ok {
@@ -166,7 +244,7 @@ func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher Ru
 		}
 	}
 
-	note := "未命中任何显式规则（注意：GEOIP/GEOSITE 需结合实时 DNS 解析与数据库由 Mihomo 内核进一步裁决）"
+	note := "未命中任何显式规则（注意：GEOIP/GEOSITE/IP-ASN 需结合实时 DNS 解析与 Geo 数据库由 Mihomo 内核进一步裁决）"
 	if geoNote := formatSkippedGeoNote(skippedGeo); geoNote != "" {
 		note = geoNote
 	}
@@ -174,6 +252,29 @@ func SimulateRuleMatch(runtimeYAML []byte, in RuleMatchInput, providerMatcher Ru
 		Matched: false,
 		Note:    note,
 	}, nil
+}
+
+// splitRuleLine mirrors Mihomo's ParseRulePayload, preserving commas inside regex payloads.
+func splitRuleLine(line string) (ruleType, payload, target string, ok bool) {
+	parts := strings.Split(line, ",")
+	if len(parts) < 2 {
+		return "", "", "", false
+	}
+	ruleType = strings.ToUpper(strings.TrimSpace(parts[0]))
+	if ruleType == "MATCH" || ruleType == "FINAL" {
+		return ruleType, "", strings.TrimSpace(parts[1]), true
+	}
+	if len(parts) < 3 {
+		return "", "", "", false
+	}
+	switch ruleType {
+	case "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
+		target = strings.TrimSpace(parts[len(parts)-1])
+		payload = strings.TrimSpace(strings.Join(parts[1:len(parts)-1], ","))
+		return ruleType, payload, target, payload != "" && target != ""
+	default:
+		return ruleType, strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2]), true
+	}
 }
 
 func withSkippedGeoNote(res RuleMatchResult, skippedGeo []string) RuleMatchResult {

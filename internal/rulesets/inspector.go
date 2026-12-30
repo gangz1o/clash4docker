@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -107,6 +108,7 @@ type RuleMatchInput struct {
 	Host    string
 	IP      string
 	Port    int
+	SrcPort int
 	SrcIP   string
 	Process string
 }
@@ -248,6 +250,9 @@ func matchProviderEntry(behavior, entry string, in RuleMatchInput) bool {
 		}
 		typ := strings.ToUpper(strings.TrimSpace(parts[0]))
 		payload := strings.TrimSpace(parts[1])
+		if (typ == "DOMAIN-REGEX" || typ == "PROCESS-NAME-REGEX" || typ == "PROCESS-PATH-REGEX") && len(parts) > 2 {
+			payload = strings.TrimSpace(strings.Join(parts[1:], ","))
+		}
 		switch typ {
 		case "DOMAIN":
 			return host != "" && strings.EqualFold(host, payload)
@@ -277,11 +282,33 @@ func matchProviderEntry(behavior, entry string, in RuleMatchInput) bool {
 			addr, err1 := netip.ParseAddr(in.SrcIP)
 			pfx, err2 := netip.ParsePrefix(payload)
 			return err1 == nil && err2 == nil && pfx.Contains(addr.Unmap())
+		case "DST-PORT":
+			return in.Port > 0 && matchProviderPortExpr(in.Port, payload)
+		case "SRC-PORT":
+			return in.SrcPort > 0 && matchProviderPortExpr(in.SrcPort, payload)
 		case "PROCESS-NAME":
 			return in.Process != "" && strings.EqualFold(strings.TrimSpace(in.Process), payload)
 		}
 		return false
 	}
+}
+
+func matchProviderPortExpr(port int, expr string) bool {
+	for _, seg := range strings.Split(expr, "/") {
+		seg = strings.TrimSpace(seg)
+		if a, b, ok := strings.Cut(seg, "-"); ok {
+			lo, err1 := strconv.Atoi(strings.TrimSpace(a))
+			hi, err2 := strconv.Atoi(strings.TrimSpace(b))
+			if err1 == nil && err2 == nil && port >= lo && port <= hi {
+				return true
+			}
+			continue
+		}
+		if p, err := strconv.Atoi(seg); err == nil && p == port {
+			return true
+		}
+	}
+	return false
 }
 
 func (pi *ProviderInspector) Inspect(

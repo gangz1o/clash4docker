@@ -32,7 +32,7 @@ export function RemoteBackendRow({
 }: RemoteBackendRowProps) {
   if (editing && editDraft) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 px-3 py-2.5 rounded-md bg-well border border-brand-bd">
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 px-3.5 py-2.5 rounded-card bg-well ring-2 ring-brand/25">
         <div className="sm:col-span-3">
           <Input
             value={editDraft.name}
@@ -51,14 +51,14 @@ export function RemoteBackendRow({
           <PasswordInput
             value={editDraft.secret ?? ''}
             onChange={(e) => onEditDraftChange({ ...editDraft, secret: e.target.value })}
-            placeholder="远端 Secret"
+            placeholder="Secret"
           />
         </div>
         <div className="sm:col-span-2 flex items-center justify-end gap-1">
-          <Button size="sm" variant="primary" onClick={onCommitEdit} aria-label="确认编辑">
+          <Button size="icon-sm" variant="primary" onClick={onCommitEdit} aria-label="确认编辑">
             <Check className="w-3.5 h-3.5" />
           </Button>
-          <Button size="sm" variant="ghost" onClick={onCancelEdit} aria-label="取消编辑">
+          <Button size="icon-sm" variant="ghost" onClick={onCancelEdit} aria-label="取消编辑">
             <X className="w-3.5 h-3.5" />
           </Button>
         </div>
@@ -67,7 +67,7 @@ export function RemoteBackendRow({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 rounded-md bg-well">
+    <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 transition-colors">
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-ink">{backend.name}</div>
         <div className="text-xs mono text-quiet truncate">{backend.url}</div>
@@ -75,14 +75,14 @@ export function RemoteBackendRow({
       <div className="flex items-center gap-1 shrink-0">
         <Button size="sm" variant="secondary" disabled={testing} onClick={onTest}>
           {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5" />}
-          测试连接
+          测试
         </Button>
         {!readOnly ? (
           <>
-            <Button size="sm" variant="ghost" aria-label={`编辑 ${backend.name}`} onClick={onStartEdit}>
+            <Button size="icon-sm" variant="ghost" aria-label={`编辑 ${backend.name}`} onClick={onStartEdit}>
               <Pencil className="w-3.5 h-3.5" />
             </Button>
-            <Button size="sm" variant="ghost" aria-label={`删除 ${backend.name}`} onClick={onRemove}>
+            <Button size="icon-sm" variant="ghost" aria-label={`删除 ${backend.name}`} onClick={onRemove}>
               <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
             </Button>
           </>

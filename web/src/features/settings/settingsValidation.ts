@@ -1,5 +1,26 @@
 import type { Settings } from '@/types/glash';
 
+export type SettingsTab =
+  | 'general'
+  | 'dns'
+  | 'tun'
+  | 'sniffer'
+  | 'notify'
+  | 'mcp'
+  | 'security'
+  | 'maintenance';
+
+export const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
+  { value: 'general', label: '基础与端口' },
+  { value: 'dns', label: 'DNS' },
+  { value: 'tun', label: 'TUN 旁路由' },
+  { value: 'sniffer', label: '嗅探与 Smart' },
+  { value: 'notify', label: '通知告警' },
+  { value: 'mcp', label: 'AI / MCP' },
+  { value: 'security', label: '安全与远端' },
+  { value: 'maintenance', label: '系统维护' },
+];
+
 const CRON_FIELD_RE = /^[\d*/,\-]+$/;
 const CRON_MACRO_RE = /^@(?:yearly|annually|monthly|weekly|daily|midnight|hourly)$/;
 
@@ -36,12 +57,12 @@ export function validateSettings(settings: Settings): string[] {
   for (const [label, port] of portEntries) {
     if (port === 0) continue;
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      errors.push(`${label} 必须在 1 ~ 65535 之间（0 表示保留原配置）`);
+      errors.push(`${label} 需在 1 ~ 65535 之间`);
       continue;
     }
     const conflict = usedPorts.get(port);
     if (conflict) {
-      errors.push(`${label} 与 ${conflict} 冲突（同为 ${port}）`);
+      errors.push(`${label} 与 ${conflict} 冲突（${port}）`);
     } else {
       usedPorts.set(port, label);
     }
@@ -50,30 +71,30 @@ export function validateSettings(settings: Settings): string[] {
   for (const entry of settings.authentication ?? []) {
     const idx = entry.indexOf(':');
     if (idx <= 0 || idx === entry.length - 1) {
-      errors.push(`代理认证账号格式无效（${entry}）`);
+      errors.push(`端口认证格式无效（${entry}）`);
       break;
     }
   }
 
   const mtu = settings.tun.mtu || 0;
   if (mtu !== 0 && (!Number.isInteger(mtu) || mtu < 576 || mtu > 65535)) {
-    errors.push('TUN MTU 必须为 0（默认）或 576 ~ 65535 之间的整数');
+    errors.push('TUN MTU 需为 0 或 576 ~ 65535');
   }
 
   if (settings.geodata.autoUpdateCron && !isValidCron(settings.geodata.autoUpdateCron)) {
-    errors.push('GeoData 自动更新 Cron 格式无效，请输入标准 5 段 Cron（如 0 3 * * 0）');
+    errors.push('GeoData Cron 格式无效（需 5 段，如 0 3 * * 0）');
   }
 
   if (settings.geodata.githubMirror?.trim() && !isValidHttpUrl(settings.geodata.githubMirror)) {
-    errors.push('GitHub 加速镜像前缀必须以 http:// 或 https:// 开头');
+    errors.push('GitHub 镜像地址需以 http:// 或 https:// 开头');
   }
 
   if (settings.autoUpdate?.cron && !isValidCron(settings.autoUpdate.cron)) {
-    errors.push('自动更新 Cron 格式无效，请输入标准 5 段 Cron（如 0 4 * * *）');
+    errors.push('自动更新 Cron 格式无效（需 5 段，如 0 4 * * *）');
   }
 
   if (settings.autoUpdate?.watchtowerUrl?.trim() && !isValidHttpUrl(settings.autoUpdate.watchtowerUrl)) {
-    errors.push('Watchtower HTTP API 地址必须以 http:// 或 https:// 开头');
+    errors.push('Watchtower 地址需以 http:// 或 https:// 开头');
   }
 
   for (const b of settings.remoteBackends ?? []) {
@@ -82,7 +103,7 @@ export function validateSettings(settings: Settings): string[] {
       break;
     }
     if (!isValidHttpUrl(b.url)) {
-      errors.push(`远端实例「${b.name}」的地址必须是有效的 http:// 或 https:// URL`);
+      errors.push(`远端实例「${b.name}」地址格式无效`);
       break;
     }
   }
@@ -96,7 +117,7 @@ export function buildSaveFeedback(
   proxyRunning: boolean,
 ): string {
   if (!proxyRunning) {
-    return '设置已持久化保存，开启本机代理服务后生效';
+    return '已保存，开启代理后生效';
   }
   const portsChanged =
     prev !== null &&
@@ -107,13 +128,23 @@ export function buildSaveFeedback(
       (prev.ports.tproxyPort || 0) !== (next.ports.tproxyPort || 0));
 
   if (portsChanged) {
-    return '设置已保存并热重载；若容器使用 Docker bridge 模式，请同步宿主机端口映射';
+    return '已保存并热重载（bridge 模式请同步宿主机端口映射）';
   }
 
   const tunChanged = prev !== null && JSON.stringify(prev.tun) !== JSON.stringify(next.tun);
   if (tunChanged) {
-    return '设置已持久化保存，TUN 与内核配置已热重载生效';
+    return '已保存，TUN 与内核已热重载';
   }
 
-  return '设置已持久化保存并热重载生效';
+  if (prev !== null) {
+    const stripMcp = (s: Settings) => ({ ...s, mcp: undefined });
+    if (
+      JSON.stringify(prev.mcp) !== JSON.stringify(next.mcp) &&
+      JSON.stringify(stripMcp(prev)) === JSON.stringify(stripMcp(next))
+    ) {
+      return 'MCP 设置已即时生效';
+    }
+  }
+
+  return '已保存并热重载生效';
 }

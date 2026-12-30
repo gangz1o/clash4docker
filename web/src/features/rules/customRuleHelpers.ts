@@ -1,3 +1,4 @@
+import { normalizeRulePayload, validateRulePayload } from '@/features/rules/customRuleMeta';
 import type { CustomRule } from '@/types/glash';
 
 export const RULE_TYPES = [
@@ -20,8 +21,15 @@ export const NO_RESOLVE_TYPES = new Set([
   'IP-CIDR',
   'IP-CIDR6',
   'IP-ASN',
+  'IP-SUFFIX',
   'GEOIP',
-  'SRC-IP-CIDR',
+  'RULE-SET',
+]);
+
+const REGEX_RULE_TYPES = new Set([
+  'DOMAIN-REGEX',
+  'PROCESS-NAME-REGEX',
+  'PROCESS-PATH-REGEX',
 ]);
 
 export function ruleDedupKey(type: string, payload: string): string {
@@ -52,9 +60,18 @@ export function parseBatchRules(
       skipped += 1;
       continue;
     }
-    const [rawType, payload, target, opt] = parts;
-    const type = rawType.toUpperCase();
-    if (!type || !payload || !target) {
+    const type = parts[0].toUpperCase();
+    let rawPayload = parts[1];
+    let target = parts[2];
+    let opt = parts[3];
+    if (REGEX_RULE_TYPES.has(type) && parts.length > 3) {
+      // Mirrors Mihomo ParseRulePayload: regex payloads may contain commas (e.g. {1,5}).
+      target = parts[parts.length - 1];
+      rawPayload = parts.slice(1, -1).join(',');
+      opt = '';
+    }
+    const payload = normalizeRulePayload(type, rawPayload);
+    if (!type || !payload || !target || validateRulePayload(type, payload)) {
       skipped += 1;
       continue;
     }
@@ -70,7 +87,7 @@ export function parseBatchRules(
       type,
       payload,
       target,
-      noResolve: (opt ?? '').toLowerCase() === 'no-resolve',
+      noResolve: NO_RESOLVE_TYPES.has(type) && (opt ?? '').toLowerCase() === 'no-resolve',
       comment: '批量导入',
     });
   }

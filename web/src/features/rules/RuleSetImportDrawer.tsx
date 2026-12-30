@@ -156,8 +156,7 @@ export function RuleSetImportDrawer({
     <InspectorDrawer
       open={open}
       dirty={isDirty}
-      title={editing ? `编辑规则集：${editing.comment || editing.name}` : entry ? `引入规则集：${entry.title}` : '自定义外部规则集'}
-      subtitle="自动注入 rule-providers 并在 rules 顶部加入 RULE-SET 绑定，订阅更新不丢失"
+      title={editing ? `编辑：${editing.comment || editing.name}` : entry ? `引入：${entry.title}` : '自定义规则集'}
       onClose={onClose}
       footer={
         <>
@@ -165,7 +164,7 @@ export function RuleSetImportDrawer({
           {!readOnly ? (
             <Button size="sm" variant="primary" type="submit" form="ruleset-import-form" disabled={saving || nameInvalid}>
               {editing ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-              {saving ? '校验热重载中...' : editing ? '保存并热重载' : '引入并热重载'}
+              {saving ? '保存中...' : editing ? '保存' : '引入'}
             </Button>
           ) : null}
         </>
@@ -173,13 +172,13 @@ export function RuleSetImportDrawer({
     >
       <form id="ruleset-import-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <Field label="出站策略（匹配后走哪个组）">
+          <Field label="出站策略">
             <Select value={form.target} onChange={(e) => patch({ target: e.target.value })} disabled={readOnly}>
               {!targetOptions.includes(form.target) && form.target ? <option value={form.target}>{form.target}</option> : null}
               {targetOptions.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
             </Select>
           </Field>
-          <Field label="Provider 别名（英文/数字/_/-）">
+          <Field label="Provider 名称">
             <Input
               value={form.name}
               onChange={(e) => { setNameTouched(true); patch({ name: e.target.value }); }}
@@ -190,11 +189,11 @@ export function RuleSetImportDrawer({
           </Field>
         </div>
 
-        <Field label="规则集远程 URL（输入后自动推断格式与默认名称）">
-          <div className="flex gap-2">
+        <Field label="规则集 URL">
+          <div className="flex items-center gap-2">
             <Input
               type="url"
-              className="mono text-xs"
+              className="flex-1 min-w-0 mono text-xs"
               value={form.url}
               onChange={(e) => handleUrlChange(e.target.value)}
               placeholder="https://raw.githubusercontent.com/..."
@@ -228,27 +227,29 @@ export function RuleSetImportDrawer({
           </Field>
         </div>
 
-        <Field label="显示备注（可选）">
+        <Field label="备注（可选）">
           <Input value={form.comment} onChange={(e) => patch({ comment: e.target.value })} disabled={readOnly} />
         </Field>
 
         {form.behavior === 'ipcidr' || form.behavior === 'classical' ? (
-          <Switch checked={form.noResolve} onChange={(noResolve) => patch({ noResolve })} disabled={readOnly} label="附加 no-resolve" description="IP 或包含 IP 条目的 classical 规则集推荐开启，避免提前触发本地 DNS 解析" />
+          <div className="rounded-card bg-well px-3.5 py-2.5">
+            <Switch checked={form.noResolve} onChange={(noResolve) => patch({ noResolve })} disabled={readOnly} label="附加 no-resolve" description="跳过本地 DNS 解析" />
+          </div>
         ) : null}
 
-        <div className="space-y-1.5 pt-2 border-t border-line">
+        <div className="space-y-2 pt-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-ink">规则内容在线预览</span>
+            <span className="text-xs font-medium text-ink">内容预览</span>
             {previewLines > 0 ? <Badge variant="tag" size="xs" tone="info">共 {previewLines} 行</Badge> : null}
           </div>
           {loadingPreview ? (
-            <div className="p-4 rounded-md bg-well text-xs text-quiet">正在拉取规则内容预览...</div>
+            <div className="p-4 rounded-card bg-well text-xs text-quiet">加载预览中...</div>
           ) : previewError ? (
-            <div className="p-3 rounded-md bg-st-err-bg text-st-err-tx border border-st-err-bd text-xs">{previewError}</div>
+            <div className="p-3 rounded-card bg-st-err-bg text-st-err-tx text-xs">{previewError}</div>
           ) : preview ? (
-            <pre className="m-0 p-3 rounded-md bg-well text-xs mono overflow-x-auto max-h-56 text-ink">{preview}</pre>
+            <pre className="m-0 p-3 rounded-card bg-well text-xs mono overflow-x-auto max-h-56 text-ink">{preview}</pre>
           ) : (
-            <div className="p-3 rounded-md bg-well text-xs text-quiet">点击上方「预览」可查看该规则集包含的域名或 IP 条目</div>
+            <div className="p-3 rounded-card bg-well text-xs text-quiet">点击「预览」查看规则内容</div>
           )}
         </div>
       </form>

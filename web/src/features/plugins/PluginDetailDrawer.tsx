@@ -108,13 +108,13 @@ export function PluginDetailDrawer({
               ) : (
                 <Button size="sm" variant="secondary" disabled>
                   <Check className="w-3.5 h-3.5 text-st-ok-tx" />
-                  已安装最新版
+                  已安装
                 </Button>
               )
             ) : (
               <Button size="sm" variant="primary" disabled={busy || readOnly} onClick={() => onInstall(item)}>
                 <Download className="w-3.5 h-3.5" />
-                {busy ? '安装中...' : '一键安装'}
+                {busy ? '安装中...' : '安装'}
               </Button>
             )}
           </>
@@ -160,13 +160,13 @@ export function PluginDetailDrawer({
             </div>
           </div>
 
-          <div className="rounded-md border border-line bg-well p-3 space-y-2">
+          <div className="rounded-card bg-well p-3.5 space-y-2">
             <div className="text-xs font-medium text-ink flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-brand" />
               权限声明
             </div>
             {(manifest.permissions?.length ?? 0) === 0 ? (
-              <p className="text-xs text-st-ok-tx m-0">零网络权限 · 仅在离线沙箱中编译配置</p>
+              <p className="text-xs text-st-ok-tx m-0">零网络权限（离线沙箱）</p>
             ) : (
               <div className="flex items-center gap-1.5 flex-wrap">
                 {manifest.permissions!.map((p) => {
@@ -220,7 +220,7 @@ export function PluginDetailDrawer({
                 }
                 if (b.type === 'code') {
                   return (
-                    <pre key={i} className="rounded-md bg-well border border-line p-2.5 text-2xs mono overflow-x-auto m-0">
+                    <pre key={i} className="rounded-card bg-well p-3 text-2xs mono overflow-x-auto m-0">
                       {b.text}
                     </pre>
                   );
@@ -230,11 +230,11 @@ export function PluginDetailDrawer({
             </div>
           ) : tab === 'history' ? (
             historyEntries.length === 0 ? (
-              <p className="text-xs text-quiet">作者暂未填写历史更新日志。</p>
+              <p className="text-xs text-quiet">暂无更新日志</p>
             ) : (
               <div className="space-y-2">
                 {historyEntries.map(([ver, note]) => (
-                  <div key={ver} className="rounded-md border border-line bg-card px-3 py-2 space-y-0.5">
+                  <div key={ver} className="rounded-card bg-well px-3.5 py-2.5 space-y-0.5">
                     <div className="text-xs font-semibold mono text-ink">v{ver}</div>
                     <p className="text-xs text-ink-2 m-0">{note}</p>
                   </div>
@@ -242,8 +242,8 @@ export function PluginDetailDrawer({
               </div>
             )
           ) : (
-            <pre className="rounded-md bg-well border border-line p-3 text-2xs mono text-ink overflow-x-auto max-h-[380px] overflow-y-auto m-0">
-              {detail?.source || '// 未获取到源码预览'}
+            <pre className="rounded-card bg-well p-3.5 text-2xs mono text-ink overflow-x-auto max-h-[380px] overflow-y-auto overscroll-contain m-0">
+              {detail?.source || '// 暂无源码'}
             </pre>
           )}
         </div>

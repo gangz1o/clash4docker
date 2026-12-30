@@ -129,3 +129,99 @@ func TestParseSSPluginPlusNameVLESSHy2SingboxAndBase64YAML(t *testing.T) {
 		t.Fatalf("base64 Clash YAML failed: conv=%v err=%v out=%s", yConv, err, string(yOut))
 	}
 }
+
+func TestParseWireGuardHTTPAndResidentialShorthand(t *testing.T) {
+	mixed := strings.Join([]string{
+		"# WARP-US-31",
+		"[Interface]",
+		"PrivateKey = cHJpdmF0ZWtleQ==",
+		"Address = 172.16.0.2/32, 2606:4700:110:8a36::2/128",
+		"DNS = 1.1.1.1, 8.8.8.8",
+		"MTU = 1280",
+		"[Peer]",
+		"PublicKey = cHVibGlja2V5==",
+		"PresharedKey = cHNr",
+		"Endpoint = engage.cloudflareclient.com:2408",
+		"Reserved = [12, 34, 56]",
+		"",
+		"http://alice:secret@198.51.100.10:8080#US-HTTP-Home",
+		"https://bob:pass@proxy.example.com:8443#US-HTTPS",
+		"https://airport.example.com/api/v1/client/subscribe?token=abc",
+		"203.0.113.55:1080:resuser:respass#UK-Res-Socks5",
+		"http:203.0.113.56:8080:huser:hpass#JP-Res-HTTP",
+		"wg://privkey123@wg.example.com:51820?publickey=pubkey456&address=10.0.0.2/32&reserved=1,2,3#WG-URI",
+	}, "\n")
+
+	res, err := ParseDetailed([]byte(mixed))
+	if err != nil {
+		t.Fatalf("ParseDetailed failed: %v", err)
+	}
+	if !res.Converted || res.Count != 6 || len(res.Nodes) != 6 {
+		t.Fatalf("expected 6 parsed nodes (ignoring subscription URL), got count=%d nodes=%+v warnings=%v", res.Count, res.Nodes, res.Warnings)
+	}
+
+	var parsed struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(res.YAML, &parsed); err != nil {
+		t.Fatalf("unmarshal YAML failed: %v", err)
+	}
+
+	wg := parsed.Proxies[0]
+	if wg["name"] != "WARP-US-31" || wg["type"] != "wireguard" || wg["server"] != "engage.cloudflareclient.com" || wg["port"] != 2408 {
+		t.Fatalf("unexpected wg node: %#v", wg)
+	}
+	if wg["ip"] != "172.16.0.2/32" || wg["ipv6"] != "2606:4700:110:8a36::2/128" || wg["mtu"] != 1280 || wg["pre-shared-key"] != "cHNr" {
+		t.Fatalf("unexpected wg fields: %#v", wg)
+	}
+	if resList, ok := wg["reserved"].([]any); !ok || len(resList) != 3 || resList[0] != 12 {
+		t.Fatalf("expected wg reserved=[12 34 56], got %#v", wg["reserved"])
+	}
+
+	httpNode := parsed.Proxies[1]
+	if httpNode["name"] != "US-HTTP-Home" || httpNode["type"] != "http" || httpNode["username"] != "alice" {
+		t.Fatalf("unexpected http node: %#v", httpNode)
+	}
+	httpsNode := parsed.Proxies[2]
+	if httpsNode["type"] != "http" || httpsNode["tls"] != true {
+		t.Fatalf("expected https proxy to set tls=true, got %#v", httpsNode)
+	}
+	resSocks := parsed.Proxies[3]
+	if resSocks["name"] != "UK-Res-Socks5" || resSocks["type"] != "socks5" || resSocks["udp"] != true {
+		t.Fatalf("unexpected residential socks5 node: %#v", resSocks)
+	}
+	resHTTP := parsed.Proxies[4]
+	if resHTTP["name"] != "JP-Res-HTTP" || resHTTP["type"] != "http" || resHTTP["port"] != 8080 {
+		t.Fatalf("unexpected residential http node: %#v", resHTTP)
+	}
+	wgURI := parsed.Proxies[5]
+	if wgURI["name"] != "WG-URI" || wgURI["type"] != "wireguard" || wgURI["ip"] != "10.0.0.2/32" {
+		t.Fatalf("unexpected wg URI node: %#v", wgURI)
+	}
+
+	// Verify ParseSingleNode for WireGuard INI and residential shorthand.
+	singleWG, err := ParseSingleNode("[Interface]\nPrivateKey = k1\nAddress = 10.7.0.2/32\n[Peer]\nPublicKey = k2\nEndpoint = 1.2.3.4:51820\n")
+	if err != nil || singleWG["type"] != "wireguard" || singleWG["port"] != 51820 {
+		t.Fatalf("ParseSingleNode WG failed: %v %#v", err, singleWG)
+	}
+	singleRes, err := ParseSingleNode("198.51.100.9:1080:u:p#Home")
+	if err != nil || singleRes["type"] != "socks5" || singleRes["name"] != "Home" {
+		t.Fatalf("ParseSingleNode residential failed: %v %#v", err, singleRes)
+	}
+}
+
+func TestExtractProxySummariesSkipsLargeRulesSection(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("mixed-port: 7892\nproxies:\n  - name: Fast-Node\n    type: socks5\n    server: 1.1.1.1\n    port: 1080\nrules:\n")
+	for i := 0; i < 15000; i++ {
+		b.WriteString("  - DOMAIN-SUFFIX,example.com,DIRECT\n")
+	}
+	raw := []byte(b.String())
+	if !looksLikeClashYAML(raw) {
+		t.Fatalf("expected looksLikeClashYAML=true on large YAML")
+	}
+	nodes := ExtractProxySummaries(raw)
+	if len(nodes) != 1 || nodes[0].Name != "Fast-Node" || nodes[0].Port != 1080 {
+		t.Fatalf("unexpected summaries: %+v", nodes)
+	}
+}

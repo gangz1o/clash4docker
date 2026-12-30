@@ -173,8 +173,7 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
     <InspectorDrawer
       open={open}
       dirty={isDirty}
-      title={editing ? `编辑节点：${editing.name}` : '新增代理节点'}
-      subtitle="支持分享链接一键解析、持久化保存与订阅更新自动保留，保存前自动执行 mihomo -t 校验"
+      title={editing ? `编辑节点：${editing.name}` : '新增节点'}
       onClose={onClose}
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
@@ -196,24 +195,24 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
             <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
             <Button size="sm" variant="primary" type="submit" form="node-editor-form" disabled={busy}>
               <Save className="w-3.5 h-3.5" />
-              {busy ? '校验生效中...' : '保存并热重载'}
+              {busy ? '保存中...' : '保存'}
             </Button>
           </div>
         </div>
       }
     >
       <form id="node-editor-form" onSubmit={handleSave} className="space-y-4">
-        {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">该节点已有自定义覆写，订阅更新时不会丢失</Badge> : null}
+        {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">已自定义 · 订阅更新保留</Badge> : null}
 
         {!editing ? (
           <>
-            <Field label="从分享链接一键解析导入（vless / vmess / ss / trojan / hy2 / tuic）">
+            <Field label="分享链接解析">
               <div className="flex gap-2">
                 <Input
-                  className="mono text-xs"
+                  className="mono text-xs min-w-0 flex-1"
                   value={shareLink}
                   onChange={(e) => setShareLink(e.target.value)}
-                  placeholder="粘贴 vless:// / hy2:// / vmess:// / ss:// / trojan:// / tuic://..."
+                  placeholder="粘贴 vless:// / hy2:// / vmess:// / ss:// ..."
                 />
                 <Button size="sm" variant="secondary" className="shrink-0" disabled={!shareLink.trim() || parsingLink} onClick={() => void handleParseShareLink()}>
                   <Link2 className="w-3.5 h-3.5" />
@@ -222,7 +221,7 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
               </div>
             </Field>
             <div className="space-y-1.5">
-              <div className="text-xs font-medium text-ink-2">快捷协议模板</div>
+              <div className="text-xs font-medium text-ink-2">协议模板</div>
               <div className="flex flex-wrap gap-1.5">
                 {Object.entries(NODE_PROTOCOL_TEMPLATES).map(([key, tpl]) => (
                   <PillChip key={key} tone="ink" active={yamlText === tpl} onClick={() => void applyTemplate(tpl)}>
@@ -234,19 +233,19 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
           </>
         ) : null}
 
-        <Field label="节点完整 YAML 配置" hint="支持所有 Mihomo 协议与扩展字段（server / port / sni / dialer-proxy / reality-opts / ws-opts 等）">
+        <Field label="节点 YAML">
           <Textarea rows={12} className="mono text-xs" value={yamlText} onChange={(e) => setYamlText(e.target.value)} required />
         </Field>
 
         {groups.length > 0 ? (
           <div className="space-y-2">
             <div className="text-xs font-medium text-ink">
-              {editing ? '所属策略组（勾选加入 / 取消移出）' : '同时加入到以下策略组（可选）'}
+              {editing ? '所属策略组' : '加入策略组'}
             </div>
             <div className="flex flex-wrap gap-1.5">
               {groups.map((g) => (
-                <PillChip key={g.name} tone="brand" active={selectedGroups.includes(g.name)} onClick={() => toggleGroup(g.name)}>
-                  {g.name}
+                <PillChip key={g.name} tone="brand" active={selectedGroups.includes(g.name)} onClick={() => toggleGroup(g.name)} className="max-w-full">
+                  <span className="truncate">{g.name}</span>
                 </PillChip>
               ))}
             </div>

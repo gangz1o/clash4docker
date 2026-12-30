@@ -56,7 +56,7 @@ export function AutoSwitchTuningFields({ draft, onPatch }: AutoSwitchTuningField
   return (
     <>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <Field label="评估周期 (分钟)">
+        <Field label="周期 (分)">
           <Input
             type="number"
             min={1}
@@ -64,7 +64,7 @@ export function AutoSwitchTuningFields({ draft, onPatch }: AutoSwitchTuningField
             onChange={(e) => onPatch({ intervalMinutes: Number(e.target.value) || 1 })}
           />
         </Field>
-        <Field label="切换阈值 (分差)">
+        <Field label="分差阈值">
           <Input
             type="number"
             min={0}
@@ -73,7 +73,7 @@ export function AutoSwitchTuningFields({ draft, onPatch }: AutoSwitchTuningField
             onChange={(e) => onPatch({ minScoreDelta: Number(e.target.value) || 0 })}
           />
         </Field>
-        <Field label="冷却时间 (分钟)">
+        <Field label="冷却 (分)">
           <Input
             type="number"
             min={0}
@@ -81,7 +81,7 @@ export function AutoSwitchTuningFields({ draft, onPatch }: AutoSwitchTuningField
             onChange={(e) => onPatch({ cooldownMinutes: Number(e.target.value) || 0 })}
           />
         </Field>
-        <Field label="高风控熔断 (0关)">
+        <Field label="风控熔断 (0关)">
           <Input
             type="number"
             min={0}
@@ -115,7 +115,7 @@ export function AutoSwitchTuningFields({ draft, onPatch }: AutoSwitchTuningField
             onChange={(e) => onPatch({ testUrl: e.target.value })}
           />
         </Field>
-        <Field label="风控剪枝 Top-K" hint="仅对延迟最快前 K 个测风控">
+        <Field label="风控 Top-K" hint="仅测前 K 快节点">
           <Input
             type="number"
             min={1}

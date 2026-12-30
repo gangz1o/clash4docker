@@ -117,7 +117,7 @@ export function Select({
         >
           <BaseSelect.Popup className="ui-select-popup">
             {enableSearch ? (
-              <div className="p-1 pb-1.5 border-b border-line mb-1">
+              <div className="p-1 pb-1.5 mb-0.5">
                 <div className="relative flex items-center">
                   <Search
                     className="w-3.5 h-3.5 text-quiet absolute left-2.5 pointer-events-none"
@@ -132,7 +132,7 @@ export function Select({
               </div>
             ) : null}
 
-            <BaseSelect.List className="max-h-[260px] overflow-y-auto outline-none">
+            <BaseSelect.List className="max-h-[260px] overflow-y-auto overscroll-contain outline-none">
               {enableSearch ? (
                 <BaseSelect.Empty className="py-5 text-center text-xs text-quiet empty:hidden">
                   无匹配选项

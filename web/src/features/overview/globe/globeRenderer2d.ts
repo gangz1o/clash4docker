@@ -49,8 +49,15 @@ interface BaseMapCache {
 let baseCache: BaseMapCache | null = null;
 const arc2DCache = new WeakMap<RouteRadarModel, { sizeKey: string; arcs: Point2D[][] }>();
 
+export function releaseGlobe2DCache(): void {
+  if (!baseCache) return;
+  baseCache.canvas.width = 0;
+  baseCache.canvas.height = 0;
+  baseCache = null;
+}
+
 function getStaticBaseMap(width: number, height: number, dpr: number, p: GlobePalette): BaseMapCache {
-  const key = `${width}x${height}x${dpr}:${p.isDark ? 1 : 0}:${p.dotFront.join(',')}`;
+  const key = `${width}x${height}x${dpr}:${p.isDark ? 1 : 0}:${p.ocean.join(',')}:${p.land.join(',')}:${p.coast.join(',')}`;
   if (baseCache && baseCache.key === key) return baseCache;
 
   const canvas = baseCache?.canvas ?? document.createElement('canvas');
@@ -61,13 +68,27 @@ function getStaticBaseMap(width: number, height: number, dpr: number, p: GlobePa
 
   if (c) {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, width, height);
+    c.fillStyle = rgba(p.ocean, 1);
+    c.fillRect(0, 0, width, height);
 
-    // 1. Dashed precision lat/lon grid + margin ticks.
+    const wash = c.createRadialGradient(
+      width * 0.5,
+      height * 0.46,
+      width * 0.06,
+      width * 0.5,
+      height * 0.5,
+      width * 0.62,
+    );
+    wash.addColorStop(0, rgba(p.isDark ? p.brand : p.canvasBg, p.isDark ? 0.045 : 0.24));
+    wash.addColorStop(1, rgba(p.ocean, 0));
+    c.fillStyle = wash;
+    c.fillRect(0, 0, width, height);
+
+    // 1. Subtle dashed precision lat/lon grid.
     c.save();
-    c.strokeStyle = rgba(p.gridLine, p.isDark ? 0.16 : 0.34);
-    c.lineWidth = 0.75;
-    c.setLineDash([2, 4]);
+    c.strokeStyle = rgba(p.gridLine, p.isDark ? 0.14 : 0.18);
+    c.lineWidth = 0.7;
+    c.setLineDash([2, 5]);
     c.beginPath();
     for (const lat of [-30, 0, 30, 60]) {
       const pt = project2D(lat, 0, rect);
@@ -80,45 +101,31 @@ function getStaticBaseMap(width: number, height: number, dpr: number, p: GlobePa
       c.lineTo(pt.x, rect.y + rect.h);
     }
     c.stroke();
-    c.setLineDash([]);
-    c.font = '500 9.5px "Geist Mono", ui-monospace, monospace';
-    c.fillStyle = rgba(p.quiet, p.isDark ? 0.55 : 0.7);
-    c.textBaseline = 'middle';
-    c.textAlign = 'left';
-    const tickX = Math.max(8, rect.x - 26);
-    for (const lat of [60, 30, 0, -30]) {
-      const pt = project2D(lat, 0, rect);
-      c.fillText(lat === 0 ? '0°' : lat > 0 ? `${lat}°N` : `${-lat}°S`, tickX, pt.y);
-    }
-    for (const lon of [0, 120, -120]) {
-      const pt = project2D(-56, lon, rect);
-      c.fillText(lon === 0 ? '0°' : lon > 0 ? `${lon}°E` : `${-lon}°W`, pt.x + 3, rect.y + rect.h - 2);
-    }
     c.restore();
 
     // 2. Country silhouettes & borders underneath crisp pixel-dot continents.
     drawCountryBase2D(c, rect, p);
 
     const landDots = getFlatLandDots();
-    const dotR = Math.max(1.0, Math.min(1.75, rect.w / 390));
+    const dotR = Math.max(0.95, Math.min(1.65, rect.w / 440));
 
-    c.fillStyle = rgba(p.dotFront, p.isDark ? 0.34 : 0.32);
+    c.fillStyle = rgba(p.coast, p.isDark ? 0.32 : 0.24);
     c.beginPath();
     for (let i = 0; i < landDots.length; i++) {
       if (landDots[i].coastal) continue;
       const pt = project2D(landDots[i].lat, landDots[i].lon, rect);
-      const r = dotR * 0.9;
+      const r = dotR * 0.88;
       c.moveTo(pt.x + r, pt.y);
       c.arc(pt.x, pt.y, r, 0, Math.PI * 2);
     }
     c.fill();
 
-    c.fillStyle = rgba(p.dotCoast, p.isDark ? 0.62 : 0.56);
+    c.fillStyle = rgba(p.dotCoast, p.isDark ? 0.56 : 0.44);
     c.beginPath();
     for (let i = 0; i < landDots.length; i++) {
       if (!landDots[i].coastal) continue;
       const pt = project2D(landDots[i].lat, landDots[i].lon, rect);
-      const r = dotR * 1.04;
+      const r = dotR * 1.02;
       c.moveTo(pt.x + r, pt.y);
       c.arc(pt.x, pt.y, r, 0, Math.PI * 2);
     }
@@ -129,12 +136,19 @@ function getStaticBaseMap(width: number, height: number, dpr: number, p: GlobePa
   return baseCache;
 }
 
-function getCachedArcs2D(model: RouteRadarModel, rect: Map2DRect): Point2D[][] {
-  const sizeKey = `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)}`;
+function getCachedArcs2D(model: RouteRadarModel, rect: Map2DRect, height: number): Point2D[][] {
+  const sizeKey = `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)},${height}`;
   const hit = arc2DCache.get(model);
   if (hit && hit.sizeKey === sizeKey) return hit.arcs;
   const arcs = model.arcs.map((a) =>
-    sampleQuadArc2D(project2D(a.from.lat, a.from.lon, rect), project2D(a.to.lat, a.to.lon, rect), STEPS_2D, 0.22),
+    sampleQuadArc2D(
+      project2D(a.from.lat, a.from.lon, rect),
+      project2D(a.to.lat, a.to.lon, rect),
+      STEPS_2D,
+      0.22,
+      34,
+      height - 24,
+    ),
   );
   arc2DCache.set(model, { sizeKey, arcs });
   return arcs;
@@ -146,7 +160,8 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
   ctx.drawImage(baseCanvas, 0, 0, width, height);
   drawActiveCountries2D(ctx, rect, model, p);
 
-  const cachedArcs = getCachedArcs2D(model, rect);
+  const cachedArcs = getCachedArcs2D(model, rect, height);
+  const collectHits = pointer !== null;
   const hits: HitEntry[] = [];
 
   for (let ai = 0; ai < model.arcs.length; ai++) {
@@ -155,8 +170,8 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
     const isFocus = activeRouteId !== null && arc.routeId === activeRouteId;
     const dimmed = activeRouteId !== null && !isFocus;
     const col = arcColor(arc.kind, p);
-    const alpha = dimmed ? 0.12 : arc.standby ? 0.36 : isFocus ? 0.92 : 0.42 + arc.weight * 0.44;
-    const lw = isFocus ? 2.2 : arc.standby ? 1.1 : 1.15 + arc.weight * 1.1;
+    const alpha = dimmed ? 0.12 : arc.standby ? 0.42 : isFocus ? 0.94 : 0.46 + arc.weight * 0.44;
+    const lw = isFocus ? 2.2 : arc.standby ? 1.15 : 1.2 + arc.weight * 1.1;
 
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -164,7 +179,7 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
       if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
       else ctx.lineTo(pts[i].x, pts[i].y);
     }
-    ctx.strokeStyle = rgba(col, alpha * 0.25);
+    ctx.strokeStyle = rgba(col, alpha * 0.24);
     ctx.lineWidth = lw + 3.2;
     ctx.stroke();
 
@@ -196,8 +211,10 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
       }
     }
 
-    const mid = pts[STEPS_2D >> 1];
-    hits.push(makeArcHit(mid.x, mid.y, arc));
+    if (collectHits) {
+      const mid = pts[STEPS_2D >> 1];
+      hits.push(makeArcHit(mid.x, mid.y, arc));
+    }
   }
 
   const bounds = { w: width, h: height };
@@ -209,7 +226,7 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
     const pt = project2D(b.lat, b.lon, rect);
     if (b.role === 'proxy' || b.count > 0) {
       const halo = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, 16);
-      halo.addColorStop(0, rgba(p.brand, p.isDark ? 0.22 : 0.14));
+      halo.addColorStop(0, rgba(p.brand, p.isDark ? 0.24 : 0.16));
       halo.addColorStop(1, rgba(p.brand, 0));
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -224,7 +241,7 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
     } else {
       secondaryLabels.push({ x: pt.x, y: pt.y, b });
     }
-    hits.push(makeBeaconHit(pt.x, pt.y, b));
+    if (collectHits) hits.push(makeBeaconHit(pt.x, pt.y, b));
   }
 
   for (const item of primaryLabels) {
@@ -237,5 +254,5 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
   }
   drawSecondaryFlagPills(ctx, secondaryLabels, model, width * 0.5, bounds, placed, p, (r) => beaconColor(r, p));
 
-  return pickBestHit(hits, pointer);
+  return collectHits ? pickBestHit(hits, pointer) : null;
 }

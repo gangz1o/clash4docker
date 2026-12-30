@@ -70,7 +70,7 @@ export function ProxyProvidersPanel({
   return (
     <Card>
       <CardHeader
-        title={`节点集合（Proxy Providers · ${providers.length}）`}
+        title={`节点集合（${providers.length}）`}
         actions={
           <Button
             size="sm"
@@ -79,11 +79,11 @@ export function ProxyProvidersPanel({
             onClick={() => void handleUpdateAll()}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
-            {updatingAll ? '全部刷新中...' : '全部刷新'}
+            {updatingAll ? '刷新中...' : '全部刷新'}
           </Button>
         }
       />
-      <div className="divide-y divide-line">
+      <div className="space-y-2.5">
         {providers.map((p) => {
           const info = p.subscriptionInfo;
           const upload = info?.Upload ?? 0;
@@ -97,7 +97,7 @@ export function ProxyProvidersPanel({
             pct >= 90 ? 'var(--st-err-dot)' : pct >= 70 ? 'var(--st-warn-dot)' : 'var(--brand)';
 
           return (
-            <div key={p.name} className="py-3 first:pt-0 last:pb-0 space-y-2">
+            <div key={p.name} className="p-3.5 rounded-card bg-well space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -110,14 +110,14 @@ export function ProxyProvidersPanel({
                         size="xs"
                         dot={expireInfo.tone !== 'ok'}
                         tone={expireInfo.tone}
-                        title={`到期时间：${formatUnixDate(info?.Expire)}`}
+                        tooltip={`到期：${formatUnixDate(info?.Expire)}`}
                       >
                         {expireInfo.label}
                       </Badge>
                     ) : null}
                   </div>
                   <div className="text-xs text-quiet mt-0.5 tabular">
-                    上次更新：{formatRelativeTime(p.updatedAt)}
+                    更新 {formatRelativeTime(p.updatedAt)}
                   </div>
                 </div>
                 <Button
@@ -131,20 +131,20 @@ export function ProxyProvidersPanel({
               </div>
 
               {total > 0 ? (
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 tabular">
                     <span>
                       已用 <strong className="text-ink">{formatBytes(used)}</strong> / {formatBytes(total)} ({pct}%)
-                      <span className="text-quiet ml-2">剩余 {formatBytes(remaining)}</span>
+                      <span className="text-quiet ml-2">剩 {formatBytes(remaining)}</span>
                     </span>
                     <span className="text-quiet">
                       ↑ {formatBytes(upload)} · ↓ {formatBytes(download)}
                       {info?.Expire ? ` · 到期 ${formatUnixDate(info.Expire)}` : ''}
                     </span>
                   </div>
-                  <div className="h-1.5 rounded-full bg-well overflow-hidden">
+                  <div className="h-1.5 rounded-full bg-well-hover overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-all"
+                      className="h-full rounded-full transition-[width]"
                       style={{ width: `${pct}%`, background: barColor }}
                     />
                   </div>

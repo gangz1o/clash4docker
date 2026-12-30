@@ -11,21 +11,37 @@ const (
 )
 
 type Settings struct {
-	Initialized                    bool            `yaml:"initialized" json:"initialized"`
-	Secret                         string          `yaml:"secret" json:"secret"`
-	General                        GeneralSettings `yaml:"general" json:"general"`
-	Ports                          PortSettings    `yaml:"ports" json:"ports"`
-	Authentication                 []string        `yaml:"authentication" json:"authentication"`
-	DNS                            DNSSettings     `yaml:"dns" json:"dns"`
-	TUN                            TUNSettings     `yaml:"tun" json:"tun"`
-	Sniffer                        SnifferSettings `yaml:"sniffer" json:"sniffer"`
+	Initialized                    bool               `yaml:"initialized" json:"initialized"`
+	Secret                         string             `yaml:"secret" json:"secret"`
+	General                        GeneralSettings    `yaml:"general" json:"general"`
+	Ports                          PortSettings       `yaml:"ports" json:"ports"`
+	Authentication                 []string           `yaml:"authentication" json:"authentication"`
+	DNS                            DNSSettings        `yaml:"dns" json:"dns"`
+	TUN                            TUNSettings        `yaml:"tun" json:"tun"`
+	Sniffer                        SnifferSettings    `yaml:"sniffer" json:"sniffer"`
 	Smart                          SmartSettings      `yaml:"smart" json:"smart"`
 	Geodata                        GeodataSettings    `yaml:"geodata" json:"geodata"`
 	AutoUpdate                     AutoUpdateSettings `yaml:"auto_update" json:"autoUpdate"`
 	Notify                         NotifySettings     `yaml:"notify" json:"notify"`
-	RemoteBackends                 []RemoteBackend `yaml:"remote_backends" json:"remoteBackends"`
-	LegacyEnvImported              bool            `yaml:"legacy_env_imported" json:"legacyEnvImported"`
-	ForceUnifiedDelayAndTCPConcurr bool            `yaml:"force_unified_delay_and_tcp_concurrent" json:"forceUnifiedDelayAndTcpConcurrent"`
+	MCP                            MCPSettings        `yaml:"mcp" json:"mcp"`
+	RemoteBackends                 []RemoteBackend    `yaml:"remote_backends" json:"remoteBackends"`
+	LegacyEnvImported              bool               `yaml:"legacy_env_imported" json:"legacyEnvImported"`
+	ForceUnifiedDelayAndTCPConcurr bool               `yaml:"force_unified_delay_and_tcp_concurrent" json:"forceUnifiedDelayAndTcpConcurrent"`
+}
+
+type MCPAccessMode string
+
+const (
+	MCPAccessReadOnly MCPAccessMode = "readonly"
+	MCPAccessStandard MCPAccessMode = "standard"
+	MCPAccessFull     MCPAccessMode = "full"
+)
+
+type MCPSettings struct {
+	Enabled       bool          `yaml:"enabled" json:"enabled"`
+	Token         string        `yaml:"token,omitempty" json:"token"`
+	AccessMode    MCPAccessMode `yaml:"access_mode,omitempty" json:"accessMode"`
+	ExposePlugins bool          `yaml:"expose_plugins" json:"exposePlugins"`
 }
 
 type GeneralSettings struct {
@@ -184,6 +200,8 @@ type Profile struct {
 	ProxyStrategy  ProxyStrategy         `yaml:"proxy_strategy,omitempty" json:"proxyStrategy,omitempty"`
 	ExternalProxy  string                `yaml:"external_proxy,omitempty" json:"externalProxy,omitempty"`
 	SourceIDs      []string              `yaml:"source_ids,omitempty" json:"sourceIds,omitempty"`
+	SourceFormat   string                `yaml:"source_format,omitempty" json:"sourceFormat,omitempty"` // "" | "yaml" | "nodes"
+	NodeCount      int                   `yaml:"node_count,omitempty" json:"nodeCount,omitempty"`
 	OverrideMode   string                `yaml:"override_mode,omitempty" json:"overrideMode,omitempty"` // global (default) | isolated | merged
 	WebPageURL     string                `yaml:"web_page_url,omitempty" json:"webPageUrl,omitempty"`
 	UpdateInterval int                   `yaml:"update_interval,omitempty" json:"updateInterval,omitempty"` // hours from Profile-Update-Interval
@@ -237,6 +255,7 @@ type Overrides struct {
 	DeletedGroups       []string            `yaml:"deleted_groups,omitempty" json:"deletedGroups,omitempty"`
 	GroupMemberAdds     map[string][]string `yaml:"group_member_adds,omitempty" json:"groupMemberAdds,omitempty"`
 	GroupMemberRemovals map[string][]string `yaml:"group_member_removals,omitempty" json:"groupMemberRemovals,omitempty"`
+	Chains              []ProxyChain        `yaml:"chains,omitempty" json:"chains,omitempty"`
 }
 
 type SnapshotMeta struct {

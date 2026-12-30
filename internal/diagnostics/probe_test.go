@@ -109,7 +109,7 @@ func TestProbeGeodataAndHooks(t *testing.T) {
 	cfgDir := t.TempDir()
 	hooksDir := t.TempDir()
 
-	for _, f := range []string{"geoip.metadb", "geosite.dat", "Model.bin"} {
+	for _, f := range []string{"geoip.metadb", "geosite.dat", "asn.mmdb", "Model.bin"} {
 		if err := os.WriteFile(filepath.Join(cfgDir, f), []byte("data"), 0o644); err != nil {
 			t.Fatalf("write %s: %v", f, err)
 		}
@@ -125,7 +125,7 @@ func TestProbeGeodataAndHooks(t *testing.T) {
 	if !rep.ConfigDirWritable {
 		t.Fatal("expected ConfigDirWritable=true")
 	}
-	if !rep.Geodata.GeoIPMetaDB || !rep.Geodata.GeoSiteDat || rep.Geodata.CountryMMDB || !rep.Geodata.SmartModel {
+	if !rep.Geodata.GeoIPMetaDB || !rep.Geodata.GeoSiteDat || rep.Geodata.CountryMMDB || !rep.Geodata.ASNMMDB || !rep.Geodata.SmartModel {
 		t.Fatalf("unexpected geodata status: %+v", rep.Geodata)
 	}
 	if rep.HooksCount != 1 {

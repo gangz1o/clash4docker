@@ -63,7 +63,7 @@ export function MihomoCorePopover({
           ) : null}
         </div>
         <Badge tone={running ? 'ok' : 'err'} dot>
-          {!isLocal ? (running ? '已连通' : '未连通') : running ? '运行中' : '未运行'}
+          {!isLocal ? (running ? '在线' : '离线') : running ? '运行中' : '已停止'}
         </Badge>
       </div>
 
@@ -91,8 +91,8 @@ export function MihomoCorePopover({
               </span>
             </div>
           </div>
-          <div className="rounded-sm bg-well p-2.5 text-xs text-ink-2 leading-relaxed">
-            当前正在管理远端 Mihomo 实例。切换回「本机 Mihomo」后可在线检测与更新本机内核。
+          <div className="rounded-card bg-well px-3 py-2 text-xs text-ink-2 leading-relaxed">
+            远端实例仅支持状态查看，切回本机可在线更新内核。
           </div>
         </div>
       ) : (
@@ -132,7 +132,7 @@ export function MihomoCorePopover({
             </div>
 
             {info?.platform ? (
-              <div className="flex items-center justify-between gap-2 text-2xs text-quiet pt-1 border-t border-line">
+              <div className="flex items-center justify-between gap-2 text-2xs text-quiet pt-1">
                 <span className="mono">
                   {info.platform}
                   {info.assetSize ? ` · ${formatBytes(info.assetSize)}` : ''}
@@ -156,13 +156,13 @@ export function MihomoCorePopover({
           </div>
 
           {error ? (
-            <div className="rounded-sm px-2.5 py-2 text-xs bg-st-err-bg text-st-err-tx border border-st-err-bd leading-relaxed">
+            <div className="rounded-card px-3 py-2 text-xs bg-st-err-bg text-st-err-tx leading-relaxed">
               {error}
             </div>
           ) : null}
 
           {info?.updateAvailable && !info.canUpgrade && info.upgradeBlocked ? (
-            <div className="rounded-sm px-2.5 py-2 text-xs bg-st-warn-bg text-st-warn-tx border border-st-warn-bd leading-relaxed">
+            <div className="rounded-card px-3 py-2 text-xs bg-st-warn-bg text-st-warn-tx leading-relaxed">
               {info.upgradeBlocked}
             </div>
           ) : null}

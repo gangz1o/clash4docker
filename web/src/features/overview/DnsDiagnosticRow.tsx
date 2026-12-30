@@ -67,7 +67,7 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
   const hasFake = answers.some((a) => isFakeIP(a.data));
 
   return (
-    <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
       <form
         className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto"
         onSubmit={(e) => {
@@ -75,19 +75,19 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
           void queryDns();
         }}
       >
-        <span className="text-xs font-semibold text-ink shrink-0">DNS 诊断</span>
+        <span className="text-xs font-semibold text-ink shrink-0">DNS</span>
         <Input
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
           disabled={!canQuery}
-          placeholder="输入域名..."
+          placeholder="域名..."
           aria-label="DNS 诊断域名"
           className="h-7 flex-1 min-w-[120px] sm:flex-none sm:w-40 px-2.5 text-xs mono"
         />
         <Badge
           variant="tag"
           tone="info"
-          tooltip="点击切换 A / AAAA 记录类型"
+          tooltip="切换 A / AAAA"
           disabled={!canQuery}
           onClick={() => setRecordType((t) => (t === 'A' ? 'AAAA' : 'A'))}
           className="h-7 px-2"
@@ -133,7 +133,7 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
             {latency !== null ? <span className="mono text-xs text-quiet">{latency}ms</span> : null}
             {hasFake ? <Badge variant="tag" size="xs" tone="ai">Fake-IP</Badge> : null}
             {answers.slice(0, 3).map((a, idx) => (
-              <Tooltip key={`${a.data}-${idx}`} content="点击复制 IP">
+              <Tooltip key={`${a.data}-${idx}`} content="复制 IP">
                 <Button
                   size="xs"
                   variant="ghost"
@@ -156,15 +156,11 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
               </Tooltip>
             ))}
             {answers.length > 3 ? (
-              <Badge variant="tag" size="xs" tone="mute">+{answers.length - 3} 条</Badge>
+              <Badge variant="tag" size="xs" tone="mute">+{answers.length - 3}</Badge>
             ) : null}
-            {answers.length === 0 ? <span className="text-quiet">无解析记录</span> : null}
+            {answers.length === 0 ? <span className="text-quiet">无记录</span> : null}
           </>
-        ) : (
-          <span className="text-xs text-quiet">
-            {canQuery ? '点击域名或解析验证内核 DNS' : '代理已关闭'}
-          </span>
-        )}
+        ) : null}
       </div>
     </div>
   );

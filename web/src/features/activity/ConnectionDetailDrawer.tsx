@@ -26,7 +26,7 @@ export function ConnectionDetailDrawer({
   const meta = connection.metadata;
   const rows: [string, string][] = [
     ['目标主机', meta.host || meta.destinationIP || '-'],
-    ...(meta.sniffHost ? ([['嗅探域名 (Sniff)', meta.sniffHost]] as [string, string][]) : []),
+    ...(meta.sniffHost ? ([['嗅探域名', meta.sniffHost]] as [string, string][]) : []),
     ['目标 IP:端口', `${meta.destinationIP || '-'}:${meta.destinationPort || '-'}`],
     ['来源 IP:端口', `${meta.sourceIP || '-'}:${meta.sourcePort || '-'}`],
     ['协议 / 入站', `${meta.network.toUpperCase()} / ${meta.type}`],
@@ -75,12 +75,12 @@ export function ConnectionDetailDrawer({
     >
       <div className="flex items-center gap-2">
         <Badge tone={closed ? 'mute' : 'ok'} dot>
-          {closed ? '连接已关闭（历史快照）' : '实时追踪中'}
+          {closed ? '已关闭' : '活跃中'}
         </Badge>
       </div>
-      <dl className="divide-y divide-line m-0">
+      <dl className="rounded-card bg-well p-3.5 space-y-2.5 m-0">
         {rows.map(([k, v]) => (
-          <div key={k} className="py-2.5 flex items-start justify-between gap-4">
+          <div key={k} className="flex items-start justify-between gap-4">
             <dt className="text-xs text-quiet shrink-0">{k}</dt>
             <dd className="text-sm mono text-ink m-0 text-right break-all">{v}</dd>
           </div>

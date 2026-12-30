@@ -69,18 +69,17 @@ export function ProfileYamlDrawer({ profile, onClose }: ProfileYamlDrawerProps) 
   return (
     <InspectorDrawer
       open={Boolean(profile)}
-      title={profile ? `原始 YAML：${profile.name}` : '原始 YAML'}
-      subtitle="查看、复制或导出此配置源保存的原始 YAML 内容"
+      title={profile ? `原始 YAML · ${profile.name}` : '原始 YAML'}
       onClose={onClose}
       footer={
         <>
           <Button size="sm" variant="secondary" disabled={!content} onClick={() => void handleCopy()}>
             {copied ? <Check className="w-3.5 h-3.5 text-st-ok-tx" /> : <Copy className="w-3.5 h-3.5" />}
-            {copied ? '已复制' : '复制全文'}
+            {copied ? '已复制' : '复制'}
           </Button>
           <Button size="sm" variant="primary" disabled={!content} onClick={handleDownload}>
             <Download className="w-3.5 h-3.5" />
-            导出 .yaml
+            导出
           </Button>
           <Button size="sm" variant="ghost" onClick={onClose}>
             关闭
@@ -91,14 +90,14 @@ export function ProfileYamlDrawer({ profile, onClose }: ProfileYamlDrawerProps) 
       {loading ? (
         <div className="p-8 rounded-card bg-well text-center text-sm text-quiet flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" />
-          正在读取配置内容...
+          读取中...
         </div>
       ) : error ? (
-        <div className="p-3.5 rounded-card bg-st-err-bg text-st-err-tx border border-st-err-bd text-sm">
+        <div className="p-3.5 rounded-card bg-st-err-bg text-st-err-tx text-sm">
           {error}
         </div>
       ) : (
-        <pre className="m-0 p-3 rounded-md bg-well text-xs mono overflow-x-auto max-h-[70vh] text-ink whitespace-pre">
+        <pre className="m-0 p-3.5 rounded-card bg-well text-xs mono overflow-auto overscroll-contain max-h-[70vh] text-ink whitespace-pre">
           {content || '# 空配置'}
         </pre>
       )}

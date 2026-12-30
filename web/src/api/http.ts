@@ -28,7 +28,7 @@ export function wsUrl(path: string): string {
 }
 
 function isAuthEndpoint(path: string): boolean {
-  return /\/api\/glash\/auth\/(?:login|status)(?:$|\?)/.test(path);
+  return /\/api\/glash\/(?:auth\/(?:login|status)|setup(?:\/restore)?)(?:$|\?)/.test(path);
 }
 
 export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {

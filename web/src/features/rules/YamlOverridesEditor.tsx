@@ -96,28 +96,27 @@ export function YamlOverridesEditor({
     <div className="space-y-4">
       <Card>
         <CardHeader
-          title="高级 YAML Merge 覆写"
-          description="深度合并到编译后的 Mihomo 配置中（支持 Tab 2 空格缩进、基础语法预检与快捷模板）"
+          title="YAML 覆写"
           actions={
             !readOnly ? (
               <>
                 {isDirty ? (
                   <Button size="sm" variant="ghost" disabled={saving} onClick={onDiscard}>
                     <RotateCcw className="w-3.5 h-3.5" />
-                    放弃修改
+                    放弃
                   </Button>
                 ) : null}
                 <Button size="sm" disabled={checking} onClick={() => void handlePreview(false)}>
                   <Eye className="w-3.5 h-3.5" />
-                  编译预览
+                  预览
                 </Button>
                 <Button size="sm" disabled={checking} onClick={() => void handlePreview(true)}>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  预校验 (mihomo -t)
+                  校验 (-t)
                 </Button>
                 <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>
                   <Save className="w-3.5 h-3.5" />
-                  {saving ? '保存中...' : '保存并热重载'}
+                  {saving ? '保存中...' : '保存'}
                 </Button>
               </>
             ) : null
@@ -125,17 +124,17 @@ export function YamlOverridesEditor({
         />
 
         {isDirty && !readOnly ? (
-          <div className="mb-3 px-3.5 py-2 rounded-sm bg-st-warn-bg border border-st-warn-bd flex items-center justify-between gap-2 text-xs text-st-warn-tx">
-            <span>YAML 覆写存在未保存的改动</span>
+          <div className="mb-3 px-3.5 py-2 rounded-card bg-st-warn-bg flex items-center justify-between gap-2 text-xs text-st-warn-tx">
+            <span>有未保存改动</span>
             <Button size="xs" variant="ghost" onClick={onDiscard} className="text-st-warn-tx hover:text-st-warn-tx">
-              还原至已保存版本
+              还原
             </Button>
           </div>
         ) : null}
 
         {!readOnly ? (
           <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-            <span className="text-xs text-quiet">快捷片段：</span>
+            <span className="text-xs text-quiet">片段：</span>
             {YAML_SNIPPETS.map((s) => (
               <PillChip key={s.id} tone="brand" onClick={() => insertSnippet(s.content)}>
                 {s.label}
@@ -144,11 +143,11 @@ export function YamlOverridesEditor({
           </div>
         ) : null}
 
-        <div className="flex rounded-md border border-line-strong bg-well overflow-hidden focus-within:border-brand focus-within:bg-card transition-colors">
+        <div className="flex rounded-card bg-well overflow-hidden ring-1 ring-transparent focus-within:ring-brand focus-within:bg-canvas transition-colors">
           <div
             ref={gutterRef}
             aria-hidden="true"
-            className="select-none py-2.5 px-2.5 text-right mono text-xs leading-relaxed text-quiet bg-well border-r border-line overflow-hidden tabular shrink-0"
+            className="select-none py-2.5 px-2.5 text-right mono text-xs leading-relaxed text-quiet bg-well-hover/40 overflow-hidden tabular shrink-0"
             style={{ minWidth: '2.75rem', maxHeight: '22rem' }}
           >
             {Array.from({ length: lineCount }, (_, i) => (
@@ -166,17 +165,17 @@ export function YamlOverridesEditor({
             onScroll={(e) => {
               if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
             }}
-            placeholder={'# 可选：深度合并进最终配置（按 Tab 插入 2 空格）\nsniffer:\n  enable: true'}
-            className="flex-1 bg-transparent border-0 rounded-none hover:border-transparent focus:border-transparent focus:ring-0 mono text-xs resize-y"
+            placeholder={'# 深度合并到 config.yaml（Tab = 2 空格）\nsniffer:\n  enable: true'}
+            className="flex-1 bg-transparent shadow-none border-0 rounded-none hover:bg-transparent focus:bg-transparent focus:border-transparent focus:ring-0 mono text-xs resize-y"
             style={{ maxHeight: '22rem' }}
           />
         </div>
 
         {warnings.length > 0 ? (
-          <div className="mt-3 p-3 rounded-sm bg-st-warn-bg border border-st-warn-bd text-st-warn-tx text-xs space-y-1">
+          <div className="mt-3 p-3.5 rounded-card bg-st-warn-bg text-st-warn-tx text-xs space-y-1">
             <div className="font-medium flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              YAML 语法预检提示（建议修正后再保存）：
+              YAML 语法提示
             </div>
             {warnings.map((w, i) => (
               <div key={i} className="pl-5">{w}</div>
@@ -187,8 +186,8 @@ export function YamlOverridesEditor({
 
       {previewYaml ? (
         <Card>
-          <CardHeader title="编译后的最终 config.yaml 预览" />
-          <pre className="m-0 p-3 rounded-md bg-well text-xs mono overflow-x-auto max-h-96 text-ink">
+          <CardHeader title="编译预览" />
+          <pre className="m-0 p-3.5 rounded-card bg-well text-xs mono overflow-x-auto max-h-96 text-ink">
             {previewYaml}
           </pre>
         </Card>

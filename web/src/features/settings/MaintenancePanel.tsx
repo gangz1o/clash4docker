@@ -1,6 +1,7 @@
 import { Download, Globe, RotateCcw, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { glashApi } from '@/api/glash';
+import { CommunityLinks } from '@/components/shell/CommunityLinks';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -38,7 +39,7 @@ export function MaintenancePanel({
     try {
       await glashApi.updateGeodata();
       await refreshAll();
-      push('ok', 'GeoIP / GeoSite / Country.mmdb 已更新');
+      push('ok', 'GeoData 已更新');
     } catch (err) {
       push('err', err instanceof Error ? err.message : '更新 GeoData 失败');
     } finally {
@@ -70,7 +71,7 @@ export function MaintenancePanel({
       a.download = `glash-backup-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(href);
-      push('ok', '配置备份已导出');
+      push('ok', '备份已导出');
     } catch (err) {
       push('err', err instanceof Error ? err.message : '导出失败');
     }
@@ -85,7 +86,7 @@ export function MaintenancePanel({
       notifySettingsChanged();
       onReloadSettings?.();
       await refreshAll();
-      push('ok', '配置备份已导入并同步刷新设置');
+      push('ok', '备份已导入');
     } catch (err) {
       push('err', err instanceof Error ? err.message : '导入备份失败');
     } finally {
@@ -106,24 +107,24 @@ export function MaintenancePanel({
 
       <Card>
         <CardHeader
-          title="GeoData 规则数据库"
+          title="GeoData 数据库"
           description={`上次更新：${formatRelativeTime(settings.geodata.lastUpdatedAt)}`}
           actions={
             !readOnly ? (
               <Button size="sm" disabled={busy === 'geo'} onClick={() => void handleUpdateGeo()}>
                 <Globe className="w-3.5 h-3.5" />
-                {busy === 'geo' ? '下载中...' : '立即更新 GeoData'}
+                {busy === 'geo' ? '下载中...' : '更新 GeoData'}
               </Button>
             ) : null
           }
         />
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="自动更新 Cron（可选，例如 0 3 * * 0 表示每周日 03:00）">
+          <Field label="自动更新 Cron">
             <Input
               disabled={readOnly}
               className="mono"
               value={settings.geodata.autoUpdateCron}
-              placeholder="留空不自动更新"
+              placeholder="例如 0 3 * * 0"
               onChange={(e) =>
                 onChange({
                   ...settings,
@@ -132,7 +133,7 @@ export function MaintenancePanel({
               }
             />
           </Field>
-          <Field label="GitHub 加速镜像前缀（可选，代理不可用时自动回退）">
+          <Field label="GitHub 镜像前缀">
             <Input
               disabled={readOnly}
               className="mono"
@@ -150,14 +151,11 @@ export function MaintenancePanel({
       </Card>
 
       <Card>
-        <CardHeader
-          title="备份迁移与内核维护"
-          description="导出控制面设置、订阅元信息与自定义覆写，用于跨 NAS/主机迁移"
-        />
+        <CardHeader title="备份与重启" />
         <div className="flex flex-wrap items-center gap-2.5">
           <Button size="sm" onClick={() => void handleExport()}>
             <Download className="w-3.5 h-3.5" />
-            导出控制面备份
+            导出备份
           </Button>
           {!readOnly ? (
             <FilePickerInput
@@ -176,15 +174,20 @@ export function MaintenancePanel({
             onClick={() => setConfirmRestart(true)}
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            重启 Mihomo 内核
+            重启内核
           </Button>
         </div>
       </Card>
 
+      <Card>
+        <CardHeader title="项目与社区" description="查看源码、提交反馈或加入交流群" />
+        <CommunityLinks variant="cards" />
+      </Card>
+
       <ConfirmDialog
         open={pendingImportFile !== null}
-        title="确认导入并覆盖当前配置？"
-        description={`将导入备份文件「${pendingImportFile?.name ?? ''}」，此操作会覆盖当前的控制面设置与自定义覆写并重新加载。`}
+        title="导入并覆盖当前配置？"
+        description={`将导入「${pendingImportFile?.name ?? ''}」并重新加载设置。`}
         confirmText="确认导入"
         tone="warn"
         busy={busy === 'import'}
@@ -197,7 +200,7 @@ export function MaintenancePanel({
       <ConfirmDialog
         open={confirmRestart}
         title="重启 Mihomo 内核？"
-        description="内核进程将在数秒内重启，期间所有代理连接会短暂中断。"
+        description="代理连接将短暂中断数秒。"
         confirmText="确认重启"
         tone="danger"
         busy={busy === 'restart'}

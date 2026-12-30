@@ -1,41 +1,24 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import { glashApi } from '@/api/glash';
-import { BrandLogo } from '@/components/ui/BrandLogo';
-import { Button } from '@/components/ui/Button';
+import { ApiError } from '@/api/http';
+import { CommunityLinks } from '@/components/shell/CommunityLinks';
 import { Card } from '@/components/ui/Card';
-import { Field, Input, PasswordInput } from '@/components/ui/Field';
-import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { Switch } from '@/components/ui/Switch';
+import { Field, PasswordInput } from '@/components/ui/Field';
 import { useAppSession } from '@/context/AppSessionContext';
+import { AuthPixelMapBackdrop } from '@/features/auth/AuthPixelMapBackdrop';
+import { SetupFinishStep } from '@/features/auth/SetupFinishStep';
+import { SetupHeader } from '@/features/auth/SetupHeader';
 import { SetupSourceFields } from '@/features/auth/SetupSourceFields';
-import type { ProfileType } from '@/types/glash';
-
-const PROFILE_TYPE_OPTIONS: { value: ProfileType; label: string }[] = [
-  { value: 'subscription', label: '远程订阅链接' },
-  { value: 'local', label: '粘贴本地 YAML' },
-];
-
-function validateSetupPorts(http: number, socks: number, mixed: number): string | null {
-  const entries = [
-    { name: 'HTTP', port: http },
-    { name: 'SOCKS5', port: socks },
-    { name: 'Mixed', port: mixed },
-  ];
-  const seen = new Map<number, string>();
-  for (const item of entries) {
-    if (!Number.isInteger(item.port) || item.port < 1 || item.port > 65535) {
-      return `${item.name} 端口必须在 1 ~ 65535 之间`;
-    }
-    const prev = seen.get(item.port);
-    if (prev) return `${item.name} 端口与 ${prev} 端口冲突（${item.port}）`;
-    seen.set(item.port, item.name);
-  }
-  return null;
-}
+import { SetupWelcomeStep } from '@/features/auth/SetupWelcomeStep';
+import {
+  MAX_SETUP_FILE_BYTES, parseBackupFile, validateOptionalPorts, validateSubUrl,
+  type ParsedBackup, type SetupSourceMode, type SetupStep,
+} from '@/features/auth/setupHelpers';
 
 export function SetupWizard() {
   const { auth, refreshAll } = useAppSession();
-  const [profileType, setProfileType] = useState<ProfileType>('subscription');
+  const [step, setStep] = useState<SetupStep>('welcome');
+  const [sourceMode, setSourceMode] = useState<SetupSourceMode>('subscription');
   const [profileName, setProfileName] = useState('默认订阅');
   const [nameTouched, setNameTouched] = useState(false);
   const [subUrl, setSubUrl] = useState('');
@@ -43,8 +26,10 @@ export function SetupWizard() {
   const [userAgent, setUserAgent] = useState('clash.meta');
   const [externalProxy, setExternalProxy] = useState('');
   const [rawYaml, setRawYaml] = useState('');
+  const [backup, setBackup] = useState<ParsedBackup | null>(null);
   const [secret, setSecret] = useState('');
   const [setupToken, setSetupToken] = useState('');
+  const [tokenPromptOpen, setTokenPromptOpen] = useState(false);
   const [allowLan, setAllowLan] = useState(true);
   const [httpPort, setHttpPort] = useState('7890');
   const [socksPort, setSocksPort] = useState('7891');
@@ -52,7 +37,29 @@ export function SetupWizard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const loadYamlFile = async (file: File) => {
+  const tokenRequired = Boolean(auth?.setupTokenRequired);
+  const totalSteps = sourceMode === 'backup' && step !== 'welcome' ? 2 : 3;
+  const activeStepIdx = step === 'welcome' ? 0 : step === 'source' ? 1 : 2;
+
+  const ensureToken = (): boolean => {
+    if (!tokenRequired || setupToken.trim()) return true;
+    setTokenPromptOpen(true);
+    setError('请先输入初始化口令（GLASH_SETUP_TOKEN）');
+    return false;
+  };
+
+  const handleSelectSource = (mode: SetupSourceMode) => {
+    setError('');
+    if (!ensureToken()) return;
+    setSourceMode(mode);
+    if (!nameTouched && mode !== 'backup') {
+      setProfileName(mode === 'subscription' ? '默认订阅' : '本地配置');
+    }
+    setStep('source');
+  };
+
+  const handleLoadYamlFile = async (file: File) => {
+    if (file.size > MAX_SETUP_FILE_BYTES) return setError('配置文件过大，请上传不超过 16 MB 的文件');
     try {
       const content = await file.text();
       setRawYaml(content);
@@ -62,156 +69,186 @@ export function SetupWizard() {
       }
       setError('');
     } catch {
-      setError('读取 YAML 文件失败');
+      setError('读取文件失败');
     }
   };
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
-    const hPort = Number(httpPort);
-    const sPort = Number(socksPort);
-    const mPort = Number(mixedPort);
-    const portErr = validateSetupPorts(hPort, sPort, mPort);
-    if (portErr) {
-      setError(portErr);
-      return;
+  const handleLoadBackupFile = async (file: File) => {
+    if (file.size > MAX_SETUP_FILE_BYTES) return setError('备份文件过大，请上传不超过 16 MB 的文件');
+    try {
+      setBackup(await parseBackupFile(file));
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '读取备份文件失败');
     }
+  };
 
+  const handleSourceNext = () => {
+    setError('');
+    if (sourceMode === 'subscription') {
+      const res = validateSubUrl(subUrl);
+      if (res.error) return setError(res.error);
+      setSubUrl(res.url);
+    } else if (sourceMode === 'local' && !rawYaml.trim()) {
+      return setError('请粘贴配置内容或上传配置文件');
+    }
+    setStep('finish');
+  };
+
+  const handleApiError = (err: unknown, fallback: string) => {
+    if (err instanceof ApiError && err.status === 401 && tokenRequired) {
+      setTokenPromptOpen(true);
+    }
+    setError(err instanceof Error ? err.message : fallback);
+  };
+
+  const handleSkip = async () => {
+    setError('');
+    if (!ensureToken()) return;
     setBusy(true);
     try {
       await glashApi.completeSetup({
-        secret,
+        skip: true,
         setupToken: setupToken.trim() || undefined,
-        profileName: profileName.trim() || (profileType === 'subscription' ? '默认订阅' : '本地配置'),
-        profileType,
-        subUrl,
-        subCron,
-        userAgent,
-        externalProxy,
-        rawYaml,
-        allowLan,
-        httpPort: hPort,
-        socksPort: sPort,
-        mixedPort: mPort,
+        secret: secret.trim() || undefined,
       });
       await refreshAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '初始化失败，请检查配置');
+      handleApiError(err, '跳过引导失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    setError('');
+    if (!ensureToken()) return;
+    if (!backup) return setError('请先选择备份文件');
+    setBusy(true);
+    try {
+      await glashApi.restoreSetupBackup(backup.bundle, setupToken);
+      await refreshAll();
+    } catch (err) {
+      handleApiError(err, '备份恢复失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFinish = async () => {
+    setError('');
+    if (!ensureToken()) return;
+    const ports = validateOptionalPorts(httpPort, socksPort, mixedPort);
+    if (ports.error) return setError(ports.error);
+    setBusy(true);
+    try {
+      const isSub = sourceMode === 'subscription';
+      await glashApi.completeSetup({
+        secret: secret.trim(),
+        setupToken: setupToken.trim() || undefined,
+        profileName: profileName.trim() || (isSub ? '默认订阅' : '本地配置'),
+        profileType: isSub ? 'subscription' : 'local',
+        subUrl: isSub ? subUrl.trim() : '',
+        subCron: isSub ? subCron : '',
+        userAgent: isSub ? userAgent.trim() : '',
+        externalProxy: isSub ? externalProxy.trim() : '',
+        rawYaml: isSub ? '' : rawYaml,
+        allowLan,
+        httpPort: ports.httpPort,
+        socksPort: ports.socksPort,
+        mixedPort: ports.mixedPort,
+      });
+      await refreshAll();
+    } catch (err) {
+      handleApiError(err, '初始化失败，请检查配置');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-dvh bg-shell py-5 sm:py-10 px-3 sm:px-4 flex items-center justify-center">
-      <Card className="w-full max-w-xl p-4 sm:p-6 space-y-5">
-        <div className="flex items-start gap-3.5">
-          <BrandLogo size={44} className="shrink-0 mt-0.5" decorative />
-          <div>
-            <h1 className="text-lg font-semibold tracking-[-0.02em] text-ink m-0">
-              欢迎使用 glash v3
-            </h1>
-            <p className="text-sm text-ink-2 mt-1 mb-0">
-              无需配置复杂环境变量。在这里填写订阅或上传配置，系统将自动校验并启动内置 Mihomo。
-            </p>
-          </div>
-        </div>
+    <div className="relative min-h-dvh bg-shell py-8 sm:py-12 px-4 flex items-center justify-center overflow-hidden">
+      <AuthPixelMapBackdrop />
+      <div className="relative z-10 w-full max-w-lg flex flex-col items-center gap-4">
+        <Card className="w-full p-5 sm:p-7 space-y-6 bg-card/96 shadow-dialog border-0">
+        <SetupHeader version={auth?.version} activeStepIdx={activeStepIdx} totalSteps={totalSteps} showSkip={step !== 'welcome'} busy={busy} onSkip={() => void handleSkip()} />
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-            <span className="text-xs font-medium text-ink">配置来源</span>
-            <SegmentedControl
-              options={PROFILE_TYPE_OPTIONS}
-              value={profileType}
-              onChange={(v) => {
-                setProfileType(v);
-                if (!nameTouched) setProfileName(v === 'subscription' ? '默认订阅' : '本地配置');
-              }}
-              soft
-            />
-          </div>
-
-          <Field label="配置名称">
-            <Input
-              value={profileName}
-              onChange={(e) => {
-                setNameTouched(true);
-                setProfileName(e.target.value);
-              }}
-              required
+        {tokenRequired && step !== 'welcome' && tokenPromptOpen ? (
+          <Field label="初始化口令（GLASH_SETUP_TOKEN）">
+            <PasswordInput
+              disabled={busy}
+              value={setupToken}
+              onChange={(e) => setSetupToken(e.target.value)}
+              placeholder="输入环境变量 GLASH_SETUP_TOKEN"
+              autoComplete="off"
             />
           </Field>
+        ) : null}
 
+        {step === 'welcome' ? (
+          <SetupWelcomeStep
+            setupTokenRequired={tokenRequired}
+            setupToken={setupToken}
+            busy={busy}
+            onSetupTokenChange={(v) => { setSetupToken(v); setError(''); }}
+            onSelectSource={handleSelectSource}
+            onSkip={() => void handleSkip()}
+          />
+        ) : null}
+
+        {step === 'source' ? (
           <SetupSourceFields
-            profileType={profileType}
+            sourceMode={sourceMode}
+            profileName={profileName}
             subUrl={subUrl}
             subCron={subCron}
             userAgent={userAgent}
             externalProxy={externalProxy}
             rawYaml={rawYaml}
-            onSubUrlChange={setSubUrl}
+            backup={backup}
+            busy={busy}
+            onProfileNameChange={(v) => { setNameTouched(true); setProfileName(v); }}
+            onSubUrlChange={(v) => { setSubUrl(v); setError(''); }}
             onSubCronChange={setSubCron}
             onUserAgentChange={setUserAgent}
             onExternalProxyChange={setExternalProxy}
-            onRawYamlChange={setRawYaml}
-            onLoadFile={(file) => void loadYamlFile(file)}
+            onRawYamlChange={(v) => { setRawYaml(v); setError(''); }}
+            onLoadYamlFile={(f) => void handleLoadYamlFile(f)}
+            onLoadBackupFile={(f) => void handleLoadBackupFile(f)}
+            onBack={() => { setError(''); setStep('welcome'); }}
+            onNext={handleSourceNext}
+            onRestoreBackup={() => void handleRestoreBackup()}
           />
+        ) : null}
 
-          <div className="pt-2 border-t border-line space-y-3">
-            {auth?.setupTokenRequired ? (
-              <Field label="初始化口令（GLASH_SETUP_TOKEN）" hint="当前实例已启用首次初始化保护">
-                <PasswordInput
-                  value={setupToken}
-                  onChange={(e) => setSetupToken(e.target.value)}
-                  placeholder="输入环境变量 GLASH_SETUP_TOKEN"
-                  required
-                />
-              </Field>
-            ) : null}
+        {step === 'finish' ? (
+          <SetupFinishStep
+            sourceMode={sourceMode}
+            profileName={profileName}
+            secret={secret}
+            allowLan={allowLan}
+            httpPort={httpPort}
+            socksPort={socksPort}
+            mixedPort={mixedPort}
+            busy={busy}
+            onSecretChange={setSecret}
+            onAllowLanChange={setAllowLan}
+            onHttpPortChange={setHttpPort}
+            onSocksPortChange={setSocksPort}
+            onMixedPortChange={setMixedPort}
+            onBack={() => { setError(''); setStep('source'); }}
+            onSubmit={() => void handleFinish()}
+          />
+        ) : null}
 
-            <Field
-              label="控制台访问密钥（建议设置）"
-              hint="同时用于 Web UI 登录与兼容 Mihomo Bearer API 鉴权；留空则免密访问"
-            >
-              <PasswordInput
-                value={secret}
-                onChange={(e) => setSecret(e.target.value)}
-                placeholder="输入访问密码（可选）"
-              />
-            </Field>
-
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <Field label="HTTP 端口">
-                <Input type="number" min={1} max={65535} value={httpPort} onChange={(e) => setHttpPort(e.target.value)} />
-              </Field>
-              <Field label="SOCKS5 端口">
-                <Input type="number" min={1} max={65535} value={socksPort} onChange={(e) => setSocksPort(e.target.value)} />
-              </Field>
-              <Field label="Mixed 端口">
-                <Input type="number" min={1} max={65535} value={mixedPort} onChange={(e) => setMixedPort(e.target.value)} />
-              </Field>
-            </div>
-
-            <Switch
-              checked={allowLan}
-              onChange={setAllowLan}
-              label="允许局域网设备连接代理端口"
-              description="NAS / 软路由或跨设备使用时建议保持开启"
-            />
+        {error ? (
+          <div className="text-xs px-3 py-2 rounded-card bg-st-err-bg text-st-err-tx break-words">
+            {error}
           </div>
-
-          {error ? (
-            <div className="text-sm px-3 py-2 rounded-sm bg-st-err-bg text-st-err-tx border border-st-err-bd break-words">
-              {error}
-            </div>
-          ) : null}
-
-          <Button type="submit" variant="primary" disabled={busy} className="w-full h-10">
-            {busy ? '正在校验并启动 Mihomo...' : '校验配置并启动服务'}
-          </Button>
-        </form>
-      </Card>
+        ) : null}
+        </Card>
+        <CommunityLinks variant="auth" />
+      </div>
     </div>
   );
 }

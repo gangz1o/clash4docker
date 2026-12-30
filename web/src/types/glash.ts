@@ -1,10 +1,4 @@
-import type {
-  AutoUpdateSettings,
-  NetworkDiagnostics,
-  NotifySettings,
-  SmartSettings,
-  SnifferSettings,
-} from '@/types/ops';
+import type { AutoUpdateSettings, MCPSettings, NetworkDiagnostics, NotifySettings, SmartSettings, SnifferSettings } from '@/types/ops';
 import type { RuleSetBinding } from '@/types/rulesets';
 
 export type AppMode = 'setup' | 'managed' | 'readonly';
@@ -59,6 +53,7 @@ export interface DiagnosticsReport {
     geoipMetadb: boolean;
     geositeDat: boolean;
     countryMmdb: boolean;
+    asnMmdb?: boolean;
     smartModel?: boolean;
   };
   hooksCount: number;
@@ -80,6 +75,7 @@ export interface SubscriptionUserInfo {
 }
 
 export type ProfileType = 'subscription' | 'local' | 'composite';
+export type ProfileSourceFormat = '' | 'yaml' | 'nodes';
 export type ProxyStrategy = 'auto' | 'direct' | 'local' | 'external';
 export type OverrideMode = 'global' | 'isolated' | 'merged';
 
@@ -93,6 +89,8 @@ export interface Profile {
   proxyStrategy?: ProxyStrategy;
   externalProxy?: string;
   sourceIds?: string[];
+  sourceFormat?: ProfileSourceFormat;
+  nodeCount?: number;
   overrideMode?: OverrideMode;
   updatedAt?: string;
   lastStatus?: string;
@@ -171,6 +169,7 @@ export interface Settings {
   geodata: { autoUpdateCron: string; lastUpdatedAt?: string; githubMirror?: string };
   autoUpdate?: AutoUpdateSettings;
   notify?: NotifySettings;
+  mcp?: MCPSettings;
   remoteBackends: RemoteBackend[];
   legacyEnvImported: boolean;
   forceUnifiedDelayAndTcpConcurrent: boolean;
@@ -201,6 +200,8 @@ export interface ProxyItemSummary {
   port: number;
   yaml: string;
   customized: boolean;
+  chainId?: string;
+  chainRole?: 'exit' | 'internal';
 }
 
 export interface GroupItemSummary {
@@ -237,17 +238,18 @@ export interface AuditEvent {
 }
 
 export interface SetupRequest {
-  secret: string;
+  skip?: boolean;
+  secret?: string;
   setupToken?: string;
-  profileName: string;
-  profileType: ProfileType;
-  subUrl: string;
-  subCron: string;
-  userAgent: string;
-  externalProxy: string;
-  rawYaml: string;
-  allowLan: boolean;
-  httpPort: number;
-  socksPort: number;
-  mixedPort: number;
+  profileName?: string;
+  profileType?: ProfileType;
+  subUrl?: string;
+  subCron?: string;
+  userAgent?: string;
+  externalProxy?: string;
+  rawYaml?: string;
+  allowLan?: boolean;
+  httpPort?: number;
+  socksPort?: number;
+  mixedPort?: number;
 }

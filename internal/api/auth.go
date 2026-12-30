@@ -106,14 +106,42 @@ func (a *authManager) validateSetupToken(token string) bool {
 }
 
 func (a *authManager) allowLoginAttempt(r *http.Request) (allowed bool, retryAfterSec int) {
-	ip := a.clientIP(r)
+	return a.allowScopedAttempt("login", r)
+}
+
+func (a *authManager) recordLoginFailure(r *http.Request) {
+	a.recordScopedFailure("login", r)
+}
+
+func (a *authManager) resetLoginFailures(r *http.Request) {
+	a.resetScopedFailures("login", r)
+}
+
+func (a *authManager) allowSetupAttempt(r *http.Request) (allowed bool, retryAfterSec int) {
+	return a.allowScopedAttempt("setup", r)
+}
+
+func (a *authManager) recordSetupFailure(r *http.Request) {
+	a.recordScopedFailure("setup", r)
+}
+
+func (a *authManager) resetSetupFailures(r *http.Request) {
+	a.resetScopedFailures("setup", r)
+}
+
+func (a *authManager) scopedKey(scope string, r *http.Request) string {
+	return scope + ":" + a.clientIP(r)
+}
+
+func (a *authManager) allowScopedAttempt(scope string, r *http.Request) (allowed bool, retryAfterSec int) {
+	key := a.scopedKey(scope, r)
 	now := time.Now()
 	cutoff := now.Add(-loginWindowDuration)
 
 	a.failMu.Lock()
 	defer a.failMu.Unlock()
 
-	list := a.fails[ip]
+	list := a.fails[key]
 	kept := list[:0]
 	for _, ts := range list {
 		if ts.After(cutoff) {
@@ -121,10 +149,10 @@ func (a *authManager) allowLoginAttempt(r *http.Request) (allowed bool, retryAft
 		}
 	}
 	if len(kept) == 0 {
-		delete(a.fails, ip)
+		delete(a.fails, key)
 		return true, 0
 	}
-	a.fails[ip] = kept
+	a.fails[key] = kept
 	if len(kept) >= maxLoginFailuresInIP {
 		wait := int(kept[0].Add(loginWindowDuration).Sub(now).Seconds()) + 1
 		if wait < 1 {
@@ -135,8 +163,8 @@ func (a *authManager) allowLoginAttempt(r *http.Request) (allowed bool, retryAft
 	return true, 0
 }
 
-func (a *authManager) recordLoginFailure(r *http.Request) {
-	ip := a.clientIP(r)
+func (a *authManager) recordScopedFailure(scope string, r *http.Request) {
+	key := a.scopedKey(scope, r)
 	now := time.Now()
 	cutoff := now.Add(-loginWindowDuration)
 
@@ -169,13 +197,13 @@ func (a *authManager) recordLoginFailure(r *http.Request) {
 			}
 		}
 	}
-	a.fails[ip] = append(a.fails[ip], now)
+	a.fails[key] = append(a.fails[key], now)
 }
 
-func (a *authManager) resetLoginFailures(r *http.Request) {
-	ip := a.clientIP(r)
+func (a *authManager) resetScopedFailures(scope string, r *http.Request) {
+	key := a.scopedKey(scope, r)
 	a.failMu.Lock()
-	delete(a.fails, ip)
+	delete(a.fails, key)
 	a.failMu.Unlock()
 }
 

@@ -49,21 +49,55 @@
 @layer components {
   .surface-card {
     background: var(--card);
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: var(--r-panel);
     box-shadow: var(--sh-card);
+  }
+
+  .bg-well {
+    --input-bg: var(--card);
+    --input-bg-hover: var(--canvas);
+    --input-shadow: var(--sh-card);
+  }
+
+  .surface-card,
+  .bg-canvas,
+  .bg-card:not(input):not(textarea):not(button) {
+    --input-bg: var(--well);
+    --input-bg-hover: var(--well-hover);
+    --input-shadow: 0 0 transparent;
+  }
+
+  .auth-map-veil {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      ellipse 34% 46% at 50% 50%,
+      color-mix(in srgb, var(--shell) 78%, transparent) 0%,
+      color-mix(in srgb, var(--shell) 36%, transparent) 55%,
+      transparent 100%
+    );
   }
 
   .btn-primary {
     background: var(--ink);
     color: var(--canvas);
-    border-color: transparent;
+    border: 0;
   }
   .btn-primary:hover:not(:disabled) {
     opacity: 0.88;
   }
 
-  /* Crisp Linear-style data table */
+  .btn-secondary {
+    background: var(--btn-sec);
+    color: var(--ink);
+    border: 0;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--btn-sec-hover);
+  }
+
+  /* Borderless tonal data table */
   .data-table {
     width: 100%;
     border-collapse: collapse;
@@ -71,7 +105,7 @@
   }
 
   .data-table thead tr {
-    background: color-mix(in srgb, var(--well) 55%, var(--canvas));
+    background: var(--well);
   }
 
   .data-table th {
@@ -81,8 +115,18 @@
     letter-spacing: 0.01em;
     color: var(--quiet);
     padding: 9px 14px;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 0;
     white-space: nowrap;
+  }
+
+  .data-table th:first-child {
+    border-top-left-radius: var(--r-sm);
+    border-bottom-left-radius: var(--r-sm);
+  }
+
+  .data-table th:last-child {
+    border-top-right-radius: var(--r-sm);
+    border-bottom-right-radius: var(--r-sm);
   }
 
   .data-table td {
@@ -101,7 +145,7 @@
   }
 
   .data-table tbody tr:hover {
-    background: color-mix(in srgb, var(--well) 60%, transparent);
+    background: color-mix(in srgb, var(--well) 70%, transparent);
   }
 
   .tabular {
@@ -121,7 +165,7 @@
     display: none;
   }
 
-  /* Keyboard shortcut badge */
+  /* Borderless keyboard shortcut badge */
   .kbd-hint {
     display: inline-flex;
     align-items: center;
@@ -130,8 +174,8 @@
     min-width: 20px;
     padding: 0 6px;
     border-radius: var(--r-pill);
-    border: 1px solid var(--line-strong);
-    background: var(--canvas);
+    border: 0;
+    background: var(--well);
     color: var(--quiet);
     font-family: var(--ff-mono);
     font-size: var(--fs-2xs);

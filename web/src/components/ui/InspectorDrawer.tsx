@@ -48,11 +48,11 @@ export function InspectorDrawer({
         <Dialog.Portal>
           <Dialog.Backdrop className="ui-backdrop z-50" />
           <Dialog.Viewport className="fixed inset-0 z-50 flex items-end sm:items-stretch sm:justify-end">
-            <Dialog.Popup className="ui-drawer-popup relative w-full sm:max-w-[520px] max-h-[92dvh] sm:max-h-none sm:h-full rounded-t-panel sm:rounded-none border-t sm:border-t-0 sm:border-l flex flex-col outline-none">
+            <Dialog.Popup className="ui-drawer-popup relative w-full sm:max-w-[520px] max-h-[92dvh] sm:max-h-none sm:h-full rounded-t-panel sm:rounded-none flex flex-col outline-none">
               <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0" aria-hidden="true">
                 <span className="w-9 h-1 rounded-full bg-faint" />
               </div>
-              <header className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-line shrink-0">
+              <header className="flex items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3 shrink-0">
                 <div className="min-w-0">
                   <Dialog.Title className="text-md font-semibold tracking-[-0.02em] text-ink m-0 truncate">
                     {title}
@@ -78,7 +78,7 @@ export function InspectorDrawer({
                 {children}
               </div>
               {footer ? (
-                <footer className="px-4 sm:px-5 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:py-3.5 border-t border-line bg-canvas flex flex-wrap items-center justify-end gap-2 shrink-0">
+                <footer className="px-4 sm:px-5 pt-3 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] sm:py-3.5 bg-well/55 flex flex-wrap items-center justify-end gap-2 shrink-0">
                   {footer}
                 </footer>
               ) : null}

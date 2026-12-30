@@ -17,33 +17,28 @@
   }
 
   .proxy-group-card {
-    transition: border-color 0.16s var(--ease);
-  }
-  .proxy-group-card:hover {
-    border-color: var(--line-strong);
+    box-shadow: var(--sh-card);
   }
 
   .proxy-tile {
     position: relative;
+    contain: layout style;
     border-radius: var(--r-card);
-    border: 1px solid var(--line);
-    background: var(--card);
+    border: 0;
+    background: var(--well);
     transition:
-      border-color 0.14s var(--ease),
       background 0.14s var(--ease),
       box-shadow 0.14s var(--ease);
   }
   .proxy-tile:hover {
-    border-color: var(--line-strong);
-    background: color-mix(in srgb, var(--well) 38%, var(--card));
+    background: var(--well-hover);
   }
   .proxy-tile.is-selected {
-    border-color: var(--brand-bd);
-    background: color-mix(in srgb, var(--st-ok-bg) 75%, var(--card));
-    box-shadow: 0 2px 10px -4px var(--brand-glow), 0 0 0 1px var(--brand-bd);
+    background: var(--brand-wash);
+    box-shadow: inset 0 0 0 1.5px var(--brand-bd);
   }
   .proxy-tile.is-selected:hover {
-    border-color: var(--brand);
+    background: color-mix(in srgb, var(--brand-wash) 86%, var(--well-hover));
   }
 
   .delay-pill {
@@ -64,7 +59,7 @@
     transition: background 0.14s var(--ease), color 0.14s var(--ease);
   }
   .delay-pill:hover {
-    background: var(--well);
+    background: color-mix(in srgb, var(--card) 78%, transparent);
   }
   .delay-pill.is-idle {
     color: var(--quiet);

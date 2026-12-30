@@ -26,21 +26,21 @@ export function RuleProviderSearchResults({
   onDismiss,
 }: RuleProviderSearchResultsProps) {
   return (
-    <div className="rounded-card border border-line bg-well p-3 space-y-2.5">
+    <div className="rounded-card bg-well p-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="text-ink font-medium tabular">
-          跨规则集内容检索「{result.query}」：共命中{' '}
+          「{result.query}」命中{' '}
           <span className="text-brand-ink">{result.totalMatches.toLocaleString()}</span> 条（
-          {result.results.length} / {result.scanned} 个规则集）
+          {result.results.length}/{result.scanned} 规则集）
         </div>
         <Button size="xs" variant="ghost" onClick={onDismiss}>
-          收起结果
+          收起
         </Button>
       </div>
       {result.results.length === 0 ? (
         <div className="text-xs text-quiet">
-          未在已缓存的 {result.scanned} 个规则集中找到包含「{result.query}」的条目
-          {result.skipped > 0 ? `（跳过 ${result.skipped} 个尚未缓存的规则集）` : ''}
+          未在 {result.scanned} 个已缓存规则集中命中「{result.query}」
+          {result.skipped > 0 ? `（跳过 ${result.skipped} 个未缓存）` : ''}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -54,7 +54,7 @@ export function RuleProviderSearchResults({
                 onClick={() => {
                   if (prov) onInspect(prov, result.query);
                 }}
-                className="text-left p-2.5 rounded-md bg-card border border-line hover:border-line-strong transition-colors cursor-pointer space-y-1.5"
+                className="text-left p-3 rounded-card bg-card border-0 hover:shadow-card-hover transition-shadow cursor-pointer space-y-1.5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap min-w-0">

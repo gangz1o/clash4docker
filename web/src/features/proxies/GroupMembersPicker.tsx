@@ -40,8 +40,8 @@ export function GroupMembersPicker({
   return (
     <div className="space-y-4">
       <div className="space-y-2">
-        <div className="text-xs font-medium text-ink">当前成员顺序（{members.length}）</div>
-        <div className="space-y-1 max-h-44 overflow-y-auto p-2 rounded-md bg-well">
+        <div className="text-xs font-medium text-ink">成员顺序（{members.length}）</div>
+        <div className="space-y-1.5 max-h-44 overflow-y-auto overscroll-contain p-2.5 rounded-card bg-well">
           {members.map((m, i) => (
             <div
               key={`${m}-${i}`}
@@ -69,26 +69,27 @@ export function GroupMembersPicker({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink">添加节点 / 分组</span>
+          <span className="text-xs font-medium text-ink">添加成员</span>
           <SearchInput
             compact
             value={search}
             onValueChange={setSearch}
             placeholder="筛选..."
-            aria-label="筛选节点或分组"
+            aria-label="筛选成员"
             wrapperClassName="w-36 sm:w-44"
           />
         </div>
-        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto overscroll-contain">
           {candidates.map((item) => (
             <PillChip
               key={item}
               tone="brand"
               active={members.includes(item)}
               onClick={() => toggle(item)}
+              className="max-w-full"
             >
               <ProxyAvatar name={item} size="xs" />
-              <span>{stripLeadingDecorEmoji(item)}</span>
+              <span className="truncate">{stripLeadingDecorEmoji(item)}</span>
             </PillChip>
           ))}
         </div>

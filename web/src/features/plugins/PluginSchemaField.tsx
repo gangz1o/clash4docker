@@ -197,7 +197,7 @@ export function PluginSchemaField({
 
   if (field.type === 'cron') {
     return (
-      <Field label={label} hint={field.description || '标准 5 段 Cron 表达式（分 时 日 月 周）'}>
+      <Field label={label} hint={field.description || '5 段 Cron（分 时 日 月 周）'}>
         <div className="space-y-1.5">
           <Input
             value={String(value ?? '')}

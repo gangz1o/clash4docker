@@ -47,6 +47,11 @@ export const glashApi = {
       method: 'POST',
       body: JSON.stringify(req),
     }),
+  restoreSetupBackup: (bundle: Record<string, unknown>, setupToken?: string) =>
+    apiRequest<Overview>(u('api/glash/setup/restore'), {
+      method: 'POST',
+      body: JSON.stringify({ bundle, setupToken: setupToken?.trim() || undefined }),
+    }),
 
   overview: () => apiRequest<Overview>(u('api/glash/overview')),
   getProxyIcons: () => apiRequest<{ icons: Record<string, string> }>(u('api/glash/ui-icons')),

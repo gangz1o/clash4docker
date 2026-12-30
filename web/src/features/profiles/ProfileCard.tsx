@@ -41,6 +41,7 @@ interface ProfileCardProps {
 
 const TYPE_META = {
   subscription: { label: '远程订阅', tone: 'info' as const },
+  nodes: { label: '自建节点', tone: 'brand' as const },
   local: { label: '本地 YAML', tone: 'mute' as const },
   composite: { label: '多源融合', tone: 'ai' as const },
 };
@@ -74,7 +75,10 @@ export function ProfileCard({
   const used = ui ? ui.upload + ui.download : 0;
   const remaining = ui && ui.total > 0 ? Math.max(0, ui.total - used) : 0;
   const pct = ui && ui.total > 0 ? Math.min(100, Math.round((used / ui.total) * 100)) : 0;
-  const meta = TYPE_META[profile.type] ?? TYPE_META.local;
+  const meta =
+    profile.type === 'local' && profile.sourceFormat === 'nodes'
+      ? TYPE_META.nodes
+      : TYPE_META[profile.type] ?? TYPE_META.local;
   const expireInfo = ui?.expire ? formatRemainingDays(ui.expire) : null;
   const barColor =
     pct >= 90 ? 'var(--st-err-dot)' : pct >= 70 ? 'var(--st-warn-dot)' : 'var(--brand)';
@@ -92,7 +96,7 @@ export function ProfileCard({
   };
 
   return (
-    <Card className={`p-4 transition-colors ${active ? 'border-brand-bd' : ''}`}>
+    <Card className={`p-4 sm:p-5 transition-shadow ${active ? 'ring-2 ring-brand/25' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5 flex-1">
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -106,12 +110,12 @@ export function ProfileCard({
             {profile.overrideMode === 'isolated' ? (
               <Badge variant="tag" size="xs" tone="warn">独立覆写</Badge>
             ) : profile.overrideMode === 'merged' ? (
-              <Badge variant="tag" size="xs" tone="info">全局+独立覆写</Badge>
+              <Badge variant="tag" size="xs" tone="info">叠加覆写</Badge>
             ) : null}
             {active ? (
               <Badge variant="pill" size="xs" tone="ok">
                 <CheckCircle2 className="w-3 h-3" />
-                当前激活
+                使用中
               </Badge>
             ) : null}
             {expireInfo && expireInfo.tone !== 'mute' ? (
@@ -120,38 +124,40 @@ export function ProfileCard({
                 size="xs"
                 dot={expireInfo.tone !== 'ok'}
                 tone={expireInfo.tone}
-                title={`到期时间：${formatUnixDate(ui?.expire)}`}
+                tooltip={`到期：${formatUnixDate(ui?.expire)}`}
               >
                 {expireInfo.label}
               </Badge>
             ) : null}
             {profile.lastStatus === 'error' ? (
-              <Badge variant="pill" size="xs" dot tone="err">上次更新失败</Badge>
+              <Badge variant="pill" size="xs" dot tone="err">更新失败</Badge>
             ) : null}
           </div>
 
           {profile.url ? (
-            <div className="flex items-center gap-1 max-w-xl">
-              <Tooltip content={showUrl ? profile.url : '点击右侧眼睛显示完整链接'}>
-                <span className="text-xs mono text-quiet truncate">
+            <div className="flex items-center gap-1 max-w-xl min-w-0">
+              <Tooltip content={showUrl ? profile.url : '显示完整链接'}>
+                <span className="text-xs mono text-quiet truncate min-w-0">
                   {showUrl ? profile.url : maskUrl(profile.url)}
                 </span>
               </Tooltip>
               <Button
                 size="icon-xs"
                 variant="ghost"
+                className="shrink-0"
                 onClick={() => setShowUrl((v) => !v)}
-                aria-label={showUrl ? '隐藏订阅链接' : '显示订阅链接'}
-                tooltip={showUrl ? '隐藏链接' : '显示完整链接'}
+                aria-label={showUrl ? '隐藏链接' : '显示链接'}
+                tooltip={showUrl ? '隐藏链接' : '显示链接'}
               >
                 {showUrl ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </Button>
               <Button
                 size="icon-xs"
                 variant="ghost"
+                className="shrink-0"
                 onClick={() => void handleCopyUrl()}
-                aria-label="复制订阅链接"
-                tooltip="复制订阅链接"
+                aria-label="复制链接"
+                tooltip="复制链接"
               >
                 {copiedUrl ? <Check className="w-3.5 h-3.5 text-st-ok-tx" /> : <Copy className="w-3.5 h-3.5" />}
               </Button>
@@ -160,18 +166,19 @@ export function ProfileCard({
 
           {profile.type === 'composite' && profile.sourceIds?.length ? (
             <div className="text-xs text-ink-2">
-              已融合 {profile.sourceIds.length} 个上游配置源
+              融合 {profile.sourceIds.length} 个配置源
             </div>
           ) : null}
 
           <div className="text-xs text-ink-2 flex flex-wrap gap-x-4 gap-y-1 tabular">
-            <span>更新：{formatRelativeTime(profile.updatedAt)}</span>
-            {profile.sizeBytes ? <span>大小：{formatBytes(profile.sizeBytes)}</span> : null}
-            {profile.cron ? <span className="mono">定时：{profile.cron}</span> : null}
+            <span>更新 {formatRelativeTime(profile.updatedAt)}</span>
+            {profile.nodeCount ? <span>{profile.nodeCount} 节点</span> : null}
+            {profile.sizeBytes ? <span>{formatBytes(profile.sizeBytes)}</span> : null}
+            {profile.cron ? <span className="mono">{profile.cron}</span> : null}
           </div>
         </div>
 
-        <div className="flex items-center justify-end sm:justify-start gap-1.5 flex-wrap w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-line shrink-0">
+        <div className="flex items-center justify-end sm:justify-start gap-1.5 flex-wrap w-full sm:w-auto pt-1 sm:pt-0 shrink-0">
           {!active && !readOnly ? (
             <Button size="sm" variant="primary" disabled={activating} onClick={onActivate}>
               {activating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
@@ -181,19 +188,19 @@ export function ProfileCard({
           {(profile.type === 'subscription' || profile.type === 'composite') && !readOnly ? (
             <Button size="sm" disabled={refreshing || activating} onClick={onRefresh}>
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              {profile.type === 'composite' ? '同步融合' : '更新'}
+              {profile.type === 'composite' ? '同步' : '更新'}
             </Button>
           ) : null}
-          <Button size="icon-sm" variant="ghost" onClick={onViewYaml} tooltip="查看 / 导出原始 YAML" aria-label="查看原始 YAML">
+          <Button size="icon-sm" variant="ghost" onClick={onViewYaml} tooltip="原始 YAML" aria-label="查看原始 YAML">
             <FileCode2 className="w-3.5 h-3.5" />
           </Button>
           {!readOnly ? (
-            <Button size="icon-sm" variant="ghost" onClick={onEdit} tooltip="编辑配置源" aria-label="编辑配置源">
+            <Button size="icon-sm" variant="ghost" onClick={onEdit} tooltip="编辑" aria-label="编辑配置源">
               <Edit3 className="w-3.5 h-3.5" />
             </Button>
           ) : null}
           {!active && !readOnly ? (
-            <Button size="icon-sm" variant="danger" disabled={activating} onClick={onDelete} tooltip="删除配置源" aria-label="删除配置源">
+            <Button size="icon-sm" variant="danger" disabled={activating} onClick={onDelete} tooltip="删除" aria-label="删除配置源">
               <Trash2 className="w-3.5 h-3.5" />
             </Button>
           ) : null}
@@ -201,20 +208,20 @@ export function ProfileCard({
       </div>
 
       {ui && ui.total > 0 ? (
-        <div className="mt-3 pt-3 border-t border-line space-y-1.5">
+        <div className="mt-3.5 p-3 rounded-card bg-well space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 tabular">
             <span>
               已用 <strong className="text-ink">{formatBytes(used)}</strong> / {formatBytes(ui.total)} ({pct}%)
-              <span className="text-quiet ml-2">剩余 {formatBytes(remaining)}</span>
+              <span className="text-quiet ml-2">剩 {formatBytes(remaining)}</span>
             </span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-quiet">
               <span>↑ {formatBytes(ui.upload)} · ↓ {formatBytes(ui.download)}</span>
-              <span>到期：{formatUnixDate(ui.expire)}</span>
+              <span>到期 {formatUnixDate(ui.expire)}</span>
             </div>
           </div>
-          <div className="h-1.5 rounded-full bg-well overflow-hidden">
+          <div className="h-1.5 rounded-full bg-well-hover overflow-hidden">
             <div
-              className="h-full rounded-full transition-all"
+              className="h-full rounded-full transition-[width]"
               style={{ width: `${pct}%`, background: barColor }}
             />
           </div>
@@ -222,7 +229,7 @@ export function ProfileCard({
       ) : null}
 
       {profile.lastError ? (
-        <div className="mt-2.5 text-xs px-3 py-2 rounded-sm bg-st-err-bg text-st-err-tx border border-st-err-bd break-words">
+        <div className="mt-3 text-xs px-3.5 py-2.5 rounded-card bg-st-err-bg text-st-err-tx break-words">
           {profile.lastError}
         </div>
       ) : null}

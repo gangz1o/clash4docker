@@ -18,10 +18,67 @@ import (
 	"github.com/gangz1o/clash4docker/internal/subscription"
 )
 
+// ErrAlreadyInitialized is returned when an unauthenticated initial setup or setup-restore
+// call races with another request that already completed initialization.
+var ErrAlreadyInitialized = errors.New("系统已完成初始化，请先登录后再修改配置")
+
 func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
+	return s.completeSetup(ctx, req, false)
+}
+
+// CompleteInitialSetup enforces that settings.Initialized is still false inside applyMu
+// so concurrent unauthenticated setup requests cannot overwrite an already-initialized instance.
+func (s *Service) CompleteInitialSetup(ctx context.Context, req SetupRequest) error {
+	return s.completeSetup(ctx, req, true)
+}
+
+func (s *Service) completeSetup(ctx context.Context, req SetupRequest, requireUninitialized bool) error {
 	if s.store.IsReadOnly() {
 		return errors.New("配置目录为只读，无法执行初始化")
 	}
+
+	if req.Skip {
+		s.applyMu.Lock()
+		defer s.applyMu.Unlock()
+
+		settings, err := s.store.LoadSettings()
+		if err != nil {
+			return fmt.Errorf("读取系统设置失败: %w", err)
+		}
+		if requireUninitialized && settings.Initialized {
+			return ErrAlreadyInitialized
+		}
+		if secret := strings.TrimSpace(req.Secret); secret != "" {
+			settings.Secret = secret
+		}
+		if req.AllowLAN != nil {
+			settings.General.AllowLAN = config.BoolPtr(*req.AllowLAN)
+		}
+		if req.HTTPPort > 0 {
+			settings.Ports.HTTPPort = req.HTTPPort
+		}
+		if req.SocksPort > 0 {
+			settings.Ports.SocksPort = req.SocksPort
+		}
+		if req.MixedPort > 0 {
+			settings.Ports.MixedPort = req.MixedPort
+		}
+		settings.Initialized = true
+		if err := s.store.SaveSettings(settings); err != nil {
+			return err
+		}
+		s.setAppMode(config.AppModeManaged)
+		s.syncScheduler()
+		s.audit.Info("setup", "已跳过初始化向导，进入控制台待机模式")
+		return nil
+	}
+
+	if requireUninitialized {
+		if initialized, err := s.store.LoadSettingsInitialized(); err == nil && initialized {
+			return ErrAlreadyInitialized
+		}
+	}
+
 	if err := scheduler.ValidateCron(req.SubCron); err != nil {
 		return err
 	}
@@ -74,12 +131,34 @@ func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
 		}
 	}
 
+	if err := s.ensureGeodataForYAMLOutsideLock(ctx, rawYAML); err != nil {
+		return err
+	}
+
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
-	settings, _ := s.store.LoadSettings()
+	hadRuntimeConfig := s.store.HasRuntimeConfig()
+	settings, err := s.store.LoadSettings()
+	if err != nil {
+		return fmt.Errorf("读取系统设置失败: %w", err)
+	}
+	if requireUninitialized && settings.Initialized {
+		return ErrAlreadyInitialized
+	}
+	prevProfiles, err := s.store.LoadProfiles()
+	if err != nil {
+		return fmt.Errorf("读取配置源列表失败: %w", err)
+	}
+	overrides, err := s.store.LoadOverrides()
+	if err != nil {
+		return fmt.Errorf("读取覆写配置失败: %w", err)
+	}
+
 	settings.Secret = strings.TrimSpace(req.Secret)
-	settings.General.AllowLAN = config.BoolPtr(req.AllowLAN)
+	if req.AllowLAN != nil {
+		settings.General.AllowLAN = config.BoolPtr(*req.AllowLAN)
+	}
 	if req.HTTPPort > 0 {
 		settings.Ports.HTTPPort = req.HTTPPort
 	}
@@ -90,9 +169,22 @@ func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
 		settings.Ports.MixedPort = req.MixedPort
 	}
 
-	overrides, _ := s.store.LoadOverrides()
 	compiled, meta, err := s.compileBytesWithMeta(ctx, rawYAML, settings, overrides, pType == config.ProfileTypeSubscription, profile.Name)
 	if err != nil {
+		return err
+	}
+
+	cleanupRuntime := func() {
+		if !hadRuntimeConfig {
+			_ = os.Remove(s.store.ConfigFile())
+			s.invalidateRuntimeMeta()
+		}
+	}
+
+	// Apply and start Mihomo BEFORE persisting Initialized=true / Secret so a failed first start
+	// never leaves the instance half-initialized or locks the user out of retrying setup.
+	if err := s.applyCompiledConfigWithMetaLocked(ctx, compiled, &meta, "初始化向导配置"); err != nil {
+		cleanupRuntime()
 		return err
 	}
 
@@ -102,18 +194,22 @@ func (s *Service) CompleteSetup(ctx context.Context, req SetupRequest) error {
 	settings.Initialized = true
 
 	if err := s.store.WriteProfileContent(profile.ID, rawYAML); err != nil {
-		return err
-	}
-	if err := s.store.SaveSettings(settings); err != nil {
+		cleanupRuntime()
 		return err
 	}
 	if err := s.store.SaveProfiles(config.ProfilesState{
 		ActiveID: profile.ID,
 		Items:    []config.Profile{profile},
 	}); err != nil {
+		_ = s.store.DeleteProfileContent(profile.ID)
+		cleanupRuntime()
 		return err
 	}
-	if err := s.applyCompiledConfigWithMetaLocked(ctx, compiled, &meta, "初始化向导配置"); err != nil {
+	// Persist settings (Initialized=true) last as the final atomic commit point.
+	if err := s.store.SaveSettings(settings); err != nil {
+		_ = s.store.SaveProfiles(prevProfiles)
+		_ = s.store.DeleteProfileContent(profile.ID)
+		cleanupRuntime()
 		return err
 	}
 
@@ -184,6 +280,17 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 		}
 		next.Geodata.GithubMirror = strings.TrimRight(u.String(), "/")
 	}
+	next.MCP.Token = strings.TrimSpace(next.MCP.Token)
+	switch next.MCP.AccessMode {
+	case "", config.MCPAccessStandard:
+		next.MCP.AccessMode = config.MCPAccessStandard
+	case config.MCPAccessReadOnly, config.MCPAccessFull:
+	default:
+		return errors.New("MCP 权限档位仅支持 readonly、standard 或 full")
+	}
+	if next.MCP.Enabled && next.MCP.Token == "" {
+		next.MCP.Token = GenerateMCPToken()
+	}
 
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
@@ -197,12 +304,18 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 
 	profiles, _ := s.store.LoadProfiles()
 	patchedInPlace := false
+	controlPlaneOnly := false
 	if profiles.ActiveID != "" {
-		if patch, ok := lightweightRuntimePatch(prev, next); ok && s.supervisor.Status().Running {
-			if err := s.compileWriteAndPatchActiveLocked(ctx, patch, "更新轻量运行设置"); err == nil {
+		if patch, ok := lightweightRuntimePatch(prev, next); ok {
+			if len(patch) == 0 {
+				controlPlaneOnly = true
 				patchedInPlace = true
-			} else {
-				s.audit.Warn("settings", "PATCH /configs 轻量更新失败，降级为完整热重载: "+err.Error())
+			} else if s.supervisor.Status().Running {
+				if err := s.compileWriteAndPatchActiveLocked(ctx, patch, "更新轻量运行设置"); err == nil {
+					patchedInPlace = true
+				} else {
+					s.audit.Warn("settings", "PATCH /configs 轻量更新失败，降级为完整热重载: "+err.Error())
+				}
 			}
 		}
 		if !patchedInPlace {
@@ -216,7 +329,9 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 	s.ruleBrowser.SetGithubMirror(next.Geodata.GithubMirror)
 	s.ruleInspector.SetGithubMirror(next.Geodata.GithubMirror)
 	s.syncScheduler()
-	if patchedInPlace {
+	if controlPlaneOnly {
+		s.audit.Info("settings", "控制面设置已保存（无需重载内核）")
+	} else if patchedInPlace {
 		s.audit.Info("settings", "全局设置已保存并通过零断流 PATCH 生效")
 	} else {
 		s.audit.Info("settings", "全局设置已保存并热重载生效")
@@ -234,6 +349,7 @@ func lightweightRuntimePatch(prev, next config.Settings) (map[string]any, bool) 
 	pCopy.Geodata, nCopy.Geodata = config.GeodataSettings{}, config.GeodataSettings{}
 	pCopy.AutoUpdate, nCopy.AutoUpdate = config.AutoUpdateSettings{}, config.AutoUpdateSettings{}
 	pCopy.Notify, nCopy.Notify = config.NotifySettings{}, config.NotifySettings{}
+	pCopy.MCP, nCopy.MCP = config.MCPSettings{}, config.MCPSettings{}
 	pCopy.RemoteBackends, nCopy.RemoteBackends = nil, nil
 	pCopy.Secret, nCopy.Secret = "", ""
 	pCopy.Initialized, nCopy.Initialized = false, false
@@ -315,6 +431,14 @@ func (s *Service) UpdateOverrides(ctx context.Context, next config.Overrides) er
 
 // UpdateScopedOverrides updates global overrides (profileID == "") or per-profile isolated overrides.
 func (s *Service) UpdateScopedOverrides(ctx context.Context, profileID string, next config.Overrides) error {
+	if s.store.IsReadOnly() {
+		return errors.New("只读模式下无法修改覆写规则")
+	}
+	// Pre-fetch any missing GeoData (e.g. ASN.mmdb / geosite.dat) completely outside applyMu.
+	if err := s.ensureGeodataForOverridesOutsideLock(ctx, next); err != nil {
+		return err
+	}
+
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
 
@@ -358,6 +482,9 @@ func (s *Service) UpdateScopedOverrides(ctx context.Context, profileID string, n
 	}
 	if next.GroupMemberRemovals == nil {
 		next.GroupMemberRemovals = prev.GroupMemberRemovals
+	}
+	if next.Chains == nil {
+		next.Chains = prev.Chains
 	}
 
 	if scoped {
@@ -443,6 +570,9 @@ func (s *Service) PreviewOverridesDetailed(ctx context.Context, profileID string
 	if candidate.GroupMemberRemovals == nil {
 		candidate.GroupMemberRemovals = savedScope.GroupMemberRemovals
 	}
+	if candidate.Chains == nil {
+		candidate.Chains = savedScope.Chains
+	}
 
 	effective := candidate
 	if strings.EqualFold(strings.TrimSpace(activeProf.OverrideMode), "merged") {
@@ -459,6 +589,10 @@ func (s *Service) PreviewOverridesDetailed(ctx context.Context, profileID string
 
 	opts := s.compilerOptions(false, activeProf.Name)
 	opts.SkipMihomoTest = !dryRunValidate
+	if dryRunValidate && s.hasExecutableMihomo() {
+		// PreviewOverridesDetailed does not hold applyMu, so on-demand GeoData pre-fetch is safe here.
+		opts.BeforeMihomoTest = s.EnsureRequiredGeodataForYAML
+	}
 	res, err := s.compiler.CompileDetailed(ctx, raw, settings, effective, opts)
 	if err != nil {
 		return OverridesPreviewResult{
@@ -629,6 +763,22 @@ func mergeOverrides(base, extra config.Overrides) config.Overrides {
 			out.GroupMemberAdds[g] = removeString(out.GroupMemberAdds[g], m)
 		}
 	}
+	if len(extra.Chains) > 0 {
+		byID := make(map[string]int, len(out.Chains))
+		for i, ch := range out.Chains {
+			if ch.ID != "" {
+				byID[ch.ID] = i
+			}
+		}
+		for _, ch := range config.CloneProxyChains(extra.Chains) {
+			if idx, ok := byID[ch.ID]; ok && ch.ID != "" {
+				out.Chains[idx] = ch
+			} else {
+				byID[ch.ID] = len(out.Chains)
+				out.Chains = append(out.Chains, ch)
+			}
+		}
+	}
 	// Keep separate YAML override fragments so Compiler parses and deep-merges each independently
 	// instead of string-concatenating duplicate top-level YAML keys.
 	if strings.TrimSpace(extra.YAMLOverride) != "" {
@@ -670,6 +820,10 @@ func (s *Service) hasExecutableHooks() bool {
 }
 
 func (s *Service) compileAndApplyActiveLocked(ctx context.Context, reason string, runHooks bool) error {
+	return s.compileAndApplyActiveWithOptsLocked(ctx, reason, runHooks, false)
+}
+
+func (s *Service) compileAndApplyActiveWithOptsLocked(ctx context.Context, reason string, runHooks bool, strictChains bool) error {
 	settings, err := s.store.LoadSettings()
 	if err != nil {
 		return err
@@ -697,7 +851,12 @@ func (s *Service) compileAndApplyActiveLocked(ctx context.Context, reason string
 		return fmt.Errorf("读取配置源内容失败: %w", err)
 	}
 	effectiveRunHooks := runHooks || s.hasExecutableHooks()
-	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, effectiveRunHooks, activeProf.Name)
+	opts := s.compilerOptions(effectiveRunHooks, activeProf.Name)
+	opts.StrictChains = strictChains
+	if s.shouldSkipConcurrentMihomoTest() {
+		opts.SkipMihomoTest = true
+	}
+	compiled, meta, err := s.compiler.CompileWithMeta(ctx, raw, settings, overrides, opts)
 	if err != nil {
 		return err
 	}
@@ -753,6 +912,7 @@ func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Op
 		ProbePort:              probePort,
 		ProfileName:            profileName,
 		PluginCompileHooks:     pluginHooks,
+		ProfileNodeLoader:      s.loadProfileNodeYAML,
 		ProxyMode:              s.opts.OpenWrtProxyMode,
 		RoutingMark:            s.opts.RoutingMark,
 		ForceRedirPort:         s.opts.ForceRedirPort,

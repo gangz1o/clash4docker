@@ -11,7 +11,7 @@ export function BackendSwitcher() {
   return (
     <Select
       variant="pill"
-      align="right"
+      align="left"
       aria-label="切换 Mihomo 后端"
       leadingIcon={<Server className="w-3.5 h-3.5 text-brand-ink shrink-0" />}
       value={activeBackendId}

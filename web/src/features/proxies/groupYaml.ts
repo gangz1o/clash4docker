@@ -5,6 +5,7 @@ export interface VisualGroupFields {
   url: string;
   interval: number;
   tolerance: number;
+  strategy?: string;
   useProviders: string[];
 }
 
@@ -15,6 +16,7 @@ const BASIC_MANAGED_KEYS = new Set([
   'url',
   'interval',
   'tolerance',
+  'strategy',
 ]);
 
 interface YamlBlock {
@@ -49,6 +51,23 @@ function trimTrailingEmpty(lines: string[]): string[] {
   return out;
 }
 
+export function extractGroupStrategy(yaml: string): string {
+  if (!yaml.trim()) return '';
+  const { blocks } = splitTopLevelBlocks(yaml);
+  const block = blocks.find((b) => b.key === 'strategy');
+  if (!block || block.lines.length === 0) return '';
+  const m = block.lines[0].match(/^strategy\s*:\s*(.*)$/);
+  if (!m) return '';
+  const raw = m[1].trim();
+  if (!raw) return '';
+  if ((raw.startsWith('"') && raw.includes('"', 1)) || (raw.startsWith("'") && raw.includes("'", 1))) {
+    const q = raw[0];
+    const end = raw.indexOf(q, 1);
+    return raw.slice(1, end).trim();
+  }
+  return raw.replace(/\s+#.*$/, '').trim();
+}
+
 export function detectAdvancedGroupFields(yaml: string): string[] {
   if (!yaml.trim()) return [];
   const { blocks } = splitTopLevelBlocks(yaml);
@@ -68,7 +87,13 @@ export function patchGroupYAML(baseYaml: string, fields: VisualGroupFields): str
   managed.set('name', [`name: ${JSON.stringify(fields.name)}`]);
   managed.set('type', [`type: ${fields.type}`]);
 
-  if (fields.type !== 'select') {
+  const usesHealthCheck =
+    fields.type === 'url-test' ||
+    fields.type === 'fallback' ||
+    fields.type === 'load-balance' ||
+    fields.type === 'smart';
+
+  if (usesHealthCheck) {
     managed.set('url', [
       `url: ${JSON.stringify(fields.url || 'https://www.gstatic.com/generate_204')}`,
     ]);
@@ -78,13 +103,27 @@ export function patchGroupYAML(baseYaml: string, fields: VisualGroupFields): str
     } else {
       managed.set('tolerance', null);
     }
-    if (fields.type === 'smart' && !existingKeys.has('uselightgbm')) {
-      managed.set('uselightgbm', ['uselightgbm: true']);
+    if (fields.type === 'load-balance' || fields.type === 'smart') {
+      if (fields.strategy !== undefined) {
+        const s = fields.strategy.trim();
+        managed.set('strategy', s ? [`strategy: ${s}`] : null);
+      }
+    } else {
+      managed.set('strategy', null);
+    }
+    if (fields.type === 'smart') {
+      if (!existingKeys.has('uselightgbm')) {
+        managed.set('uselightgbm', ['uselightgbm: true']);
+      }
+    } else {
+      managed.set('uselightgbm', null);
     }
   } else {
     managed.set('url', null);
     managed.set('interval', null);
     managed.set('tolerance', null);
+    managed.set('strategy', null);
+    managed.set('uselightgbm', null);
   }
 
   if (fields.useProviders.length > 0) {
@@ -115,7 +154,7 @@ export function patchGroupYAML(baseYaml: string, fields: VisualGroupFields): str
     }
   }
 
-  const order = ['name', 'type', 'url', 'interval', 'tolerance', 'uselightgbm', 'use', 'proxies'];
+  const order = ['name', 'type', 'strategy', 'url', 'interval', 'tolerance', 'uselightgbm', 'use', 'proxies'];
   for (const key of order) {
     if (emitted.has(key)) continue;
     const replacement = managed.get(key);

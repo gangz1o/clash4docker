@@ -100,7 +100,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
 
   return (
     <div>
-      <div className="grid grid-cols-[46px_minmax(0,1fr)] sm:grid-cols-[58px_minmax(0,1fr)] gap-1.5 sm:gap-2.5 items-stretch">
+      <div className="grid grid-cols-[46px_minmax(0,1fr)] sm:grid-cols-[56px_minmax(0,1fr)] gap-1.5 sm:gap-2.5 items-stretch">
         <div className="flex flex-col justify-between text-right text-2xs mono text-quiet py-1 select-none">
           <span>{formatY(maxVal)}</span>
           <span>{formatY(maxVal / 2)}</span>
@@ -123,7 +123,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
         >
           <svg
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-            className="w-full h-[148px] sm:h-[180px] block overflow-visible"
+            className="w-full h-[148px] sm:h-[176px] block overflow-visible"
             preserveAspectRatio="none"
             aria-label="实时遥测曲线"
           >
@@ -205,7 +205,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
 
           {activePoint ? (
             <div
-              className="pointer-events-none absolute top-1.5 px-2.5 py-1.5 rounded-xs bg-card border border-line-strong shadow-popover text-xs tabular z-10"
+              className="pointer-events-none absolute top-1.5 px-2.5 py-1.5 rounded-card bg-card/95 backdrop-blur-md shadow-popover text-xs tabular z-10"
               style={{
                 left: hoverIdx !== null && hoverIdx > points.length * 0.65 ? undefined : '10px',
                 right: hoverIdx !== null && hoverIdx > points.length * 0.65 ? '10px' : undefined,
@@ -219,7 +219,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
                 </div>
               ) : (
                 <div className="mono font-medium text-st-info-tx">
-                  内存 {formatBytes(activePoint.memory)}
+                  {formatBytes(activePoint.memory)}
                 </div>
               )}
             </div>
@@ -227,30 +227,30 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 mt-2 sm:pl-[68px] tabular">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 mt-2 sm:pl-[66px] tabular">
         <div className="flex items-center gap-4 flex-wrap">
           {metric === 'traffic' ? (
             <>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-[2px] rounded-full bg-brand" />
                 <span>下行</span>
-                <span className="mono text-quiet">峰值 {formatSpeed(peakDown)}</span>
+                <span className="mono text-quiet">{formatSpeed(peakDown)}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-[2px] rounded-full bg-st-info-tx" />
                 <span>上行</span>
-                <span className="mono text-quiet">峰值 {formatSpeed(peakUp)}</span>
+                <span className="mono text-quiet">{formatSpeed(peakUp)}</span>
               </span>
             </>
           ) : (
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-[2px] rounded-full bg-st-info-tx" />
-              <span>内核内存</span>
-              <span className="mono text-quiet">峰值 {formatBytes(peakMem)}</span>
+              <span>峰值</span>
+              <span className="mono text-quiet">{formatBytes(peakMem)}</span>
             </span>
           )}
         </div>
-        <span className="text-2xs text-quiet">{connected ? '最近 60 秒实时流' : '离线'}</span>
+        <span className="text-2xs mono text-quiet">{connected ? '60s' : '--'}</span>
       </div>
     </div>
   );

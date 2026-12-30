@@ -48,23 +48,23 @@ export function MihomoCoreControl({
   const dotClass = hasUpdate ? 'is-info' : running ? 'is-ok' : 'is-err';
   const badgeTone = hasUpdate ? 'info' : running ? 'ok' : 'err';
   const tip = !isLocal
-    ? `远端后端 ${remoteBackend?.name || activeBackendId} · ${running ? '已连接' : '未连通'}`
+    ? `${remoteBackend?.name || '远端'} · ${running ? '在线' : '离线'}`
     : hasUpdate
-      ? `Mihomo ${version || '内核'} · 有新版本 ${info?.latestVersion} 可更新`
+      ? `Mihomo ${version || ''} · 可更新 ${info?.latestVersion}`
       : running
-        ? `Mihomo ${version || '运行中'} · 点击检测更新`
-        : `Mihomo ${version || ''} 未运行 · 点击查看`;
+        ? `Mihomo ${version || '运行中'}`
+        : `Mihomo ${version || ''} 已停止`;
 
   return (
     <div ref={wrapRef} className={variant === 'rail' ? 'relative w-full' : 'relative'}>
       {variant === 'rail' ? (
-        <Tooltip content={tip} side="right" disabled={railExpanded || open}>
+        <Tooltip content={tip} side="right" disabled={open}>
           <button
             type="button"
             onClick={handleToggle}
             aria-label={tip}
             aria-expanded={open}
-            className={`rail-btn rail-control-btn rail-core-btn ${stateClass}`}
+            className={`rail-btn rail-control-btn ${stateClass}`}
           >
             <span className="rail-icon-wrap">
               {upgrading ? (
@@ -75,30 +75,15 @@ export function MihomoCoreControl({
               <span className={`rail-icon-dot ${dotClass}`} aria-hidden="true" />
             </span>
 
-            <span
-              className="rail-label flex-1 min-w-0 flex flex-col items-start text-left"
-              aria-hidden={!railExpanded}
-            >
-              <span className="text-2xs font-medium text-quiet leading-tight inline-flex items-center gap-1.5">
-                <span>{isLocal ? 'Mihomo' : '远端模式'}</span>
-                {!running ? (
-                  <span className="text-st-err-tx">{isLocal ? '未运行' : '离线'}</span>
-                ) : null}
-              </span>
-              <span className="text-xs font-semibold mono text-ink leading-tight mt-0.5 truncate max-w-full">
-                {version || (running ? '运行中' : '已停止')}
-              </span>
+            <span className="rail-label flex-1 text-left truncate" aria-hidden={!railExpanded}>
+              {isLocal ? '内核' : '远端'}
             </span>
 
             <span className="rail-trailing inline-flex items-center" aria-hidden={!railExpanded}>
               {checking || upgrading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-quiet" />
-              ) : hasUpdate ? (
-                <Badge tone="info" size="xs">
-                  更新
-                </Badge>
               ) : (
-                <span className={`status-dot ${running ? 'is-ok' : 'is-err'}`} />
+                <span className={`status-dot ${dotClass}`} />
               )}
             </span>
           </button>
@@ -110,11 +95,11 @@ export function MihomoCoreControl({
           tooltip={tip}
           ariaExpanded={open}
           onClick={handleToggle}
-          className="mono max-w-[132px] sm:max-w-none"
+          className="mono max-w-[120px] sm:max-w-none"
         >
           {upgrading ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
           <span className="truncate">
-            {isLocal ? version || (running ? 'Mihomo' : '内核未运行') : `远端 · ${running ? '在线' : '离线'}`}
+            {isLocal ? version || (running ? '内核' : '已停止') : running ? '远端在线' : '远端离线'}
           </span>
         </Badge>
       )}

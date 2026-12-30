@@ -54,7 +54,7 @@ export function ProxyPowerButton({
     void executeToggle(false);
   };
 
-  const tip = running ? '代理运行中 · 点击关闭本机代理' : '代理已关闭 · 点击开启本机代理';
+  const tip = running ? '代理运行中 · 点击暂停' : '代理已暂停 · 点击开启';
 
   return (
     <>
@@ -103,14 +103,14 @@ export function ProxyPowerButton({
             <span>
               {busy
                 ? running
-                  ? '关闭中'
+                  ? '暂停中'
                   : '开启中'
                 : running
                   ? compact
                     ? '代理'
-                    : '代理已开启'
+                    : '运行中'
                   : compact
-                    ? '已关闭'
+                    ? '已暂停'
                     : '开启代理'}
             </span>
             <span className={`mini-switch ${running ? 'is-on' : ''}`} aria-hidden="true">
@@ -122,9 +122,9 @@ export function ProxyPowerButton({
 
       <ConfirmDialog
         open={confirmStop}
-        title="关闭本机代理服务？"
-        description="关闭后本机所有代理端口与 TUN 将暂停，依赖该容器代理的设备会中断连接；Web 控制面板仍会保持在线。"
-        confirmText="确认关闭"
+        title="暂停代理服务？"
+        description="将暂停本机代理端口与 TUN，控制面板仍保持在线。"
+        confirmText="确认暂停"
         cancelText="取消"
         tone="danger"
         busy={busy}

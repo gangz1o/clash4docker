@@ -78,7 +78,7 @@ export function InstalledPluginCard({
               ) : null}
               {plugin.lastRunStatus === 'error' ? (
                 <Badge tone="err" size="xs" tooltip={plugin.lastRunError}>
-                  上次执行异常
+                  执行异常
                 </Badge>
               ) : null}
             </div>
@@ -125,11 +125,11 @@ export function InstalledPluginCard({
         </div>
       </div>
 
-      <div className="pt-2.5 border-t border-line flex flex-wrap items-center justify-between gap-2">
+      <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
         <div className="text-2xs text-quiet tabular">
           {plugin.lastRunAt ? (
             <span>
-              最近运行：{formatDateTime(plugin.lastRunAt)}
+              运行于 {formatDateTime(plugin.lastRunAt)}
               {plugin.lastRunDurationMs ? ` (${plugin.lastRunDurationMs}ms)` : ''}
             </span>
           ) : (

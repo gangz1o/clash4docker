@@ -86,13 +86,13 @@ export function resolveOriginAndProxy(params: {
 
   let originCoord: GeoCoord;
   let originSource: 'direct' | 'manual' | 'tz';
-  let originSub = '本机时区定位';
+  let originSub = '时区定位';
   let originIP: string | undefined;
 
   if (manualOrigin) {
     originCoord = manualOrigin;
     originSource = 'manual';
-    originSub = '手动定位锚点';
+    originSub = '手动锚点';
   } else if (directProf && !tunHijacked) {
     const fb =
       resolveNodeNameCoord(directProf.city || directProf.region || '') ??
@@ -108,12 +108,12 @@ export function resolveOriginAndProxy(params: {
       code: (directProf.countryCode || fb.code || '').toLowerCase() || undefined,
     };
     originSource = 'direct';
-    originSub = directProf.org || '宿主机直连基线';
+    originSub = directProf.org || '直连';
     originIP = directProf.ip;
   } else {
     originCoord = inferBrowserOrigin();
     originSource = 'tz';
-    originSub = tunHijacked ? 'TUN 已接管直连 · 时区定位' : '本机时区定位';
+    originSub = tunHijacked ? 'TUN · 时区定位' : '时区定位';
   }
 
   const origin: RadarBeacon = {
@@ -158,7 +158,7 @@ export function resolveOriginAndProxy(params: {
         id: `proxy:${coordKey(fromEgress.lat, fromEgress.lon)}`,
         role: 'proxy',
         label: fromEgress.label,
-        sublabel: (leafNode?.name ? stripFlagEmojis(leafNode.name) : '') || proxyProf?.org || '主力代理出口',
+        sublabel: (leafNode?.name ? stripFlagEmojis(leafNode.name) : '') || proxyProf?.org || '代理出口',
         lat: fromEgress.lat,
         lon: fromEgress.lon,
         code: fromEgress.code,

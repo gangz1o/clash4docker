@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { mihomoApi } from '@/api/mihomo';
+import { opsApi } from '@/api/ops';
 import { useToast } from '@/context/ToastContext';
 import {
   DEFAULT_TEST_OPTS,
@@ -12,6 +13,7 @@ import {
   saveTestOpts,
   type DelayTestOptions,
 } from '@/features/proxies/proxyTestOpts';
+import type { ChainStatusItem } from '@/types/chains';
 import type { GroupItemSummary, Inventory, ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode, ProxyProvider } from '@/types/mihomo';
 
@@ -22,6 +24,7 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
   const [proxies, setProxies] = useState<Record<string, ProxyNode>>({});
   const [providers, setProviders] = useState<ProxyProvider[]>([]);
   const [inventory, setInventory] = useState<Inventory>(EMPTY_INVENTORY);
+  const [chains, setChains] = useState<ChainStatusItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [delays, setDelays] = useState<Record<string, number>>({});
   const [testingNodes, setTestingNodes] = useState<Record<string, boolean>>({});
@@ -48,10 +51,11 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
     const seq = ++reqSeqRef.current;
     setLoading(true);
     try {
-      const [proxyRes, providerRes, invRes] = await Promise.all([
+      const [proxyRes, providerRes, invRes, chainsRes] = await Promise.all([
         mihomoApi.getProxies(backendId),
         mihomoApi.getProxyProviders(backendId).catch(() => ({ providers: {} })),
         backendId === 'local' ? glashApi.getInventory().catch(() => null) : Promise.resolve(null),
+        backendId === 'local' ? opsApi.getChains().catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
       ]);
       if (seq !== reqSeqRef.current) return;
       setProxies(proxyRes.proxies ?? {});
@@ -59,6 +63,7 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
         Object.values(providerRes.providers ?? {}).filter((p) => p.vehicleType !== 'Compatible'),
       );
       setInventory(invRes ?? EMPTY_INVENTORY);
+      setChains(chainsRes.items ?? []);
     } catch (err) {
       if (seq !== reqSeqRef.current) return;
       push('err', err instanceof Error ? err.message : '加载代理列表失败');
@@ -71,6 +76,7 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
     setProxies({});
     setProviders([]);
     setInventory(EMPTY_INVENTORY);
+    setChains([]);
     setDelays({});
     setTestingNodes({});
     setTestingGroups({});
@@ -107,7 +113,12 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
   }, [proxies, inventory.groups, isGlobalMode]);
 
   const availableMembers = useMemo(
-    () => ['DIRECT', 'REJECT', ...inventory.groups.map((g) => g.name), ...inventory.proxies.map((p) => p.name)],
+    () => [
+      'DIRECT',
+      'REJECT',
+      ...inventory.groups.map((g) => g.name),
+      ...inventory.proxies.filter((p) => p.chainRole !== 'internal').map((p) => p.name),
+    ],
     [inventory.groups, inventory.proxies],
   );
 
@@ -187,6 +198,12 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
     await loadData();
   }, [loadData]);
 
+  const applyChainsResult = useCallback(async (items: ChainStatusItem[], inv: Inventory) => {
+    setChains(items);
+    setInventory(inv);
+    await loadData();
+  }, [loadData]);
+
   const restoreDeletedProxy = useCallback(async (name: string) => {
     try {
       await applyInventory(await glashApi.resetProxy(name));
@@ -206,9 +223,9 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
   }, [applyInventory, push]);
 
   return {
-    proxies, providers, inventory, groups, isGlobalMode, editableProxyMap, editableGroupMap,
+    proxies, providers, inventory, chains, groups, isGlobalMode, editableProxyMap, editableGroupMap,
     availableMembers, loading, delays, testingNodes, testingGroups, testingAll, testOpts,
     setTestOpts, loadData, selectNode, testNode, testGroup, testAllGroups, applyInventory,
-    restoreDeletedProxy, restoreDeletedGroup,
+    applyChainsResult, restoreDeletedProxy, restoreDeletedGroup,
   };
 }

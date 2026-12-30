@@ -5,12 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import { ProxyNodeTile } from '@/features/proxies/ProxyNodeTile';
-import {
-  protocolLabel,
-  resolveProxyChain,
-  stripLeadingDecorEmoji,
-} from '@/lib/proxyMatcher';
-import type { ProxyItemSummary } from '@/types/glash';
+import { protocolLabel, resolveProxyChain, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
+import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
 
 const INITIAL_BATCH = 80;
@@ -19,8 +15,10 @@ interface ProxyGroupCardProps {
   group: ProxyNode;
   allProxies: Record<string, ProxyNode>;
   editableProxyMap: Record<string, ProxyItemSummary>;
+  editableGroup?: GroupItemSummary;
   customized?: boolean;
   isGlobalActive?: boolean;
+  compact?: boolean;
   expanded: boolean;
   onToggleExpand: (groupName: string) => void;
   delays: Record<string, number>;
@@ -32,7 +30,7 @@ interface ProxyGroupCardProps {
   onSelectNode: (groupName: string, nodeName: string) => void;
   onTestNode: (nodeName: string) => void;
   onTestGroup: (groupName: string) => void;
-  onEditGroup?: () => void;
+  onEditGroup?: (item: GroupItemSummary) => void;
   onEditNode?: (item: ProxyItemSummary) => void;
 }
 
@@ -40,8 +38,10 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   group,
   allProxies,
   editableProxyMap,
+  editableGroup,
   customized,
   isGlobalActive,
+  compact = false,
   expanded,
   onToggleExpand,
   delays,
@@ -126,66 +126,56 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   };
 
   return (
-    <Card className={`proxy-group-card p-3.5 sm:p-4 ${isGlobalActive ? 'border-st-ai-bd' : ''}`}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+    <Card className={`proxy-group-card p-3.5 sm:p-4 ${isGlobalActive ? 'ring-2 ring-st-ai-dot/30' : ''}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <Button
             size="icon-xs"
             variant="ghost"
             onClick={() => onToggleExpand(group.name)}
             aria-label={expanded ? `收起 ${groupLabel}` : `展开 ${groupLabel}`}
             aria-expanded={expanded}
-            className="h-6 w-6"
+            className="h-6 w-6 shrink-0"
           >
             {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
           </Button>
-          <ProxyAvatar name={group.name} nodeType={group.type} size="sm" interactive />
+          <div className="shrink-0">
+            <ProxyAvatar name={group.name} nodeType={group.type} size="sm" interactive />
+          </div>
           <button
             type="button"
             onClick={() => onToggleExpand(group.name)}
-            className="flex items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer text-left min-w-0 flex-wrap"
+            className="flex items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer text-left min-w-0 flex-1 flex-wrap"
           >
-            <span className="text-md font-semibold tracking-[-0.015em] text-ink truncate mr-0.5">
+            <span className="text-md font-semibold tracking-[-0.015em] text-ink truncate max-w-full mr-0.5">
               {groupLabel}
             </span>
-            <Badge variant="tag" size="xs" tone="mute">
-              {protocolLabel(group.type)}
-            </Badge>
-            <Badge variant="tag" size="xs" tone="mute">
-              {sorted.length}
-            </Badge>
-            {isGlobalActive ? (
-              <Badge variant="pill" size="xs" tone="ai" dot>
-                全局模式生效中
-              </Badge>
-            ) : null}
+            <Badge variant="tag" size="xs" tone="mute">{protocolLabel(group.type)}</Badge>
+            <Badge variant="tag" size="xs" tone="mute">{sorted.length}</Badge>
+            {isGlobalActive ? <Badge variant="pill" size="xs" tone="ai" dot>全局生效</Badge> : null}
             {chainSummary ? (
-              <Badge variant="pill" size="sm" tone="ok" dot tooltip={chainFull} className="max-w-[200px] sm:max-w-[300px]">
+              <Badge variant="pill" size="sm" tone="ok" dot tooltip={chainFull} className={compact ? 'max-w-[140px] sm:max-w-[200px]' : 'max-w-[180px] sm:max-w-[300px]'}>
                 <span className="truncate">{chainSummary}</span>
               </Badge>
             ) : null}
-            {customized ? (
-              <Badge variant="tag" size="xs" tone="ai">
-                已自定义
-              </Badge>
-            ) : null}
+            {customized ? <Badge variant="tag" size="xs" tone="ai">自定义</Badge> : null}
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 ml-auto shrink-0">
           {group.now ? (
             <Button
               size="icon-sm"
               variant="ghost"
-              tooltip="定位当前选中节点"
-              aria-label="定位当前选中节点"
+              tooltip="定位选中节点"
+              aria-label="定位选中节点"
               onClick={handleLocateSelected}
             >
               <Crosshair className="w-3.5 h-3.5" />
             </Button>
           ) : null}
-          {onEditGroup ? (
-            <Button size="sm" variant="ghost" onClick={onEditGroup}>
+          {editableGroup && onEditGroup ? (
+            <Button size="sm" variant="ghost" onClick={() => onEditGroup(editableGroup)}>
               <Pencil className="w-3.5 h-3.5" />
               编辑
             </Button>
@@ -203,10 +193,12 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
       </div>
 
       {expanded ? (
-        <>
+        <div className="@container">
           <div
             ref={gridRef}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 mt-3.5"
+            className={`grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4 @7xl:grid-cols-5 ${
+              compact ? 'gap-2 mt-3' : 'gap-2.5 mt-3.5'
+            }`}
           >
             {visibleNodes.map((nodeName) => {
               const editableItem = editableProxyMap[nodeName];
@@ -240,14 +232,14 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
                 variant="secondary"
                 onClick={() => setVisibleLimit((n) => n + INITIAL_BATCH)}
               >
-                显示更多（剩余 {remainingCount} 个）
+                更多（{remainingCount}）
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(sorted.length)}>
                 展开全部
               </Button>
             </div>
           ) : null}
-        </>
+        </div>
       ) : null}
     </Card>
   );

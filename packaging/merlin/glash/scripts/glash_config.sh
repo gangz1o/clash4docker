@@ -160,7 +160,7 @@ start_glash() {
 		fi
 		# Symlink any downloaded geodata files into CONFIG_DIR with zero JFFS writes.
 		local gf
-		for gf in geoip.metadb geosite.dat country.mmdb Model.bin; do
+		for gf in geoip.metadb geosite.dat country.mmdb ASN.mmdb Model.bin; do
 			if [ -s "${GEODATA_DIR}/${gf}" ]; then
 				rm -f "${CONFIG_DIR}/${gf}"
 				ln -sf "${GEODATA_DIR}/${gf}" "${CONFIG_DIR}/${gf}"

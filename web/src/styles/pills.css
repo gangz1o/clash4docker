@@ -1,5 +1,5 @@
 @layer components {
-  /* Unified display badge (crisp tag & semantic pill) */
+  /* Unified borderless tonal badge */
   .ui-badge {
     display: inline-flex;
     align-items: center;
@@ -7,7 +7,7 @@
     height: var(--h-pill-sm);
     padding: 0 8px;
     border-radius: var(--r-pill);
-    border: 1px solid var(--badge-bd, var(--st-mute-bd));
+    border: 0;
     background: var(--badge-bg, var(--st-mute-bg));
     color: var(--badge-tx, var(--st-mute-tx));
     font-size: var(--fs-xs);
@@ -35,7 +35,7 @@
 
   .ui-badge.is-interactive {
     cursor: pointer;
-    transition: opacity 0.14s var(--ease), border-color 0.14s var(--ease);
+    transition: opacity 0.14s var(--ease), background 0.14s var(--ease);
   }
   .ui-badge.is-interactive:hover:not(:disabled) {
     opacity: 0.85;
@@ -49,13 +49,13 @@
     flex-shrink: 0;
   }
 
-  .ui-badge.tone-ok { --badge-bg: var(--st-ok-bg); --badge-tx: var(--st-ok-tx); --badge-bd: var(--st-ok-bd); --badge-dot: var(--st-ok-dot); }
-  .ui-badge.tone-warn { --badge-bg: var(--st-warn-bg); --badge-tx: var(--st-warn-tx); --badge-bd: var(--st-warn-bd); --badge-dot: var(--st-warn-dot); }
-  .ui-badge.tone-err { --badge-bg: var(--st-err-bg); --badge-tx: var(--st-err-tx); --badge-bd: var(--st-err-bd); --badge-dot: var(--st-err-dot); }
-  .ui-badge.tone-info { --badge-bg: var(--st-info-bg); --badge-tx: var(--st-info-tx); --badge-bd: var(--st-info-bd); --badge-dot: var(--st-info-dot); }
-  .ui-badge.tone-ai { --badge-bg: var(--st-ai-bg); --badge-tx: var(--st-ai-tx); --badge-bd: var(--st-ai-bd); --badge-dot: var(--st-ai-dot); }
-  .ui-badge.tone-mute { --badge-bg: var(--st-mute-bg); --badge-tx: var(--st-mute-tx); --badge-bd: var(--st-mute-bd); --badge-dot: var(--st-mute-dot); }
-  .ui-badge.tone-brand { --badge-bg: var(--brand-wash); --badge-tx: var(--brand-ink); --badge-bd: var(--brand-bd); --badge-dot: var(--brand); }
+  .ui-badge.tone-ok { --badge-bg: var(--st-ok-bg); --badge-tx: var(--st-ok-tx); --badge-dot: var(--st-ok-dot); }
+  .ui-badge.tone-warn { --badge-bg: var(--st-warn-bg); --badge-tx: var(--st-warn-tx); --badge-dot: var(--st-warn-dot); }
+  .ui-badge.tone-err { --badge-bg: var(--st-err-bg); --badge-tx: var(--st-err-tx); --badge-dot: var(--st-err-dot); }
+  .ui-badge.tone-info { --badge-bg: var(--st-info-bg); --badge-tx: var(--st-info-tx); --badge-dot: var(--st-info-dot); }
+  .ui-badge.tone-ai { --badge-bg: var(--st-ai-bg); --badge-tx: var(--st-ai-tx); --badge-dot: var(--st-ai-dot); }
+  .ui-badge.tone-mute { --badge-bg: var(--st-mute-bg); --badge-tx: var(--st-mute-tx); --badge-dot: var(--st-mute-dot); }
+  .ui-badge.tone-brand { --badge-bg: var(--brand-wash); --badge-tx: var(--brand-ink); --badge-dot: var(--brand); }
 
   .ui-badge-dot {
     width: 6px;
@@ -65,7 +65,7 @@
     flex-shrink: 0;
   }
 
-  /* Interactive filter / selection chip (full pill) */
+  /* Interactive borderless filter / selection chip */
   .pill-chip {
     display: inline-flex;
     align-items: center;
@@ -73,32 +73,30 @@
     height: var(--h-pill-md);
     padding: 0 12px;
     border-radius: var(--r-pill);
-    border: 1px solid var(--line);
-    background: var(--card);
+    border: 0;
+    background: var(--btn-sec);
     color: var(--ink-2);
     font-size: var(--fs-xs);
     font-weight: var(--fw-medium);
     white-space: nowrap;
     cursor: pointer;
-    transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+    transition: background 0.14s var(--ease), color 0.14s var(--ease), box-shadow 0.14s var(--ease);
   }
   .pill-chip:hover:not(:disabled):not(.is-active) {
-    background: var(--well);
+    background: var(--btn-sec-hover);
     color: var(--ink);
-    border-color: var(--line-strong);
   }
   .pill-chip.is-ink.is-active {
     background: var(--ink);
     color: var(--canvas);
-    border-color: transparent;
+    box-shadow: var(--sh-card);
   }
   .pill-chip.is-brand.is-active {
     background: var(--brand-wash);
     color: var(--brand-ink);
-    border-color: var(--brand-bd);
   }
 
-  /* Compact Topbar Action Control (Proxy Power & TUN on mobile quickbar) */
+  /* Compact borderless topbar action control */
   .action-pill {
     display: inline-flex;
     align-items: center;
@@ -106,22 +104,23 @@
     height: var(--h-ctrl-bar);
     padding: 0 10px 0 11px;
     border-radius: var(--r-pill);
-    border: 1px solid var(--line-strong);
-    background: var(--well);
+    border: 0;
+    background: var(--card);
+    box-shadow: var(--sh-card);
     color: var(--ink-2);
     font-size: var(--fs-xs);
     font-weight: var(--fw-medium);
     cursor: pointer;
     white-space: nowrap;
-    transition: background 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+    transition: background 0.15s var(--ease), color 0.15s var(--ease), box-shadow 0.15s var(--ease);
   }
   .action-pill:disabled { opacity: 0.6; cursor: wait; }
-  .action-pill.is-off { background: var(--well); color: var(--ink-2); border-color: var(--line); }
-  .action-pill.is-off:hover:not(:disabled) { background: var(--well-hover); color: var(--ink); border-color: var(--line-strong); }
-  .action-pill.is-warn { background: var(--well); color: var(--ink-2); border-color: var(--line-strong); }
-  .action-pill.is-on { background: var(--st-ok-bg); color: var(--st-ok-tx); border-color: var(--st-ok-bd); }
-  .action-pill.is-power.is-on:hover:not(:disabled) { background: var(--st-err-bg); color: var(--st-err-tx); border-color: var(--st-err-bd); }
-  .action-pill.is-power.is-off:hover:not(:disabled) { background: var(--st-ok-bg); color: var(--st-ok-tx); border-color: var(--st-ok-bd); }
+  .action-pill.is-off { background: var(--card); color: var(--ink-2); }
+  .action-pill.is-off:hover:not(:disabled) { background: var(--well-hover); color: var(--ink); }
+  .action-pill.is-warn { background: var(--st-warn-bg); color: var(--st-warn-tx); }
+  .action-pill.is-on { background: var(--st-ok-bg); color: var(--st-ok-tx); }
+  .action-pill.is-power.is-on:hover:not(:disabled) { background: var(--st-err-bg); color: var(--st-err-tx); }
+  .action-pill.is-power.is-off:hover:not(:disabled) { background: var(--st-ok-bg); color: var(--st-ok-tx); }
 
   /* Miniature switch indicator inside rail & quickbar */
   .mini-switch {

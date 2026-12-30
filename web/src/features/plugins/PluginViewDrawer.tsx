@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { pluginsApi } from '@/api/plugins';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
@@ -27,10 +26,10 @@ const BADGE_MAP: Record<string, BadgeTone> = {
 };
 
 const ALERT_CLASS: Record<string, string> = {
-  ok: 'border-st-ok-bd bg-st-ok-bg text-st-ok-tx',
-  warn: 'border-st-warn-bd bg-st-warn-bg text-st-warn-tx',
-  err: 'border-st-err-bd bg-st-err-bg text-st-err-tx',
-  info: 'border-st-info-bd bg-st-info-bg text-st-info-tx',
+  ok: 'bg-st-ok-bg text-st-ok-tx',
+  warn: 'bg-st-warn-bg text-st-warn-tx',
+  err: 'bg-st-err-bg text-st-err-tx',
+  info: 'bg-st-info-bg text-st-info-tx',
 };
 
 export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawerProps) {
@@ -79,8 +78,8 @@ export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawer
   return (
     <InspectorDrawer
       open={plugin !== null}
-      title={plugin ? `${plugin.manifest.name} · 状态面板` : '状态面板'}
-      subtitle={view?.updatedAt ? `数据更新时间：${formatDateTime(view.updatedAt)}` : undefined}
+      title={plugin ? `${plugin.manifest.name} · 状态` : '状态面板'}
+      subtitle={view?.updatedAt ? formatDateTime(view.updatedAt) : undefined}
       onClose={onClose}
       footer={
         <>
@@ -112,7 +111,7 @@ export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawer
           <Skeleton className="h-40 w-full" />
         </div>
       ) : errMsg ? (
-        <div className="rounded-md border border-st-err-bd bg-st-err-bg text-st-err-tx p-3 text-xs">
+        <div className="rounded-card bg-st-err-bg text-st-err-tx p-3 text-xs">
           {errMsg}
         </div>
       ) : view ? (
@@ -120,11 +119,11 @@ export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawer
           {(view.summary?.length ?? 0) > 0 ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
               {view.summary!.map((stat, idx) => (
-                <Card key={idx} className="p-3 space-y-1">
+                <div key={idx} className="rounded-card bg-well p-3 space-y-1">
                   <div className="text-2xs text-quiet truncate">{stat.label}</div>
                   <div className="text-md font-semibold text-ink tabular">{stat.value}</div>
                   {stat.hint ? <div className="text-2xs text-quiet truncate">{stat.hint}</div> : null}
-                </Card>
+                </div>
               ))}
             </div>
           ) : null}
@@ -134,7 +133,7 @@ export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawer
               {view.alerts!.map((al, idx) => (
                 <div
                   key={idx}
-                  className={`rounded-md border px-3 py-2 text-xs ${ALERT_CLASS[al.tone ?? 'info'] ?? ALERT_CLASS.info}`}
+                  className={`rounded-card px-3.5 py-2.5 text-xs ${ALERT_CLASS[al.tone ?? 'info'] ?? ALERT_CLASS.info}`}
                 >
                   {al.text}
                 </div>
@@ -147,7 +146,7 @@ export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawer
               {view.tables!.map((tbl, ti) => (
                 <div key={ti} className="space-y-1.5">
                   {tbl.title ? <div className="text-xs font-semibold text-ink">{tbl.title}</div> : null}
-                  <div className="rounded-md border border-line overflow-hidden">
+                  <div className="rounded-card bg-well/60 overflow-hidden">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -160,7 +159,7 @@ export function PluginViewDrawer({ plugin, readOnly, onClose }: PluginViewDrawer
                         {tbl.rows.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={tbl.columns.length} className="text-center text-xs text-quiet py-6">
-                              暂无检测记录，请点击底部按钮运行一次
+                              暂无记录，点击底部按钮运行
                             </TableCell>
                           </TableRow>
                         ) : (

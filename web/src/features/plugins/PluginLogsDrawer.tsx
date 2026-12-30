@@ -59,7 +59,7 @@ export function PluginLogsDrawer({ plugin, readOnly, onClose }: PluginLogsDrawer
     <InspectorDrawer
       open={plugin !== null}
       title={plugin ? `运行日志：${plugin.manifest.name}` : '插件日志'}
-      subtitle="按时间倒序保留最近 200 条执行记录"
+      subtitle="最近 200 条记录"
       onClose={onClose}
       footer={
         <>
@@ -89,13 +89,13 @@ export function PluginLogsDrawer({ plugin, readOnly, onClose }: PluginLogsDrawer
           <Skeleton className="h-10 w-full" />
         </div>
       ) : logs.length === 0 ? (
-        <p className="text-xs text-quiet text-center py-8">暂无执行日志</p>
+        <p className="text-xs text-quiet text-center py-8">暂无日志</p>
       ) : (
         <div className="space-y-2">
           {logs.map((entry, idx) => (
             <div
               key={`${entry.time}-${idx}`}
-              className="rounded-md border border-line bg-well px-3 py-2 space-y-1"
+              className="rounded-card bg-well px-3.5 py-2.5 space-y-1"
             >
               <div className="flex items-center justify-between gap-2 text-2xs text-quiet">
                 <div className="flex items-center gap-1.5">

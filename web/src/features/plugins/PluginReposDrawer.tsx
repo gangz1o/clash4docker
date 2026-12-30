@@ -5,7 +5,6 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
-import { Separator } from '@/components/ui/Separator';
 import { Switch } from '@/components/ui/Switch';
 import { useToast } from '@/context/ToastContext';
 import { TRUST_META } from '@/features/plugins/pluginMeta';
@@ -113,8 +112,7 @@ export function PluginReposDrawer({ open, readOnly, state, onClose, onSave }: Pl
   return (
     <InspectorDrawer
       open={open}
-      title="插件仓库与联盟源管理"
-      subtitle="支持官方仓、社区插件联盟源与任意第三方 GitHub / HTTPS 仓库"
+      title="插件仓库"
       dirty={dirty}
       onClose={onClose}
       footer={
@@ -122,18 +120,18 @@ export function PluginReposDrawer({ open, readOnly, state, onClose, onSave }: Pl
           <Button size="sm" variant="secondary" onClick={onClose} disabled={saving}>取消</Button>
           <Button size="sm" variant="primary" disabled={saving || readOnly} onClick={() => void handleSave()}>
             <Save className="w-3.5 h-3.5" />
-            {saving ? '保存中...' : '保存并刷新商店'}
+            {saving ? '保存中...' : '保存'}
           </Button>
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-5">
         <div className="space-y-2">
-          <div className="text-xs font-semibold text-ink">已配置的插件仓库</div>
+          <div className="text-xs font-semibold text-ink">已配置仓库</div>
           {repos.map((repo, idx) => {
             const trust = TRUST_META[repo.trust] ?? TRUST_META.custom;
             return (
-              <div key={repo.id} className="rounded-md border border-line bg-card p-3 flex items-start justify-between gap-3">
+              <div key={repo.id} className="rounded-card bg-well p-3 flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="text-xs font-semibold text-ink truncate">{repo.name}</span>
@@ -171,47 +169,43 @@ export function PluginReposDrawer({ open, readOnly, state, onClose, onSave }: Pl
           })}
         </div>
 
-        <Separator />
-
         <div className="space-y-2.5">
-          <div className="text-xs font-semibold text-ink">添加第三方插件仓库</div>
+          <div className="text-xs font-semibold text-ink">添加仓库</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <Input value={newName} disabled={readOnly} placeholder="仓库名称（可选）" onChange={(e) => setNewName(e.target.value)} />
-            <Input value={newBranch} disabled={readOnly} placeholder="分支名，默认 main" onChange={(e) => setNewBranch(e.target.value)} />
+            <Input value={newName} disabled={readOnly} placeholder="名称（可选）" onChange={(e) => setNewName(e.target.value)} />
+            <Input value={newBranch} disabled={readOnly} placeholder="分支（默认 main）" onChange={(e) => setNewBranch(e.target.value)} />
           </div>
           <div className="flex items-center gap-2">
             <Input
               value={newUrl}
               disabled={readOnly}
-              placeholder="https://github.com/<作者>/<仓库名>"
+              placeholder="https://github.com/owner/repo"
               onChange={(e) => setNewUrl(e.target.value)}
-              className="flex-1"
+              className="flex-1 min-w-0"
             />
-            <Button size="sm" variant="secondary" disabled={readOnly} onClick={addCustomRepo}>
+            <Button size="sm" variant="secondary" disabled={readOnly} onClick={addCustomRepo} className="shrink-0">
               <Plus className="w-3.5 h-3.5" />
               添加
             </Button>
           </div>
         </div>
 
-        <Separator />
-
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-ink">社区插件联盟推荐源</span>
+            <span className="text-xs font-semibold text-ink">社区联盟源</span>
             <Button size="xs" variant="ghost" disabled={loadingAlliance} onClick={() => void loadAlliance(true)}>
               <RefreshCw className={`w-3 h-3 ${loadingAlliance ? 'animate-spin' : ''}`} />
-              同步名录
+              同步
             </Button>
           </div>
           {alliance.length === 0 ? (
-            <p className="text-xs text-quiet m-0">暂无额外联盟推荐源，欢迎开发者按规范提 PR 加入联盟名录。</p>
+            <p className="text-xs text-quiet m-0">暂无推荐源</p>
           ) : (
             <div className="space-y-2">
               {alliance.map((a) => {
                 const exists = repos.some((r) => r.url.toLowerCase() === a.url.toLowerCase());
                 return (
-                  <div key={a.id} className="rounded-md border border-line bg-well p-2.5 flex items-center justify-between gap-2">
+                  <div key={a.id} className="rounded-card bg-well p-3 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-ink truncate">{a.name}</div>
                       <div className="text-2xs text-quiet truncate">{a.description || a.url}</div>

@@ -18,6 +18,8 @@ type ProxyItemSummary struct {
 	Port       int    `json:"port"`
 	YAML       string `json:"yaml"`
 	Customized bool   `json:"customized"`
+	ChainID    string `json:"chainId,omitempty"`
+	ChainRole  string `json:"chainRole,omitempty"` // "exit" | "internal"
 }
 
 type GroupItemSummary struct {
@@ -88,6 +90,26 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 	var encBuf bytes.Buffer
 	encBuf.Grow(1024)
 
+	chainExitByName := make(map[string]string, len(ov.Chains))
+	chainInternalPrefixes := make([]struct {
+		prefix string
+		id     string
+	}, 0, len(ov.Chains))
+	for _, ch := range ov.Chains {
+		if !ch.Enabled {
+			continue
+		}
+		cn := strings.TrimSpace(ch.Name)
+		if cn == "" {
+			continue
+		}
+		chainExitByName[cn] = ch.ID
+		chainInternalPrefixes = append(chainInternalPrefixes, struct {
+			prefix string
+			id     string
+		}{prefix: ChainInternalPrefix + cn + " · ", id: ch.ID})
+	}
+
 	if proxiesNode, _ := findMapValue(root, "proxies"); proxiesNode != nil && proxiesNode.Kind == yaml.SequenceNode {
 		inv.Proxies = make([]ProxyItemSummary, 0, len(proxiesNode.Content))
 		for _, item := range proxiesNode.Content {
@@ -100,6 +122,20 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 			}
 			rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
 			_, isCustom := ov.ProxyPatches[name]
+			chainID := ""
+			chainRole := ""
+			if cid, ok := chainExitByName[name]; ok {
+				chainID = cid
+				chainRole = "exit"
+			} else if strings.HasPrefix(name, ChainInternalPrefix) {
+				chainRole = "internal"
+				for _, p := range chainInternalPrefixes {
+					if strings.HasPrefix(name, p.prefix) {
+						chainID = p.id
+						break
+					}
+				}
+			}
 			inv.Proxies = append(inv.Proxies, ProxyItemSummary{
 				Name:       name,
 				Type:       readStrKey(item, "type"),
@@ -107,6 +143,8 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 				Port:       readIntKey(item, "port"),
 				YAML:       rawItem,
 				Customized: isCustom,
+				ChainID:    chainID,
+				ChainRole:  chainRole,
 			})
 		}
 	}

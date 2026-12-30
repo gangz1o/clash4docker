@@ -17,6 +17,7 @@ import { useAppUpdate } from '@/context/AppUpdateContext';
 import { useToast } from '@/context/ToastContext';
 import { AutoUpdateSettingsSection } from '@/features/settings/AutoUpdateSettingsSection';
 import { formatBytes, formatRelativeTime } from '@/lib/format';
+import { copyToClipboard } from '@/lib/theme';
 import type { Settings } from '@/types/glash';
 
 interface AppMaintenanceCardProps {
@@ -51,35 +52,27 @@ export function AppMaintenanceCard({
     info?.currentVersion || (overview?.version ? `v${overview.version}` : '未检测到');
   const bundledVersion = info?.bundledVersion || currentVersion;
   const sourceLabel =
-    info?.source === 'managed'
-      ? '持久化在线热更新'
-      : info?.source === 'bundled'
-        ? '镜像内置'
-        : '--';
+    info?.source === 'managed' ? '在线热更新' : info?.source === 'bundled' ? '镜像内置' : '--';
   const imageTag = info?.imageTag || 'gangz1o/glash:latest';
   const dockerCmd = 'docker compose pull && docker compose up -d';
   const busy = checking || upgrading || restarting;
 
   const handleCopyCmd = async () => {
-    try {
-      await navigator.clipboard.writeText(dockerCmd);
+    const ok = await copyToClipboard(dockerCmd);
+    if (ok) {
       setCopiedCmd(true);
-      push('ok', '升级命令已复制到剪贴板');
+      push('ok', '升级命令已复制');
       window.setTimeout(() => setCopiedCmd(false), 1800);
-    } catch {
-      push('err', '复制失败，请手动选中命令复制');
+    } else {
+      push('err', '复制失败');
     }
   };
 
   return (
     <Card>
       <CardHeader
-        title="glash 控制面与镜像更新"
-        description={
-          info?.checkedAt
-            ? `上次检测：${formatRelativeTime(info.checkedAt)} · 支持 SHA256 校验、平滑原地切换与启动失败自动回滚`
-            : '检测 gangz1o/clash4docker 最新 Release，支持免 docker.sock 原地自更新与定时自动升级'
-        }
+        title="glash 版本更新"
+        description={info?.checkedAt ? `上次检测：${formatRelativeTime(info.checkedAt)}` : undefined}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <Button
@@ -104,9 +97,9 @@ export function AppMaintenanceCard({
                   <ArrowUpCircle className="w-3.5 h-3.5" />
                 )}
                 {restarting
-                  ? '切换重启中...'
+                  ? '重启中...'
                   : upgrading
-                    ? '下载校验中...'
+                    ? '下载中...'
                     : `更新到 ${info.latestVersion}`}
               </Button>
             ) : null}
@@ -115,15 +108,15 @@ export function AppMaintenanceCard({
       />
 
       {restarting ? (
-        <div className="mb-3 rounded-sm px-3 py-2.5 text-xs bg-st-info-bg text-st-info-tx border border-st-info-bd flex items-center gap-2">
+        <div className="mb-3 rounded-card px-3.5 py-2.5 text-xs bg-st-info-bg text-st-info-tx flex items-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-          <span>控制面正在平滑切换并重启至新版本，就绪后页面将自动刷新（约 2 ~ 10 秒）...</span>
+          <span>正在平滑重启，就绪后自动刷新...</span>
         </div>
       ) : null}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-        <div className="rounded-card bg-well p-3 space-y-1">
-          <div className="text-xs text-quiet">当前运行版本</div>
+        <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
+          <div className="text-xs text-quiet">当前版本</div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="mono font-semibold text-ink">{currentVersion}</span>
             <Badge variant="tag" size="xs" tone={info?.source === 'managed' ? 'info' : 'mute'}>
@@ -131,39 +124,39 @@ export function AppMaintenanceCard({
             </Badge>
           </div>
           {info?.source === 'managed' && bundledVersion && bundledVersion !== currentVersion ? (
-            <div className="text-2xs text-quiet mono">镜像基础版：{bundledVersion}</div>
+            <div className="text-2xs text-quiet mono">基础镜像：{bundledVersion}</div>
           ) : null}
         </div>
 
-        <div className="rounded-card bg-well p-3 space-y-1">
-          <div className="text-xs text-quiet">官方最新版本</div>
+        <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
+          <div className="text-xs text-quiet">最新版本</div>
           <div className="flex items-center gap-2 flex-wrap">
             <span className="mono font-semibold text-ink">
               {info?.latestVersion || (checking ? '检测中...' : '--')}
             </span>
             {info?.latestVersion ? (
               <Badge tone={info.updateAvailable ? 'info' : 'ok'}>
-                {info.updateAvailable ? '可更新' : '已是最新'}
+                {info.updateAvailable ? '可更新' : '最新'}
               </Badge>
             ) : null}
           </div>
         </div>
 
-        <div className="rounded-card bg-well p-3 space-y-1">
-          <div className="text-xs text-quiet">运行平台与镜像标签</div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono font-medium text-ink">{info?.platform || '--'}</span>
-            <span className="text-2xs mono text-ink-2 truncate">{imageTag}</span>
+        <div className="rounded-card bg-well px-3.5 py-3 space-y-1 min-w-0">
+          <div className="text-xs text-quiet">平台与镜像</div>
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <span className="mono font-medium text-ink shrink-0">{info?.platform || '--'}</span>
+            <span className="text-2xs mono text-ink-2 truncate min-w-0">{imageTag}</span>
           </div>
         </div>
       </div>
 
       {info?.releaseUrl || info?.assetSize ? (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-quiet">
-          <span className="mono">
+          <span className="mono min-w-0 break-all sm:break-normal">
             {info.assetName || ''}
             {info.assetSize ? ` (${formatBytes(info.assetSize)})` : ''}
-            {info.publishedAt ? ` · 发布于 ${formatRelativeTime(info.publishedAt)}` : ''}
+            {info.publishedAt ? ` · ${formatRelativeTime(info.publishedAt)}` : ''}
           </span>
           {info.releaseUrl ? (
             <a
@@ -172,7 +165,7 @@ export function AppMaintenanceCard({
               rel="noreferrer"
               className="inline-flex items-center gap-1 text-brand-ink hover:underline no-underline font-medium"
             >
-              查看 GitHub Release
+              GitHub Release
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           ) : null}
@@ -180,24 +173,24 @@ export function AppMaintenanceCard({
       ) : null}
 
       {info?.requiresImageRebuild && info.updateAvailable ? (
-        <div className="mt-3 rounded-sm px-3 py-2 text-xs bg-st-warn-bg text-st-warn-tx border border-st-warn-bd flex items-start gap-2">
+        <div className="mt-3 rounded-card px-3.5 py-2.5 text-xs bg-st-warn-bg text-st-warn-tx flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span>该版本包含基础镜像层变更，建议通过 Watchtower 或手动拉取最新 Docker 镜像重建容器。</span>
+          <span>包含基础镜像变更，建议重建 Docker 容器。</span>
         </div>
       ) : null}
 
       {error ? (
-        <div className="mt-3 rounded-sm px-3 py-2 text-xs bg-st-err-bg text-st-err-tx border border-st-err-bd">
+        <div className="mt-3 rounded-card px-3.5 py-2.5 text-xs bg-st-err-bg text-st-err-tx">
           {error}
         </div>
       ) : null}
 
       {info?.updateAvailable && !info.canUpgrade && info.upgradeBlocked ? (
-        <div className="mt-3 rounded-sm px-3 py-2 text-xs bg-st-warn-bg text-st-warn-tx border border-st-warn-bd space-y-2">
+        <div className="mt-3 rounded-card px-3.5 py-2.5 text-xs bg-st-warn-bg text-st-warn-tx space-y-2">
           <div>{info.upgradeBlocked}</div>
-          <div className="flex items-center justify-between gap-2 rounded-sm bg-canvas/70 px-2.5 py-1.5 border border-line">
-            <code className="mono text-xs text-ink truncate">{dockerCmd}</code>
-            <Button size="xs" variant="ghost" onClick={() => void handleCopyCmd()}>
+          <div className="flex items-center justify-between gap-2 rounded-md bg-card/85 px-3 py-1.5 min-w-0">
+            <code className="mono text-xs text-ink truncate min-w-0 flex-1">{dockerCmd}</code>
+            <Button size="xs" variant="ghost" className="shrink-0" onClick={() => void handleCopyCmd()}>
               {copiedCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               {copiedCmd ? '已复制' : '复制'}
             </Button>
@@ -216,13 +209,17 @@ export function AppMaintenanceCard({
 
       <ConfirmDialog
         open={confirmAction !== null}
-        title={confirmAction === 'watchtower' ? '触发 Watchtower 重建容器镜像？' : `在线更新 glash 到 ${info?.latestVersion ?? ''}？`}
+        title={
+          confirmAction === 'watchtower'
+            ? '触发 Watchtower 重建镜像？'
+            : `更新 glash 到 ${info?.latestVersion ?? ''}？`
+        }
         description={
           confirmAction === 'watchtower'
-            ? '将向已配置的 Watchtower 发送更新指令，拉取最新镜像并重建容器，期间代理与控制台会短暂中断。'
-            : '将下载并校验最新 glashd 二进制文件，随后平滑重启控制面与 Mihomo（约中断 2 ~ 5 秒）。若新版启动异常将自动回滚。'
+            ? '将拉取最新镜像并重建容器，服务短暂中断。'
+            : '下载校验后平滑重启（约 2–5 秒），失败自动回滚。'
         }
-        confirmText={confirmAction === 'watchtower' ? '确认触发镜像更新' : '确认立即更新'}
+        confirmText={confirmAction === 'watchtower' ? '触发重建' : '立即更新'}
         tone="warn"
         busy={upgrading}
         onCancel={() => setConfirmAction(null)}

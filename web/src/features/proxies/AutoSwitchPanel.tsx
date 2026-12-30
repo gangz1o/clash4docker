@@ -23,10 +23,10 @@ interface AutoSwitchPanelProps {
 }
 
 const MODE_LABELS: Record<AutoSwitchMode, string> = {
-  balanced: '均衡 (50/50)',
-  risk_first: '风控优先 (75/25)',
-  latency_first: '延迟优先 (80/20)',
-  custom: '自定义权重',
+  balanced: '均衡',
+  risk_first: '风控优先',
+  latency_first: '延迟优先',
+  custom: '自定义',
 };
 
 export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, readOnly, onSwitched }: AutoSwitchPanelProps) {
@@ -112,8 +112,7 @@ export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, re
     <div className="space-y-4">
       <Card>
         <CardHeader
-          title="延迟 + IP 风控智能选路"
-          description="并行测速并通过独立隔离通道探测节点出口 IP 风控值，按策略权重综合评分、带滞回阈值与冷却防抖自动切点，重启自动恢复。"
+          title="智能选路"
           actions={
             <div className="flex items-center gap-2">
               {!readOnly ? (
@@ -131,15 +130,14 @@ export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, re
         />
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-2">
           <Badge variant="pill" size="xs" dot tone={status?.probeEnabled ? 'ok' : 'mute'}>
-            {status?.probeEnabled ? `隔离探测通道已启用 (127.0.0.1:${status.probePort})` : '未启用风控探测（零额外开销）'}
+            {status?.probeEnabled ? `隔离探测 :${status.probePort}` : '未启用风控探测'}
           </Badge>
-          {hasRunning ? <Badge variant="pill" size="xs" tone="info" dot>后台评估运行中（每 3 秒自动刷新）</Badge> : null}
-          <span>支持为不同业务组配置独立评分模式与同地区正则。</span>
+          {hasRunning ? <Badge variant="pill" size="xs" tone="info" dot>评估运行中</Badge> : null}
         </div>
       </Card>
 
       {!loading && policies.length === 0 ? (
-        <EmptyState title="尚未配置智能选路策略" description="点击「新建策略」选择目标 select 策略组，即可按延迟 + IP 风控分自动择优切换。" />
+        <EmptyState title="暂无选路策略" description="选择目标 select 策略组，按延迟与 IP 风控自动择优" />
       ) : null}
 
       <div className="space-y-3">
@@ -154,19 +152,19 @@ export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, re
               <Collapsible open={isOpen} onOpenChange={(next) => setExpanded((prev) => ({ ...prev, [p.id]: next }))}>
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1.5 min-w-0">
+                    <div className="space-y-1.5 min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
                         <Button
                           size="icon-xs"
                           variant="ghost"
                           aria-label={isOpen ? '收起评分榜' : '展开评分榜'}
                           onClick={() => setExpanded((prev) => ({ ...prev, [p.id]: !isOpen }))}
-                          className="h-6 w-6"
+                          className="h-6 w-6 shrink-0"
                         >
                           {isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                         </Button>
                         <ShieldCheck className="w-4 h-4 text-brand-ink shrink-0" />
-                        <span className="text-md font-semibold text-ink">{p.name}</span>
+                        <span className="text-md font-semibold text-ink break-words">{p.name}</span>
                         {!readOnly ? (
                           <Switch
                             checked={p.enabled}
@@ -175,25 +173,25 @@ export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, re
                             onChange={() => void handleQuickToggle(p)}
                           />
                         ) : null}
-                        <Badge variant="pill" size="xs" dot tone={p.enabled ? 'ok' : 'mute'}>{p.enabled ? '已启用' : '已暂停'}</Badge>
+                        <Badge variant="pill" size="xs" dot tone={p.enabled ? 'ok' : 'mute'}>{p.enabled ? '启用' : '暂停'}</Badge>
                         <Badge variant="tag" size="xs" tone="info">{modeLabel}</Badge>
                         <Badge variant="tag" size="xs" tone={p.enableRiskCheck ? 'ai' : 'mute'}>
-                          {p.enableRiskCheck ? (p.riskProvider === 'ping0' ? 'ping0.cc' : 'IP 纯净度') : '仅测延迟'}
+                          {p.enableRiskCheck ? (p.riskProvider === 'ping0' ? 'ping0.cc' : 'IP 纯净度') : '仅延迟'}
                         </Badge>
                       </div>
                       <div className="text-xs text-quiet flex flex-wrap items-center gap-x-3 gap-y-1 pl-0 sm:pl-7">
-                        <span>目标组：<strong className="text-ink">{p.group}</strong></span>
-                        {p.nodeFilter ? <span className="mono">过滤：{p.nodeFilter}</span> : null}
-                        <span>周期 {p.intervalMinutes} 分钟</span>
-                        <span>阈值 +{p.minScoreDelta} 分</span>
-                        <span>冷却 {p.cooldownMinutes} 分钟</span>
-                        {p.enableRiskCheck && p.maxRiskScore > 0 ? <span>熔断风控 ≥ {p.maxRiskScore}</span> : null}
+                        <span>组 <strong className="text-ink">{p.group}</strong></span>
+                        {p.nodeFilter ? <span className="mono break-all">{p.nodeFilter}</span> : null}
+                        <span>{p.intervalMinutes}m 周期</span>
+                        <span>+{p.minScoreDelta} 阈值</span>
+                        <span>{p.cooldownMinutes}m 冷却</span>
+                        {p.enableRiskCheck && p.maxRiskScore > 0 ? <span>熔断 ≥ {p.maxRiskScore}</span> : null}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
                       <Button size="sm" variant="primary" disabled={isRunning} onClick={() => void handleRun(p, false)}>
                         <Play className={`w-3.5 h-3.5 ${isRunning ? 'animate-pulse' : ''}`} />
-                        {isRunning ? '评估中...' : '立即评估切换'}
+                        {isRunning ? '评估中...' : '立即评估'}
                       </Button>
                       <Button size="sm" variant="secondary" disabled={isRunning} onClick={() => void handleRun(p, true)}>
                         <FlaskConical className="w-3.5 h-3.5" />
@@ -209,13 +207,13 @@ export function AutoSwitchPanel({ backendId, selectorGroups, groupMembersMap, re
                   </div>
 
                   {st ? (
-                    <div className="rounded-sm bg-well px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
-                      <div className="space-y-0.5">
-                        {st.currentNode ? <div className="text-ink">当前节点：<strong className="mono">{st.currentNode}</strong></div> : null}
+                    <div className="rounded-card bg-well px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0 flex-1 break-words">
+                        {st.currentNode ? <div className="text-ink">当前：<strong className="mono break-all">{st.currentNode}</strong></div> : null}
                         {st.lastReason ? <div className="text-ink-2">{st.lastReason}</div> : null}
                         {st.lastError ? <div className="text-st-err-tx">{st.lastError}</div> : null}
                       </div>
-                      <div className="text-2xs text-quiet mono">{st.lastRunAt ? `上次评估 ${formatRelativeTime(st.lastRunAt)}` : '尚未执行'}</div>
+                      <div className="text-2xs text-quiet mono shrink-0">{st.lastRunAt ? formatRelativeTime(st.lastRunAt) : '未执行'}</div>
                     </div>
                   ) : null}
 

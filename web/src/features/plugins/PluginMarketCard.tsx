@@ -48,7 +48,7 @@ export const PluginMarketCard = memo(function PluginMarketCard({
   const hasHighRisk = perms.some(isHighRiskPermission);
 
   return (
-    <Card className="p-4 flex flex-col justify-between gap-3.5 hover:border-line-strong transition-colors">
+    <Card className="p-4 flex flex-col justify-between gap-3.5 hover:shadow-card-hover transition-shadow">
       <div className="space-y-2.5">
         <div className="flex items-start gap-3">
           <button
@@ -76,14 +76,14 @@ export const PluginMarketCard = memo(function PluginMarketCard({
             <div className="flex items-center gap-2 mt-0.5 text-2xs text-quiet mono">
               <span>v{manifest.version}</span>
               {perms.length === 0 ? (
-                <Tooltip content="纯编译沙箱插件，零网络权限">
+                <Tooltip content="离线编译沙箱，零网络权限">
                   <span className="inline-flex items-center gap-0.5 text-st-ok-tx">
                     <ShieldCheck className="w-3 h-3" />
-                    零网权限
+                    零权限
                   </span>
                 </Tooltip>
               ) : hasHighRisk ? (
-                <Tooltip content={`需声明 ${perms.length} 项权限（含高敏感权限）`}>
+                <Tooltip content={`${perms.length} 项权限（含高敏感）`}>
                   <span className="inline-flex items-center gap-0.5 text-st-warn-tx">
                     <ShieldAlert className="w-3 h-3" />
                     {perms.length} 项权限
@@ -100,7 +100,7 @@ export const PluginMarketCard = memo(function PluginMarketCard({
           onClick={() => onSelect(item)}
           className="text-xs text-ink-2 leading-relaxed line-clamp-2 m-0 cursor-pointer min-h-[2.4rem]"
         >
-          {manifest.description || '暂无插件简介'}
+          {manifest.description || '暂无简介'}
         </p>
 
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -120,7 +120,7 @@ export const PluginMarketCard = memo(function PluginMarketCard({
         </div>
       </div>
 
-      <div className="pt-2.5 border-t border-line flex items-center justify-between gap-2">
+      <div className="pt-1 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0 text-xs text-quiet">
           {manifest.authorUrl ? (
             <a
@@ -137,7 +137,7 @@ export const PluginMarketCard = memo(function PluginMarketCard({
           )}
 
           {statsEnabled || item.downloads > 0 ? (
-            <Tooltip content={`累计下载安装 ${item.downloads.toLocaleString()} 次`}>
+            <Tooltip content={`下载 ${item.downloads.toLocaleString()} 次`}>
               <span className="inline-flex items-center gap-1 text-2xs mono tabular text-quiet shrink-0">
                 <Download className="w-3 h-3" />
                 {formatDownloads(item.downloads)}

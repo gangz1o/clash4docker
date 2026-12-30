@@ -24,13 +24,13 @@ export function PluginPermissionDialog({
       open={pending !== null}
       title={
         pending?.mode === 'upgrade'
-          ? `确认新版本权限：${pending.pluginName}`
-          : `确认安装权限：${pending?.pluginName ?? ''}`
+          ? `升级权限确认：${pending.pluginName}`
+          : `安装权限确认：${pending?.pluginName ?? ''}`
       }
       subtitle={
         pending?.mode === 'upgrade'
-          ? `v${pending.version} 新增了以下运行时权限，请审阅后再决定是否升级`
-          : `v${pending?.version ?? ''} 需要以下运行时权限才能正常工作`
+          ? `v${pending.version} 新增权限`
+          : `v${pending?.version ?? ''} 请求以下权限`
       }
       onClose={onCancel}
       footer={
@@ -39,16 +39,16 @@ export function PluginPermissionDialog({
             取消
           </Button>
           <Button variant={hasHighRisk ? 'danger' : 'primary'} size="sm" onClick={onConfirm}>
-            {pending?.mode === 'upgrade' ? '同意授权并升级' : '同意授权并安装'}
+            {pending?.mode === 'upgrade' ? '授权并升级' : '授权并安装'}
           </Button>
         </>
       }
     >
       <div
-        className={`rounded-card border px-3.5 py-3 flex items-start gap-2.5 text-xs ${
+        className={`rounded-card px-3.5 py-3 flex items-start gap-2.5 text-xs ${
           hasHighRisk
-            ? 'border-st-warn-bd bg-st-warn-bg text-st-warn-tx'
-            : 'border-st-info-bd bg-st-info-bg text-st-info-tx'
+            ? 'bg-st-warn-bg text-st-warn-tx'
+            : 'bg-st-info-bg text-st-info-tx'
         }`}
       >
         {hasHighRisk ? (
@@ -58,22 +58,22 @@ export function PluginPermissionDialog({
         )}
         <div className="space-y-1">
           <div className="font-medium">
-            {hasHighRisk ? '包含高敏感权限，请确认信任插件来源' : '插件运行于纯 Go Goja 沙箱内'}
+            {hasHighRisk ? '含高敏感权限，请确认来源可信' : '运行于 Goja 隔离沙箱'}
           </div>
           <p className="m-0 opacity-90">
-            无论是否授权网络权限，配置编译钩子 (onCompile) 均严格断网执行，且无法篡改受保护的控制端密钥与端口。
+            onCompile 钩子断网执行，无法读取或篡改受保护密钥与端口。
           </p>
         </div>
       </div>
 
-      <div className="space-y-2.5">
+      <div className="space-y-2">
         {perms.map((perm) => {
           const meta = PERMISSION_META[perm];
           const high = Boolean(meta?.highRisk);
           return (
             <div
               key={perm}
-              className="rounded-md border border-line bg-card px-3.5 py-2.5 flex items-start justify-between gap-3"
+              className="rounded-card bg-well px-3.5 py-2.5 flex items-start justify-between gap-3"
             >
               <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -81,7 +81,7 @@ export function PluginPermissionDialog({
                   <span className="text-2xs mono text-quiet">{perm}</span>
                 </div>
                 <p className="text-xs text-quiet m-0">
-                  {meta?.description ?? '插件请求的运行时能力权限'}
+                  {meta?.description ?? '插件运行时权限'}
                 </p>
               </div>
               <Badge tone={high ? 'warn' : 'info'} size="xs">

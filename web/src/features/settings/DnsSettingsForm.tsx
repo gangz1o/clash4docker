@@ -16,23 +16,20 @@ export function DnsSettingsForm({ settings, readOnly, onChange }: DnsSettingsFor
 
   return (
     <Card>
-      <CardHeader
-        title="DNS 覆写中心"
-        description="开启后使用下方可视化配置完整接管顶层 dns 段（升级替代 DNS_OVERRIDE）"
-      />
+      <CardHeader title="DNS 覆写" />
 
       <Switch
         disabled={readOnly}
         checked={dns.override}
         onChange={(override) => patchDns({ override })}
-        label="启用 DNS 完整覆写"
-        description="关闭时保留订阅或本地配置中的原始 DNS 设置"
+        label="接管顶层 DNS 配置"
+        className="rounded-card bg-well px-3.5 py-2.5"
       />
 
       {dns.override ? (
-        <div className="mt-4 pt-4 border-t border-line space-y-4">
+        <div className="mt-4 space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <Field label="DNS 监听地址">
+            <Field label="监听地址">
               <Input
                 disabled={readOnly}
                 className="mono"
@@ -60,65 +57,73 @@ export function DnsSettingsForm({ settings, readOnly, onChange }: DnsSettingsFor
             </Field>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <Switch
               disabled={readOnly}
               checked={dns.preferH3}
               onChange={(preferH3) => patchDns({ preferH3 })}
-              label="优先 HTTP/3 (prefer-h3)"
+              label="优先 HTTP/3"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
             <Switch
               disabled={readOnly}
               checked={dns.respectRules}
               onChange={(respectRules) => patchDns({ respectRules })}
-              label="遵循分流规则 (respect-rules)"
+              label="遵循分流规则"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
             <Switch
               disabled={readOnly}
               checked={dns.useHosts}
               onChange={(useHosts) => patchDns({ useHosts })}
-              label="启用自定义 hosts"
+              label="自定义 hosts"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
             <Switch
               disabled={readOnly}
               checked={dns.fallbackFilterGeoip}
               onChange={(fallbackFilterGeoip) => patchDns({ fallbackFilterGeoip })}
               label="Fallback GeoIP 过滤"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="默认上游 DNS（每行一个，用于解析 DoH 域名）">
+            <Field label="默认上游 DNS">
               <LinesTextarea
                 rows={4}
                 disabled={readOnly}
+                placeholder="每行一个"
                 className="mono text-xs"
                 values={dns.defaultNameserver}
                 onChangeValues={(defaultNameserver) => patchDns({ defaultNameserver })}
               />
             </Field>
-            <Field label="主 Nameserver（每行一个）">
+            <Field label="主 Nameserver">
               <LinesTextarea
                 rows={4}
                 disabled={readOnly}
+                placeholder="每行一个"
                 className="mono text-xs"
                 values={dns.nameserver}
                 onChangeValues={(nameserver) => patchDns({ nameserver })}
               />
             </Field>
-            <Field label="Fallback 上游（每行一个）">
+            <Field label="Fallback 上游">
               <LinesTextarea
                 rows={4}
                 disabled={readOnly}
+                placeholder="每行一个"
                 className="mono text-xs"
                 values={dns.fallback}
                 onChangeValues={(fallback) => patchDns({ fallback })}
               />
             </Field>
-            <Field label="Fake-IP Filter（每行一条规则）">
+            <Field label="Fake-IP 过滤">
               <LinesTextarea
                 rows={4}
                 disabled={readOnly}
+                placeholder="每行一条规则"
                 className="mono text-xs"
                 values={dns.fakeIpFilter}
                 onChangeValues={(fakeIpFilter) => patchDns({ fakeIpFilter })}

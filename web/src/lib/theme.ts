@@ -11,7 +11,7 @@ export function getInitialTheme(): ThemeMode {
   } catch {
     // ignore storage errors
   }
-  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  return 'light';
 }
 
 export function applyTheme(theme: ThemeMode): void {

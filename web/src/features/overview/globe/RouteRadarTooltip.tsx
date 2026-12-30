@@ -12,8 +12,8 @@ export function RouteRadarTooltip({
   canvasWidth,
   canvasHeight,
 }: RouteRadarTooltipProps) {
-  const left = Math.max(10, Math.min(canvasWidth - 230, hover.x + 14));
-  const top = Math.max(10, Math.min(canvasHeight - 110, hover.y - 24));
+  const left = Math.max(12, Math.min(canvasWidth - 228, hover.x + 14));
+  const top = Math.max(12, Math.min(canvasHeight - 108, hover.y - 24));
   const dotCls =
     hover.tone === 'brand'
       ? 'is-ok'
@@ -25,7 +25,7 @@ export function RouteRadarTooltip({
 
   return (
     <div
-      className="pointer-events-none absolute z-20 w-[218px] px-3 py-2 rounded-md bg-card border border-line-strong shadow-popover text-xs space-y-1"
+      className="pointer-events-none absolute z-20 w-[216px] px-3 py-2.5 rounded-card bg-card/95 shadow-popover text-xs space-y-1"
       style={{ left: `${left}px`, top: `${top}px` }}
     >
       <div className="flex items-center gap-1.5 min-w-0">
@@ -37,13 +37,13 @@ export function RouteRadarTooltip({
         <div className="text-2xs mono text-ink-2 truncate">{hover.detail}</div>
       ) : null}
       {hover.count !== undefined && hover.count > 0 ? (
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-line mono text-2xs tabular">
+        <div className="flex items-center justify-between gap-2 pt-1 mono text-2xs tabular">
           <span className="text-ink-2">{hover.count} 连接</span>
           <span className="text-brand-ink">↓ {formatSpeed(hover.downSpeed ?? 0)}</span>
         </div>
       ) : null}
       {hover.hosts && hover.hosts.length > 0 ? (
-        <div className="text-2xs mono text-quiet truncate pt-0.5">
+        <div className="text-2xs mono text-quiet truncate">
           {hover.hosts.slice(0, 2).join(' · ')}
         </div>
       ) : null}

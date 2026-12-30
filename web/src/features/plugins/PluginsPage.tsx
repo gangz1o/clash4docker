@@ -68,7 +68,6 @@ export function PluginsPage() {
     <div className="space-y-4">
       <PageHeader
         title="插件商店"
-        subtitle="支持社区开发者按规范发布插件，一键安装、可视化配置、安全沙箱运行与多仓库联盟订阅"
         actions={
           <>
             <Button size="sm" variant="secondary" onClick={() => setReposOpen(true)}>
@@ -203,7 +202,7 @@ export function PluginsPage() {
         title="卸载此插件？"
         description={
           confirmUninstall
-            ? `确定卸载「${confirmUninstall.manifest.name}」吗？该插件的本地代码、持久化数据与运行日志将被一并清除。`
+            ? `卸载「${confirmUninstall.manifest.name}」并清除其数据与日志？`
             : ''
         }
         confirmText="确认卸载"

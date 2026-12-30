@@ -29,6 +29,8 @@ services:
 
     # 透明网关 / 旁路由必须使用 host 网络命名空间
     network_mode: host
+    # 可选：若需在自定义规则中使用 PROCESS-NAME 匹配宿主机进程，取消下方注释（局域网其他设备流量仍无法按进程名匹配）
+    # pid: host
 
     cap_add:
       - NET_ADMIN

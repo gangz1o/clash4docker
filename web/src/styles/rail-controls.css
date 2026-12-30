@@ -4,14 +4,7 @@
     flex-direction: column;
     gap: 6px;
     width: 100%;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-  }
-
-  .rail-divider {
-    height: 1px;
-    margin: 4px 4px;
-    background: var(--line);
+    padding-top: 6px;
   }
 
   .rail-icon-wrap {
@@ -31,7 +24,7 @@
     width: 7px;
     height: 7px;
     border-radius: var(--r-pill);
-    box-shadow: 0 0 0 2px var(--canvas);
+    box-shadow: 0 0 0 2px var(--shell);
     transition: opacity 0.14s var(--ease);
   }
   .rail-icon-dot.is-ok { background: var(--st-ok-dot); }
@@ -46,13 +39,14 @@
 
   .rail-control-btn {
     position: relative;
+    border: 0;
   }
   .rail-control-btn:disabled {
     opacity: 0.6;
     cursor: wait;
   }
 
-  /* Semantic icon tint in both collapsed & expanded states (clean monochrome row) */
+  /* Semantic icon tint in both collapsed & expanded states */
   .rail-control-btn.is-on .rail-icon-wrap { color: var(--st-ok-tx); }
   .rail-control-btn.is-warn .rail-icon-wrap { color: var(--st-warn-tx); }
   .rail-control-btn.is-err .rail-icon-wrap { color: var(--st-err-tx); }
@@ -83,15 +77,8 @@
     color: var(--ink);
   }
   .is-rail-expanded .rail-control-btn:hover:not(:disabled) {
-    background: var(--well);
+    background: var(--well-hover);
     color: var(--ink);
-  }
-
-  .rail-core-btn {
-    transition: background 0.14s var(--ease), color 0.14s var(--ease), height 0.16s var(--ease);
-  }
-  .is-rail-expanded .rail-core-btn {
-    height: 44px;
   }
 
   .rail-trailing {
@@ -109,7 +96,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .rail-icon-dot,
-  .rail-core-btn,
   .rail-trailing {
     transition: none !important;
   }

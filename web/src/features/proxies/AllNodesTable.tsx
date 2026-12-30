@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { AllNodesMobileList, type UnifiedNodeRow } from '@/features/proxies/AllNodesMobileList';
+import { CHAIN_INTERNAL_PREFIX } from '@/features/proxies/proxyTestOpts';
 import { protocolBadgeTone, protocolLabel, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -26,6 +27,7 @@ interface AllNodesTableProps {
   canEdit: boolean;
   onTestNode: (name: string) => void;
   onEdit: (item: ProxyItemSummary) => void;
+  onEditChain?: (chainId: string) => void;
   onRestoreDeleted: (name: string) => void;
 }
 
@@ -39,6 +41,7 @@ export function AllNodesTable({
   canEdit,
   onTestNode,
   onEdit,
+  onEditChain,
   onRestoreDeleted,
 }: AllNodesTableProps) {
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
@@ -47,6 +50,7 @@ export function AllNodesTable({
   const rows = useMemo<UnifiedNodeRow[]>(() => {
     const map = new Map<string, UnifiedNodeRow>();
     for (const p of proxies) {
+      if (p.chainRole === 'internal') continue;
       const rt = allProxies[p.name];
       map.set(p.name, {
         name: p.name,
@@ -54,12 +58,14 @@ export function AllNodesTable({
         server: p.server,
         port: p.port,
         udp: rt?.udp,
-        source: p.customized ? 'custom' : 'config',
-        editable: p,
+        source: p.chainRole === 'exit' ? 'chain' : p.customized ? 'custom' : 'config',
+        chainId: p.chainId,
+        editable: p.chainRole === 'exit' ? undefined : p,
         runtime: rt,
       });
     }
     for (const rt of Object.values(allProxies)) {
+      if (rt.name.startsWith(CHAIN_INTERNAL_PREFIX)) continue;
       if (map.has(rt.name) || SKIP_NAMES.has(rt.name) || SKIP_TYPES.has(rt.type)) continue;
       if (Array.isArray(rt.all) && rt.all.length > 0) continue;
       map.set(rt.name, { name: rt.name, type: rt.type, server: '', port: 0, udp: rt.udp, source: 'runtime', runtime: rt });
@@ -76,8 +82,8 @@ export function AllNodesTable({
   if (filtered.length === 0 && deletedProxies.length === 0) {
     return (
       <EmptyState
-        title="没有匹配的节点"
-        description="未找到符合搜索条件的节点，可清空搜索词或点击右上角「新增节点」。"
+        title="无匹配节点"
+        description="清空搜索词或点击右上角新增节点"
       />
     );
   }
@@ -87,7 +93,7 @@ export function AllNodesTable({
 
   return (
     <div className="space-y-3">
-      <Card className="p-0 overflow-hidden">
+      <Card className="p-3 sm:p-4">
         <AllNodesMobileList
           rows={visibleRows}
           totalCount={filtered.length}
@@ -96,15 +102,16 @@ export function AllNodesTable({
           canEdit={canEdit}
           onTestNode={onTestNode}
           onEdit={onEdit}
+          onEditChain={onEditChain}
         />
         <Table wrapperClassName="hidden md:block">
           <TableHeader>
             <TableRow>
-              <TableHead>节点名称（{filtered.length}）</TableHead>
+              <TableHead>节点（{filtered.length}）</TableHead>
               <TableHead>协议</TableHead>
-              <TableHead>服务器与端口</TableHead>
+              <TableHead>地址</TableHead>
               <TableHead>延迟</TableHead>
-              <TableHead>状态</TableHead>
+              <TableHead>来源</TableHead>
               {canEdit ? <TableHead className="text-right">操作</TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -133,23 +140,30 @@ export function AllNodesTable({
                     <DelayPill delay={d} testing={isTesting} tooltip={false} onClick={() => onTestNode(item.name)} />
                   </TableCell>
                   <TableCell>
-                    {item.source === 'custom' ? (
-                      <Badge variant="tag" size="xs" tone="ai">已自定义</Badge>
+                    {item.source === 'chain' ? (
+                      <Badge variant="tag" size="xs" tone="brand">链式</Badge>
+                    ) : item.source === 'custom' ? (
+                      <Badge variant="tag" size="xs" tone="ai">自定义</Badge>
                     ) : item.source === 'runtime' ? (
-                      <Badge variant="tag" size="xs" tone="info">Provider / 运行态</Badge>
+                      <Badge variant="tag" size="xs" tone="info">运行态</Badge>
                     ) : (
-                      <Badge variant="tag" size="xs" tone="ok">订阅默认</Badge>
+                      <Badge variant="tag" size="xs" tone="ok">订阅</Badge>
                     )}
                   </TableCell>
                   {canEdit ? (
                     <TableCell className="text-right">
-                      {item.editable ? (
+                      {item.chainId && onEditChain ? (
+                        <Button size="sm" variant="ghost" onClick={() => onEditChain(item.chainId!)}>
+                          <Pencil className="w-3.5 h-3.5" />
+                          编辑链路
+                        </Button>
+                      ) : item.editable ? (
                         <Button size="sm" variant="ghost" onClick={() => onEdit(item.editable!)}>
                           <Pencil className="w-3.5 h-3.5" />
                           编辑
                         </Button>
                       ) : (
-                        <span className="text-2xs text-quiet">外部托管</span>
+                        <span className="text-2xs text-quiet">外部</span>
                       )}
                     </TableCell>
                   ) : null}
@@ -159,18 +173,18 @@ export function AllNodesTable({
           </TableBody>
         </Table>
         {remaining > 0 ? (
-          <div className="px-4 py-3 border-t border-line flex items-center justify-center gap-2">
+          <div className="mt-3 pt-1 flex items-center justify-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}>
-              加载更多（剩余 {remaining} 个）
+              加载更多（{remaining}）
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(filtered.length)}>显示全部</Button>
+            <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(filtered.length)}>全部</Button>
           </div>
         ) : null}
       </Card>
 
       {canEdit && deletedProxies.length > 0 ? (
         <Card className="p-4">
-          <div className="text-xs font-medium text-ink-2 mb-2">已隐藏 / 删除的订阅节点（可随时恢复）</div>
+          <div className="text-xs font-medium text-ink-2 mb-2.5">已删除的节点</div>
           <div className="flex flex-wrap gap-2">
             {deletedProxies.map((name) => (
               <Button key={name} size="sm" variant="secondary" onClick={() => onRestoreDeleted(name)}>

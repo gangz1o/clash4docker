@@ -88,7 +88,6 @@ export function RuleProvidersCard({
     <Card className="space-y-3.5">
       <CardHeader
         title={`规则集（${providers.length}）`}
-        description="点击任意规则集查看与检索内部明细；输入域名或 IP 回车可跨规则集反查"
         actions={
           <Button size="sm" disabled={updatingAll || Boolean(busyProvider)} onClick={() => void onUpdateAll()}>
             <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
@@ -110,7 +109,7 @@ export function RuleProvidersCard({
               setQuery(next);
               if (!next.trim()) setContentResult(null);
             }}
-            placeholder="筛选规则集名称，或输入域名/IP回车搜内容..."
+            placeholder="筛选规则集，或回车搜内容..."
             aria-label="筛选规则集"
             wrapperClassName="flex-1 min-w-0"
           />
@@ -156,8 +155,7 @@ export function RuleProvidersCard({
 
       {filteredProviders.length === 0 ? (
         <div className="py-6 text-center text-sm text-quiet">
-          没有匹配「{query}」的规则集名称
-          {isLocalBackend ? '，可点击上方「搜内容」在规则集内部检索域名或 IP' : ''}
+          无匹配规则集「{query}」{isLocalBackend ? '，可点击「搜内容」反查' : ''}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
@@ -176,7 +174,7 @@ export function RuleProvidersCard({
                     onInspect(p);
                   }
                 }}
-                className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-card border border-line bg-card hover:bg-shell hover:border-line-strong transition-colors cursor-pointer group"
+                className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 transition-colors cursor-pointer group"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -202,7 +200,8 @@ export function RuleProvidersCard({
                       e.stopPropagation();
                       void onUpdateProvider(p.name);
                     }}
-                    title="更新此规则集"
+                    aria-label="更新规则集"
+                    tooltip="更新"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
                     <span className="hidden sm:inline">更新</span>

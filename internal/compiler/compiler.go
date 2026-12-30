@@ -29,11 +29,14 @@ type Options struct {
 	ConfigDir           string
 	SafePaths           string
 	SkipMihomoTest      bool
+	BeforeMihomoTest    func(ctx context.Context, renderedYAML []byte) error
 	EnableProbeListener bool
 	ProbePort           int
 	ProfileName         string               // Passed as 2nd argument to JS override script main(config, profileName)
 	ScriptTimeout       time.Duration        // Optional per-script execution timeout (defaults to 5s)
 	PluginCompileHooks  []PluginCompileEntry // Enabled compile-capable plugins executed before custom JS scripts
+	ProfileNodeLoader   ProfileNodeLoader    // Resolves nodes referenced from other profiles in ProxyChains
+	StrictChains        bool                 // Fail compilation on invalid chain hops (true during chain edits)
 	// Optional host-managed transparent gateway constraints (used by OpenWrt / Merlin plugins).
 	ProxyMode              string // "" | "off" | "tun" | "tproxy" | "redir" | "redir-tproxy"
 	RoutingMark            int    // Mihomo outbound routing-mark (e.g. 255) for iptables/nftables loop prevention
@@ -103,6 +106,11 @@ func (c *Compiler) CompileDetailed(
 	// AST has already been validated in-memory and gone out of scope before spawning `mihomo -t`,
 	// avoiding dual-peak memory pressure between the YAML AST and the validation child process.
 	if !opts.SkipMihomoTest {
+		if opts.BeforeMihomoTest != nil {
+			if err := opts.BeforeMihomoTest(ctx, rendered); err != nil {
+				return CompileResult{Meta: meta, ScriptLogs: logs}, err
+			}
+		}
 		if err := validatePrecheckedBytesWithMihomo(ctx, opts.MihomoBin, opts.ConfigDir, rendered, opts.SafePaths); err != nil {
 			return CompileResult{Meta: meta, ScriptLogs: logs}, err
 		}
@@ -150,6 +158,9 @@ func (c *Compiler) renderYAML(
 	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
+	if _, err := ApplyProxyChains(root, overrides.Chains, opts.ProfileNodeLoader, opts.StrictChains); err != nil {
+		return nil, RuntimeMeta{}, nil, err
+	}
 	if err := applySmartDefaults(root, settings.Smart); err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
@@ -169,10 +180,14 @@ func (c *Compiler) renderYAML(
 			yamlParts = append(yamlParts, extra)
 		}
 	}
+	yamlSetFindProcessMode := false
 	for _, part := range yamlParts {
 		_, overrideRoot, err := parseMappingDoc([]byte(part))
 		if err != nil {
 			return nil, RuntimeMeta{}, nil, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
+		}
+		if _, idx := findMapValue(overrideRoot, "find-process-mode"); idx >= 0 {
+			yamlSetFindProcessMode = true
 		}
 		deepMergeMapping(root, overrideRoot)
 	}
@@ -246,8 +261,15 @@ func (c *Compiler) renderYAML(
 				return nil, RuntimeMeta{}, scriptLogs, err
 			}
 		}
-		if _, idx := findMapValue(root, "find-process-mode"); idx < 0 && !hasProcessBasedRules(root) {
+		if fpmNode, idx := findMapValue(root, "find-process-mode"); idx < 0 && !hasProcessBasedRules(root) {
 			if err := setMapScalar(root, "find-process-mode", "off"); err != nil {
+				return nil, RuntimeMeta{}, scriptLogs, err
+			}
+		} else if idx >= 0 && fpmNode != nil && strings.EqualFold(strings.TrimSpace(fpmNode.Value), "off") &&
+			!yamlSetFindProcessMode && hasCustomProcessBasedRules(overrides.PrependRules) {
+			// When the user explicitly adds enabled PROCESS-*/UID custom rules while the base
+			// subscription shipped `find-process-mode: off`, upgrade to `strict` so the custom rule works.
+			if err := setMapScalar(root, "find-process-mode", "strict"); err != nil {
 				return nil, RuntimeMeta{}, scriptLogs, err
 			}
 		}
@@ -721,6 +743,54 @@ func applyIPv6(root *yaml.Node, ipv6 *bool, preserveDNSIPv6 bool) error {
 	return setMapScalar(dnsNode, "ipv6", *ipv6)
 }
 
+// hasCustomProcessBasedRules reports whether any enabled custom prepend rule uses PROCESS-* or UID.
+func hasCustomProcessBasedRules(rules []config.CustomRule) bool {
+	for _, r := range rules {
+		if !r.Enabled {
+			continue
+		}
+		upper := strings.ToUpper(strings.TrimSpace(r.Type))
+		if strings.HasPrefix(upper, "PROCESS-") || upper == "UID" {
+			return true
+		}
+	}
+	return false
+}
+
+// RuleTypeSupportsNoResolve reports whether Mihomo accepts the `no-resolve` modifier for this rule type.
+func RuleTypeSupportsNoResolve(typ string) bool {
+	switch strings.ToUpper(strings.TrimSpace(typ)) {
+	case "IP-CIDR", "IP-CIDR6", "IP-ASN", "IP-SUFFIX", "GEOIP", "RULE-SET":
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeRulePayload canonicalizes rule payloads for Mihomo (e.g. stripping an optional "AS" prefix on IP-ASN).
+func NormalizeRulePayload(typ, payload string) string {
+	p := strings.TrimSpace(payload)
+	switch strings.ToUpper(strings.TrimSpace(typ)) {
+	case "IP-ASN", "SRC-IP-ASN":
+		if len(p) > 2 && strings.EqualFold(p[:2], "AS") && isAllDigits(p[2:]) {
+			return p[2:]
+		}
+	}
+	return p
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func formatCustomRules(rules []config.CustomRule) []string {
 	out := make([]string, 0, len(rules))
 	for _, r := range rules {
@@ -728,7 +798,7 @@ func formatCustomRules(rules []config.CustomRule) []string {
 			continue
 		}
 		typ := strings.TrimSpace(r.Type)
-		payload := strings.TrimSpace(r.Payload)
+		payload := NormalizeRulePayload(typ, r.Payload)
 		target := strings.TrimSpace(r.Target)
 		if typ == "" || target == "" {
 			continue
@@ -741,7 +811,7 @@ func formatCustomRules(rules []config.CustomRule) []string {
 			continue
 		}
 		line := fmt.Sprintf("%s,%s,%s", typ, payload, target)
-		if r.NoResolve && !strings.HasSuffix(strings.ToLower(target), ",no-resolve") {
+		if r.NoResolve && RuleTypeSupportsNoResolve(typ) && !strings.HasSuffix(strings.ToLower(target), ",no-resolve") {
 			line += ",no-resolve"
 		}
 		out = append(out, line)

@@ -9,38 +9,38 @@ export interface PermissionMeta {
 
 export const PERMISSION_META: Record<string, PermissionMeta> = {
   storage: {
-    label: '本地持久化存储',
-    description: '在插件专属隔离空间内读写轻量 KV 数据（上限 256KB）',
+    label: '本地存储',
+    description: '读写插件隔离 KV（上限 256KB）',
   },
   notify: {
-    label: '发送通知告警',
-    description: '复用 Glash 已配置的通知通道推送消息',
+    label: '发送通知',
+    description: '通过已配置通知通道推送消息',
   },
   'mihomo:read': {
     label: '读取代理与延迟',
-    description: '读取节点、策略组列表及测速延迟（不含订阅链接与密钥）',
+    description: '读取节点、策略组及延迟（不含密钥）',
   },
   http: {
-    label: '公网 HTTP 请求',
-    description: '访问外部公网接口（自动屏蔽内网、回环及保留地址）',
+    label: '公网 HTTP',
+    description: '访问公网接口（屏蔽内网地址）',
   },
   proxy_http: {
-    label: '节点隔离探测',
-    description: '通过 Glash 隐藏隔离探测通道指定节点发起网络探测（如解锁检测）',
+    label: '节点探测',
+    description: '经指定节点发起隔离网络探测',
   },
   'http:lan': {
-    label: '局域网 HTTP 请求',
-    description: '允许访问局域网或本机内网服务（如内网 Webhook / HomeAssistant）',
+    label: '局域网 HTTP',
+    description: '访问局域网或本机内网服务',
     highRisk: true,
   },
   'mihomo:select': {
     label: '切换策略组节点',
-    description: '允许自动修改 Mihomo 策略组当前选中的代理节点',
+    description: '自动修改策略组选中节点',
     highRisk: true,
   },
   'config:add_proxies': {
-    label: '注入新代理节点',
-    description: '允许在编译配置时新增外部代理节点或 proxy-provider',
+    label: '注入代理节点',
+    description: '编译配置时新增节点或 provider',
     highRisk: true,
   },
 };

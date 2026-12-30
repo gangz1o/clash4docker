@@ -1,5 +1,5 @@
-import { FolderPlus, Plus, RefreshCw, RotateCcw } from 'lucide-react';
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { FolderPlus, Link2, Plus, RefreshCw, RotateCcw } from 'lucide-react';
+import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -7,22 +7,25 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useAppSession } from '@/context/AppSessionContext';
 import { AllNodesTable } from '@/features/proxies/AllNodesTable';
 import { AutoSwitchPanel } from '@/features/proxies/AutoSwitchPanel';
+import { ChainsPanel } from '@/features/proxies/ChainsPanel';
 import { GroupEditorDrawer } from '@/features/proxies/GroupEditorDrawer';
 import { NodeEditorDrawer } from '@/features/proxies/NodeEditorDrawer';
 import { ProxiesToolbar, type ProxiesViewMode } from '@/features/proxies/ProxiesToolbar';
-import { ProxyGroupCard } from '@/features/proxies/ProxyGroupCard';
+import { ProxyGroupList } from '@/features/proxies/ProxyGroupList';
 import { ProxyProvidersPanel } from '@/features/proxies/ProxyProvidersPanel';
-import { loadExpandedMap, saveExpandedMap } from '@/features/proxies/proxyTestOpts';
+import {
+  loadExpandedMap, loadGroupColumns, saveExpandedMap, saveGroupColumns, type GroupColumns,
+} from '@/features/proxies/proxyTestOpts';
 import { useProxiesData } from '@/features/proxies/useProxiesData';
+import type { ProxyChain } from '@/types/chains';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
 
-const LOCAL_VIEW_OPTIONS: { value: ProxiesViewMode; label: string }[] = [
-  { value: 'groups', label: '策略组视图' },
-  { value: 'nodes', label: '全部节点' },
-  { value: 'autoswitch', label: '智能选路' },
-];
+const LazyChainEditorDrawer = lazy(() =>
+  import('@/features/proxies/ChainEditorDrawer').then((m) => ({ default: m.ChainEditorDrawer })),
+);
+
 const REMOTE_VIEW_OPTIONS: { value: ProxiesViewMode; label: string }[] = [
-  { value: 'groups', label: '策略组视图' },
+  { value: 'groups', label: '策略组' },
   { value: 'nodes', label: '全部节点' },
 ];
 
@@ -33,9 +36,12 @@ export function ProxiesPage() {
   const deferredSearch = useDeferredValue(search);
   const [sortByDelay, setSortByDelay] = useState(false);
   const [hideTimeout, setHideTimeout] = useState(false);
+  const [groupColumns, setGroupColumns] = useState<GroupColumns>(loadGroupColumns);
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(loadExpandedMap);
   const [nodeDrawer, setNodeDrawer] = useState<{ open: boolean; item: ProxyItemSummary | null }>({ open: false, item: null });
   const [groupDrawer, setGroupDrawer] = useState<{ open: boolean; item: GroupItemSummary | null }>({ open: false, item: null });
+  const [chainDrawer, setChainDrawer] = useState<{ open: boolean; item: ProxyChain | null; mounted?: boolean }>({ open: false, item: null });
+  const openChainDrawer = useCallback((item: ProxyChain | null) => setChainDrawer({ open: true, item, mounted: true }), []);
 
   const isLocal = activeBackendId === 'local';
   const canEdit = isLocal && !overview?.readOnly;
@@ -48,8 +54,17 @@ export function ProxiesPage() {
     return map;
   }, [data.groups]);
 
-  const viewOptions = isLocal ? LOCAL_VIEW_OPTIONS : REMOTE_VIEW_OPTIONS;
-  const effectiveView: ProxiesViewMode = !isLocal && view === 'autoswitch' ? 'groups' : view;
+  const localViewOptions = useMemo<{ value: ProxiesViewMode; label: string }[]>(
+    () => [
+      { value: 'groups', label: '策略组' },
+      { value: 'nodes', label: '全部节点' },
+      { value: 'chains', label: data.chains.length > 0 ? `链式代理 (${data.chains.length})` : '链式代理' },
+      { value: 'autoswitch', label: '智能选路' },
+    ],
+    [data.chains.length],
+  );
+  const viewOptions = isLocal ? localViewOptions : REMOTE_VIEW_OPTIONS;
+  const effectiveView: ProxiesViewMode = !isLocal && (view === 'autoswitch' || view === 'chains') ? 'groups' : view;
 
   const isGroupExpanded = useCallback(
     (name: string, idx: number) => {
@@ -86,33 +101,69 @@ export function ProxiesPage() {
     saveExpandedMap(next);
   }, [allExpanded, data.groups]);
 
+  const handleToggleGroupColumns = useCallback(() => {
+    setGroupColumns((prev) => {
+      const next: GroupColumns = prev === 2 ? 1 : 2;
+      saveGroupColumns(next);
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     if (data.isGlobalMode) {
       setExpandedMap((prev) => (prev.GLOBAL === true ? prev : { ...prev, GLOBAL: true }));
     }
   }, [data.isGlobalMode]);
 
-  const handleEditNode = useCallback((item: ProxyItemSummary) => setNodeDrawer({ open: true, item }), []);
+  const handleEditChainById = useCallback((chainId: string) => {
+    const found = data.chains.find((c) => c.chain.id === chainId);
+    if (found) openChainDrawer(found.chain);
+  }, [data.chains, openChainDrawer]);
+
+  const handleEditNode = useCallback((item: ProxyItemSummary) => {
+    if (item.chainId) { handleEditChainById(item.chainId); return; }
+    setNodeDrawer({ open: true, item });
+  }, [handleEditChainById]);
+
+  const handleEditGroup = useCallback((item: GroupItemSummary) => {
+    setGroupDrawer({ open: true, item });
+  }, []);
+
   const emptyEditMap = useMemo<Record<string, ProxyItemSummary>>(() => ({}), []);
+  const visibleNodeCount = useMemo(
+    () => data.inventory.proxies.filter((p) => p.chainRole !== 'internal').length,
+    [data.inventory.proxies],
+  );
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="代理与节点"
-        subtitle={`${data.groups.length} 个策略组 · ${data.inventory.proxies.length} 个已配置节点 · 点击任意图标可浏览更换，支持在线编辑并热重载`}
+        title="代理节点"
+        subtitle={`${visibleNodeCount} 节点 · ${data.groups.length} 策略组${data.chains.length > 0 ? ` · ${data.chains.length} 链路` : ''}`}
         actions={
           <>
             {canEdit ? (
-              <>
-                <Button size="sm" variant="primary" onClick={() => setNodeDrawer({ open: true, item: null })}>
-                  <Plus className="w-3.5 h-3.5" />
-                  新增节点
+              effectiveView === 'chains' ? (
+                <Button size="sm" variant="primary" onClick={() => openChainDrawer(null)}>
+                  <Link2 className="w-3.5 h-3.5" />
+                  新增链路
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => setGroupDrawer({ open: true, item: null })}>
-                  <FolderPlus className="w-3.5 h-3.5" />
-                  新增策略组
-                </Button>
-              </>
+              ) : (
+                <>
+                  <Button size="sm" variant="primary" onClick={() => setNodeDrawer({ open: true, item: null })}>
+                    <Plus className="w-3.5 h-3.5" />
+                    新增节点
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => openChainDrawer(null)}>
+                    <Link2 className="w-3.5 h-3.5" />
+                    链式代理
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => setGroupDrawer({ open: true, item: null })}>
+                    <FolderPlus className="w-3.5 h-3.5" />
+                    新增组
+                  </Button>
+                </>
+              )
             ) : null}
             <Button size="sm" variant="secondary" onClick={() => void data.loadData()} disabled={data.loading}>
               <RefreshCw className={`w-3.5 h-3.5 ${data.loading ? 'animate-spin' : ''}`} />
@@ -123,81 +174,56 @@ export function ProxiesPage() {
       />
 
       <ProxiesToolbar
-        viewOptions={viewOptions}
-        effectiveView={effectiveView}
-        onChangeView={setView}
-        search={search}
-        onChangeSearch={setSearch}
-        sortByDelay={sortByDelay}
-        onToggleSort={() => setSortByDelay((v) => !v)}
-        hideTimeout={hideTimeout}
-        onToggleHideTimeout={() => setHideTimeout((v) => !v)}
-        allExpanded={allExpanded}
-        onToggleExpandAll={handleToggleExpandAll}
-        testingAll={data.testingAll}
-        onTestAllGroups={() => void data.testAllGroups(data.groups.map((g) => g.name))}
-        testOpts={data.testOpts}
-        onChangeTestOpts={data.setTestOpts}
+        viewOptions={viewOptions} effectiveView={effectiveView} onChangeView={setView}
+        search={search} onChangeSearch={setSearch} sortByDelay={sortByDelay} onToggleSort={() => setSortByDelay((v) => !v)}
+        hideTimeout={hideTimeout} onToggleHideTimeout={() => setHideTimeout((v) => !v)}
+        allExpanded={allExpanded} onToggleExpandAll={handleToggleExpandAll}
+        groupColumns={groupColumns} onToggleGroupColumns={handleToggleGroupColumns}
+        testingAll={data.testingAll} onTestAllGroups={() => void data.testAllGroups(data.groups.map((g) => g.name))}
+        testOpts={data.testOpts} onChangeTestOpts={data.setTestOpts}
       />
 
       {effectiveView === 'autoswitch' ? (
         <AutoSwitchPanel
-          backendId={activeBackendId}
-          selectorGroups={selectorGroups}
-          groupMembersMap={groupMembersMap}
-          readOnly={Boolean(overview?.readOnly)}
-          onSwitched={data.loadData}
+          backendId={activeBackendId} selectorGroups={selectorGroups} groupMembersMap={groupMembersMap}
+          readOnly={Boolean(overview?.readOnly)} onSwitched={data.loadData}
+        />
+      ) : effectiveView === 'chains' ? (
+        <ChainsPanel
+          chains={data.chains} allProxies={data.proxies} delays={data.delays} testingNodes={data.testingNodes}
+          canEdit={canEdit} onCreate={() => openChainDrawer(null)}
+          onEdit={(chain) => openChainDrawer(chain)}
+          onTestNode={(name) => void data.testNode(name)} onUpdated={data.applyChainsResult}
         />
       ) : effectiveView === 'nodes' ? (
         <AllNodesTable
-          proxies={data.inventory.proxies}
-          allProxies={data.proxies}
-          delays={data.delays}
-          testingNodes={data.testingNodes}
-          deletedProxies={data.inventory.deletedProxies}
-          search={deferredSearch}
-          canEdit={canEdit}
-          onTestNode={(name) => void data.testNode(name)}
-          onEdit={handleEditNode}
+          proxies={data.inventory.proxies} allProxies={data.proxies} delays={data.delays}
+          testingNodes={data.testingNodes} deletedProxies={data.inventory.deletedProxies}
+          search={deferredSearch} canEdit={canEdit} onTestNode={(name) => void data.testNode(name)}
+          onEdit={handleEditNode} onEditChain={handleEditChainById}
           onRestoreDeleted={(name) => void data.restoreDeletedProxy(name)}
         />
       ) : (
         <>
           {!data.loading && data.groups.length === 0 ? (
-            <EmptyState title="暂无可用代理组" description="请确认已加载包含 proxy-groups 的有效配置。" />
+            <EmptyState title="暂无策略组" description="当前配置未包含 proxy-groups" />
           ) : null}
-          <div className="space-y-3">
-            {data.groups.map((group, idx) => {
-              const gMeta = data.editableGroupMap[group.name];
-              return (
-                <ProxyGroupCard
-                  key={group.name}
-                  group={group}
-                  allProxies={data.proxies}
-                  editableProxyMap={canEdit ? data.editableProxyMap : emptyEditMap}
-                  customized={gMeta?.customized}
-                  isGlobalActive={group.name === 'GLOBAL' && data.isGlobalMode}
-                  expanded={isGroupExpanded(group.name, idx)}
-                  onToggleExpand={handleToggleExpand}
-                  delays={data.delays}
-                  testingNodes={data.testingNodes}
-                  testingGroup={Boolean(data.testingGroups[group.name])}
-                  search={deferredSearch}
-                  sortByDelay={sortByDelay}
-                  hideTimeout={hideTimeout}
-                  onSelectNode={data.selectNode}
-                  onTestNode={data.testNode}
-                  onTestGroup={data.testGroup}
-                  onEditGroup={canEdit && gMeta ? () => setGroupDrawer({ open: true, item: gMeta }) : undefined}
-                  onEditNode={canEdit ? handleEditNode : undefined}
-                />
-              );
-            })}
-          </div>
+          <ProxyGroupList
+            groups={data.groups} allProxies={data.proxies}
+            editableGroupMap={data.editableGroupMap}
+            editableProxyMap={canEdit ? data.editableProxyMap : emptyEditMap}
+            canEdit={canEdit} isGlobalMode={data.isGlobalMode} columns={groupColumns}
+            isGroupExpanded={isGroupExpanded} onToggleExpand={handleToggleExpand}
+            delays={data.delays} testingNodes={data.testingNodes} testingGroups={data.testingGroups}
+            search={deferredSearch} sortByDelay={sortByDelay} hideTimeout={hideTimeout}
+            onSelectNode={data.selectNode} onTestNode={data.testNode} onTestGroup={data.testGroup}
+            onEditGroup={canEdit ? handleEditGroup : undefined}
+            onEditNode={canEdit ? handleEditNode : undefined}
+          />
 
           {canEdit && data.inventory.deletedGroups.length > 0 ? (
             <Card className="p-4">
-              <div className="text-xs font-medium text-ink-2 mb-2">已隐藏 / 删除的订阅策略组（可随时恢复）</div>
+              <div className="text-xs font-medium text-ink-2 mb-2.5">已删除的策略组</div>
               <div className="flex flex-wrap gap-2">
                 {data.inventory.deletedGroups.map((name) => (
                   <Button key={name} size="sm" variant="secondary" onClick={() => void data.restoreDeletedGroup(name)}>
@@ -213,20 +239,16 @@ export function ProxiesPage() {
         </>
       )}
 
-      <NodeEditorDrawer
-        open={nodeDrawer.open}
-        editing={nodeDrawer.item}
-        groups={data.inventory.groups}
-        onClose={() => setNodeDrawer({ open: false, item: null })}
-        onUpdated={data.applyInventory}
-      />
-      <GroupEditorDrawer
-        open={groupDrawer.open}
-        editing={groupDrawer.item}
-        availableMembers={data.availableMembers}
-        onClose={() => setGroupDrawer({ open: false, item: null })}
-        onUpdated={data.applyInventory}
-      />
+      <NodeEditorDrawer open={nodeDrawer.open} editing={nodeDrawer.item} groups={data.inventory.groups} onClose={() => setNodeDrawer({ open: false, item: null })} onUpdated={data.applyInventory} />
+      <GroupEditorDrawer open={groupDrawer.open} editing={groupDrawer.item} availableMembers={data.availableMembers} onClose={() => setGroupDrawer({ open: false, item: null })} onUpdated={data.applyInventory} />
+      {chainDrawer.mounted ? (
+        <Suspense fallback={null}>
+          <LazyChainEditorDrawer
+            open={chainDrawer.open} editing={chainDrawer.item} groups={data.inventory.groups} nodes={data.inventory.proxies}
+            onClose={() => setChainDrawer((prev) => ({ ...prev, open: false, item: null }))} onSaved={data.applyChainsResult}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

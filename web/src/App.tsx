@@ -30,7 +30,7 @@ const ActivityPage = lazy(() => import('@/features/activity/ActivityPage').then(
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
 
 const VALID_SECTIONS = new Set<NavSection>(['overview', 'proxies', 'profiles', 'rules', 'plugins', 'activity', 'settings']);
-const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'dns', 'tun', 'sniffer', 'notify', 'security', 'maintenance']);
+const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'dns', 'tun', 'sniffer', 'notify', 'mcp', 'security', 'maintenance']);
 
 function parseHashRoute(): { section: NavSection; settingsTab: SettingsTab } {
   const clean = window.location.hash.replace(/^#\/?/, '').trim();
@@ -134,18 +134,18 @@ function ConsoleRouter() {
       <div className="min-h-dvh flex items-center justify-center p-4 bg-shell">
         <Card className="w-full max-w-md p-6 space-y-4">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-md bg-st-err-bg text-st-err-tx border border-st-err-bd grid place-items-center shrink-0">
+            <span className="w-10 h-10 rounded-card bg-st-err-bg text-st-err-tx grid place-items-center shrink-0">
               <AlertTriangle className="w-5 h-5" />
             </span>
             <div className="min-w-0">
               <h1 className="text-md font-semibold text-ink m-0">无法连接到 glash 控制面</h1>
               <p className="text-xs text-quiet mt-0.5 mb-0">
-                服务可能正在重启、网络波动或反向代理尚未就绪
+                服务可能正在重启或网络暂不可达
               </p>
             </div>
           </div>
           {initError ? (
-            <div className="text-xs mono px-3 py-2 rounded-sm bg-well text-st-err-tx break-words">
+            <div className="text-xs mono px-3.5 py-2.5 rounded-card bg-well text-st-err-tx break-words">
               {initError}
             </div>
           ) : null}
@@ -206,7 +206,7 @@ function ConsoleRouter() {
       <ConfirmDialog
         open={pendingNav !== null}
         title="离开当前设置页？"
-        description="持久化设置存在尚未保存的更改，确定放弃并离开吗？"
+        description="未保存的设置更改将会丢失，确定离开吗？"
         confirmText="放弃并离开"
         cancelText="留在当前页"
         tone="warn"

@@ -12,27 +12,9 @@
   .status-dot.is-ai { background: var(--st-ai-dot); }
   .status-dot.is-mute { background: var(--faint); }
 
-  .instrument-panel {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: var(--r-panel);
-    box-shadow: var(--sh-card);
-    overflow: hidden;
-  }
-
-  .egress-hero-band {
-    background: linear-gradient(180deg, var(--hero-wash) 0%, transparent 100%);
-  }
-
-  .radar-stage-bg {
-    background:
-      radial-gradient(circle at 50% 48%, var(--hero-wash) 0%, transparent 72%),
-      var(--card);
-  }
-
   .flag-rect {
     border-radius: calc(var(--r-xs) * 0.45);
-    box-shadow: inset 0 0 0 1px var(--line-strong);
+    box-shadow: inset 0 0 0 1px var(--line);
     overflow: hidden;
     flex-shrink: 0;
     display: inline-flex;

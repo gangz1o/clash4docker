@@ -264,6 +264,22 @@ func replaceMemberAcrossOverrides(ov *config.Overrides, oldName, newName string)
 		}
 		ov.GroupMemberRemovals[gName] = next
 	}
+	for i := range ov.Chains {
+		if ov.Chains[i].Entry.Mode == config.ChainHopExisting && ov.Chains[i].Entry.Target == oldName {
+			ov.Chains[i].Entry.Target = newName
+		}
+		if ov.Chains[i].Relay.Mode == config.ChainHopExisting && ov.Chains[i].Relay.Target == oldName {
+			ov.Chains[i].Relay.Target = newName
+		}
+		if ov.Chains[i].Exit.Mode == config.ChainHopExisting && ov.Chains[i].Exit.Target == oldName {
+			ov.Chains[i].Exit.Target = newName
+		}
+		for gi, g := range ov.Chains[i].AddToGroups {
+			if g == oldName {
+				ov.Chains[i].AddToGroups[gi] = newName
+			}
+		}
+	}
 }
 
 func removeMemberFromIncrementalMaps(ov *config.Overrides, member string) {

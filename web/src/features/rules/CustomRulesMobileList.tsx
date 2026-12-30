@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select } from '@/components/ui/Field';
+import { useToast } from '@/context/ToastContext';
 import { NO_RESOLVE_TYPES, RULE_TYPES } from '@/features/rules/customRuleHelpers';
+import { getRulePayloadPlaceholder, normalizeRulePayload, validateRulePayload } from '@/features/rules/customRuleMeta';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
 import type { CustomRule } from '@/types/glash';
 
@@ -30,6 +32,7 @@ function CustomRuleMobileCard({
   onUpdate,
   onRemove,
 }: CustomRuleMobileCardProps) {
+  const { push } = useToast();
   const [editing, setEditing] = useState(false);
   const [type, setType] = useState(rule.type);
   const [payload, setPayload] = useState(rule.payload);
@@ -49,11 +52,24 @@ function CustomRuleMobileCard({
   };
 
   const commitEdit = () => {
-    if (!payload.trim() || !target.trim()) return;
+    const normalizedPayload = normalizeRulePayload(type, payload);
+    if (!normalizedPayload) {
+      push('warn', '匹配内容不能为空');
+      return;
+    }
+    const payloadErr = validateRulePayload(type, normalizedPayload);
+    if (payloadErr) {
+      push('warn', payloadErr);
+      return;
+    }
+    if (!target.trim()) {
+      push('warn', '请输入或选择目标策略');
+      return;
+    }
     onUpdate({
       ...rule,
       type,
-      payload: payload.trim(),
+      payload: normalizedPayload,
       target: target.trim(),
       noResolve: NO_RESOLVE_TYPES.has(type) ? noResolve : false,
       comment: comment.trim(),
@@ -63,14 +79,14 @@ function CustomRuleMobileCard({
 
   if (editing) {
     return (
-      <div className="p-3 rounded-card bg-well border border-brand-bd space-y-2.5">
+      <div className="p-3.5 rounded-card bg-well ring-1 ring-brand/40 space-y-2.5">
         <Select variant="compact" value={type} onChange={(e) => setType(e.target.value)}>
           {!RULE_TYPES.includes(type) ? <option value={type}>{type}</option> : null}
           {RULE_TYPES.map((t) => (
             <option key={t} value={t}>{t}</option>
           ))}
         </Select>
-        <Input value={payload} onChange={(e) => setPayload(e.target.value)} className="h-9 text-xs mono" placeholder="匹配值" />
+        <Input value={payload} onChange={(e) => setPayload(e.target.value)} className="h-9 text-xs mono" placeholder={getRulePayloadPlaceholder(type)} />
         {customTarget ? (
           <Input value={target} onChange={(e) => setTarget(e.target.value)} className="h-9 text-xs" placeholder="自定义策略名" />
         ) : (
@@ -117,7 +133,7 @@ function CustomRuleMobileCard({
   }
 
   return (
-    <div className="p-3 rounded-card border border-line bg-card space-y-2">
+    <div className="p-3.5 rounded-card bg-well space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-1.5 flex-wrap">
           <Badge variant="pill" size="xs" dot tone={rule.enabled ? 'ok' : 'mute'} disabled={readOnly} onClick={onToggle}>
@@ -133,7 +149,7 @@ function CustomRuleMobileCard({
       <div className="mono text-xs text-ink break-all">{rule.payload}</div>
       {rule.comment ? <div className="text-xs text-ink-2">{rule.comment}</div> : null}
       {!readOnly ? (
-        <div className="flex items-center justify-end gap-1 pt-1.5 border-t border-line">
+        <div className="flex items-center justify-end gap-1 pt-0.5">
           <Button size="icon-xs" variant="ghost" disabled={index === 0} onClick={() => onMove(-1)} aria-label="上移规则">
             <ArrowUp className="w-3.5 h-3.5" />
           </Button>

@@ -59,11 +59,11 @@ export function Popover({
           <Dialog.Viewport className="fixed inset-0 z-50 flex items-end justify-center">
             <Dialog.Popup
               aria-label={label}
-              className="ui-drawer-popup relative w-full max-h-[84dvh] overflow-y-auto rounded-t-panel border-t p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] outline-none"
+              className="ui-drawer-popup relative w-full max-h-[84dvh] overflow-y-auto overscroll-contain rounded-t-panel p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] outline-none"
             >
               <div className="w-9 h-1 rounded-full bg-faint mx-auto mb-3" aria-hidden="true" />
               {mobileTitle ? (
-                <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-line">
+                <div className="flex items-center justify-between gap-2 pb-2.5 mb-2">
                   <Dialog.Title className="text-sm font-semibold text-ink truncate m-0">
                     {mobileTitle}
                   </Dialog.Title>
@@ -112,7 +112,7 @@ export function Popover({
             aria-label={label}
             style={widthClass ? undefined : { width: `${width}px` }}
             className={cn(
-              'ui-popover-popup p-3.5 max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] overflow-y-auto outline-none',
+              'ui-popover-popup p-3.5 max-h-[calc(100dvh-24px)] max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain outline-none',
               widthClass,
             )}
           >

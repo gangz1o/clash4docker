@@ -145,11 +145,11 @@ export function ActiveRulesTable() {
       ) : null}
 
       <Card className="p-0 overflow-hidden">
-        <div className="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2">
+        <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="text-base font-medium text-ink tabular">
-            当前生效规则（
-            {query.trim() ? `匹配 ${matchedRules.length} / 共 ${rules.length} 条` : `共 ${rules.length} 条`}
-            {matchedRules.length > visibleRules.length ? `，当前展示前 ${visibleRules.length} 条` : ''}）
+            生效规则（
+            {query.trim() ? `${matchedRules.length} / ${rules.length}` : rules.length}
+            {matchedRules.length > visibleRules.length ? ` · 前 ${visibleRules.length} 条` : ''}）
           </div>
           <div className="flex items-center gap-2 w-full sm:w-auto">
             <SearchInput
@@ -157,7 +157,7 @@ export function ActiveRulesTable() {
               aria-label="筛选规则"
               value={query}
               onValueChange={(next) => { setQuery(next); setVisibleLimit(INITIAL_RULES_LIMIT); }}
-              placeholder="筛选类型 / 域名 / 规则集 / 策略..."
+              placeholder="筛选类型 / 域名 / 策略..."
               wrapperClassName="flex-1 sm:flex-none sm:w-60"
             />
             <Button size="icon-sm" tooltip="刷新规则" aria-label="刷新规则" onClick={() => void load()} disabled={loading}>
@@ -208,7 +208,7 @@ export function ActiveRulesTable() {
           </TableBody>
         </Table>
         {matchedRules.length > visibleRules.length ? (
-          <div className="px-4 py-3 border-t border-line flex justify-center">
+          <div className="px-4 py-3 flex justify-center">
             <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + 300)}>
               加载更多（剩余 {(matchedRules.length - visibleRules.length).toLocaleString()} 条）
             </Button>

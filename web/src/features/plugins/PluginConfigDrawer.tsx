@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { PillChip } from '@/components/ui/PillChip';
-import { Separator } from '@/components/ui/Separator';
 import { Switch } from '@/components/ui/Switch';
 import { useToast } from '@/context/ToastContext';
 import { PluginSchemaField } from '@/features/plugins/PluginSchemaField';
@@ -117,7 +116,7 @@ export function PluginConfigDrawer({
               className="mr-auto"
             >
               <FlaskConical className="w-3.5 h-3.5" />
-              {testing ? '试运行中...' : '试运行校验'}
+              {testing ? '试运行中...' : '试运行'}
             </Button>
           ) : null}
           <Button size="sm" variant="secondary" onClick={onClose} disabled={saving}>
@@ -130,32 +129,28 @@ export function PluginConfigDrawer({
             onClick={() => void handleSave()}
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? '保存中...' : '保存并生效'}
+            {saving ? '保存中...' : '保存'}
           </Button>
         </>
       }
     >
       {plugin ? (
         <div className="space-y-4">
-          <Switch
-            checked={enabled}
-            disabled={readOnly}
-            label="启用此插件"
-            description={
-              isCompile
-                ? '启用后将自动参与配置编译并热重载生效（失败自动回滚）'
-                : '启用后将按计划调度或响应通知事件'
-            }
-            onChange={(next) => {
-              setEnabled(next);
-              setDirty(true);
-            }}
-          />
-
-          <Separator />
+          <div className="rounded-card bg-well px-3.5 py-2.5">
+            <Switch
+              checked={enabled}
+              disabled={readOnly}
+              label="启用插件"
+              description={isCompile ? '参与配置编译并热重载' : '按计划或事件运行'}
+              onChange={(next) => {
+                setEnabled(next);
+                setDirty(true);
+              }}
+            />
+          </div>
 
           {(plugin.manifest.configSchema?.length ?? 0) === 0 ? (
-            <p className="text-xs text-quiet m-0">此插件无需额外参数配置，开启即可使用。</p>
+            <p className="text-xs text-quiet m-0">无需额外配置。</p>
           ) : (
             <div className="space-y-3.5">
               {plugin.manifest.configSchema!.map((field) => (
@@ -175,42 +170,39 @@ export function PluginConfigDrawer({
           )}
 
           {isCron ? (
-            <>
-              <Separator />
-              <Field label="定时调度 (Cron)" hint="留空则仅手动触发；支持标准 5 段 Cron（分 时 日 月 周）">
-                <div className="space-y-1.5">
-                  <Input
-                    value={cron}
-                    disabled={readOnly}
-                    placeholder="0 */6 * * *"
-                    onChange={(e) => {
-                      setCron(e.target.value);
-                      setDirty(true);
-                    }}
-                    className="mono"
-                  />
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {CRON_PRESETS.map((p) => (
-                      <PillChip
-                        key={p.label}
-                        active={cron.trim() === p.value}
-                        disabled={readOnly}
-                        onClick={() => {
-                          setCron(p.value);
-                          setDirty(true);
-                        }}
-                      >
-                        {p.label}
-                      </PillChip>
-                    ))}
-                  </div>
+            <Field label="定时调度 (Cron)" hint="留空则仅手动触发">
+              <div className="space-y-1.5">
+                <Input
+                  value={cron}
+                  disabled={readOnly}
+                  placeholder="0 */6 * * *"
+                  onChange={(e) => {
+                    setCron(e.target.value);
+                    setDirty(true);
+                  }}
+                  className="mono"
+                />
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {CRON_PRESETS.map((p) => (
+                    <PillChip
+                      key={p.label}
+                      active={cron.trim() === p.value}
+                      disabled={readOnly}
+                      onClick={() => {
+                        setCron(p.value);
+                        setDirty(true);
+                      }}
+                    >
+                      {p.label}
+                    </PillChip>
+                  ))}
                 </div>
-              </Field>
-            </>
+              </div>
+            </Field>
           ) : null}
 
           {(plugin.grantedPermissions?.length ?? 0) > 0 ? (
-            <div className="rounded-md border border-line bg-well p-3 space-y-1.5">
+            <div className="rounded-card bg-well p-3.5 space-y-2">
               <div className="text-xs font-medium text-ink">已授予权限</div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 {plugin.grantedPermissions!.map((perm) => (
@@ -227,18 +219,18 @@ export function PluginConfigDrawer({
           ) : null}
 
           {previewErr ? (
-            <div className="rounded-md border border-st-err-bd bg-st-err-bg text-st-err-tx p-3 text-xs break-words">
+            <div className="rounded-card bg-st-err-bg text-st-err-tx p-3 text-xs break-words">
               {previewErr}
             </div>
           ) : null}
 
           {preview ? (
-            <div className="rounded-md border border-st-ok-bd bg-st-ok-bg p-3 space-y-2">
+            <div className="rounded-card bg-st-ok-bg p-3.5 space-y-2">
               <div className="text-xs font-medium text-st-ok-tx">
-                试运行通过（输出配置 {preview.yaml.length.toLocaleString()} 字节）
+                校验通过（{preview.yaml.length.toLocaleString()} 字节）
               </div>
               {(preview.scriptLogs?.length ?? 0) > 0 ? (
-                <pre className="rounded-sm bg-canvas border border-line p-2 text-2xs mono text-ink-2 overflow-x-auto max-h-[160px] m-0">
+                <pre className="rounded-card bg-card p-2.5 text-2xs mono text-ink-2 overflow-x-auto max-h-[160px] m-0">
                   {preview.scriptLogs!.join('\n')}
                 </pre>
               ) : null}

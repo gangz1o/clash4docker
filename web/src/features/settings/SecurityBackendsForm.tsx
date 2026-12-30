@@ -37,11 +37,11 @@ export function SecurityBackendsForm({
     const cleanName = name.trim();
     const cleanUrl = url.trim();
     if (!cleanName || !cleanUrl) {
-      push('warn', '请填写实例名称与访问地址');
+      push('warn', '请填写实例名称与地址');
       return;
     }
     if (!isValidHttpUrl(cleanUrl)) {
-      push('err', '远端地址必须以 http:// 或 https:// 开头');
+      push('err', '地址需以 http:// 或 https:// 开头');
       return;
     }
     onChange({
@@ -68,7 +68,7 @@ export function SecurityBackendsForm({
       return;
     }
     if (!isValidHttpUrl(editDraft.url)) {
-      push('err', '远端地址必须以 http:// 或 https:// 开头');
+      push('err', '地址需以 http:// 或 https:// 开头');
       return;
     }
     onChange({
@@ -101,7 +101,7 @@ export function SecurityBackendsForm({
 
   const testRemote = async (b: RemoteBackend) => {
     if (savedBackendIds && !savedBackendIds.has(b.id)) {
-      push('info', '请先点击右上角「保存全部设置」，再测试该新增远端实例连接');
+      push('info', '请先保存设置后再测试连接');
       return;
     }
     setTestingId(b.id);
@@ -109,7 +109,7 @@ export function SecurityBackendsForm({
     try {
       const cfg = await mihomoApi.getConfigs(b.id);
       const ms = Math.max(1, Math.round(performance.now() - t0));
-      push('ok', `「${b.name}」连通成功（${ms}ms · ${cfg.mode || 'rule'} 模式）`);
+      push('ok', `「${b.name}」连通成功（${ms}ms · ${cfg.mode || 'rule'}）`);
     } catch (err) {
       push('err', `「${b.name}」连通失败：${err instanceof Error ? err.message : '未知错误'}`);
     } finally {
@@ -121,8 +121,7 @@ export function SecurityBackendsForm({
     <div className="space-y-4">
       <Card>
         <CardHeader
-          title="控制台与 API 访问密钥"
-          description="用于登录 glash Web 控制台，同时兼容旧版 Bearer SECRET 访问 /version、/configs 等接口；留空则免密访问"
+          title="访问密钥"
           actions={
             auth?.authEnabled ? (
               <Button size="sm" variant="secondary" onClick={() => void logout()}>
@@ -132,27 +131,24 @@ export function SecurityBackendsForm({
             ) : null
           }
         />
-        <Field label="访问密钥（Secret）">
+        <Field label="控制台密钥 (Secret)">
           <PasswordInput
             disabled={readOnly}
             value={settings.secret}
             onChange={(e) => onChange({ ...settings, secret: e.target.value })}
-            placeholder="留空则不要求登录密码"
+            placeholder="留空则免密访问"
           />
         </Field>
       </Card>
 
       <Card>
-        <CardHeader
-          title="远端 Mihomo 实例（可选）"
-          description="可在顶栏一键切换管理同局域网其他软路由或 VPS 的 Mihomo，由 glashd 统一反代，无 Mixed Content 限制"
-        />
+        <CardHeader title="远端实例" />
 
         {!readOnly ? (
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 mb-3 p-3 rounded-card bg-well">
             <div className="sm:col-span-3">
               <Input
-                placeholder="实例名称（如 客厅软路由）"
+                placeholder="实例名称"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -166,7 +162,7 @@ export function SecurityBackendsForm({
             </div>
             <div className="sm:col-span-3">
               <PasswordInput
-                placeholder="远端 Secret（可选）"
+                placeholder="Secret（可选）"
                 value={secret}
                 onChange={(e) => setSecret(e.target.value)}
               />
@@ -174,13 +170,14 @@ export function SecurityBackendsForm({
             <div className="sm:col-span-1">
               <Button variant="secondary" className="w-full" onClick={addRemote} aria-label="添加远端实例">
                 <Plus className="w-4 h-4" />
+                <span className="sm:hidden">添加远端实例</span>
               </Button>
             </div>
           </div>
         ) : null}
 
         {settings.remoteBackends.length === 0 ? (
-          <div className="text-sm text-quiet">当前仅管理本容器内置的 Mihomo 实例</div>
+          <div className="rounded-card bg-well px-3.5 py-3 text-xs text-quiet">仅管理本机 Mihomo 实例</div>
         ) : (
           <div className="space-y-2">
             {settings.remoteBackends.map((b) => (

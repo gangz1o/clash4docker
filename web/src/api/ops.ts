@@ -1,10 +1,13 @@
 import { apiRequest, apiUrl } from '@/api/http';
-import type { Overrides, Overview } from '@/types/glash';
+import type { ChainStatusItem, ProfileNodeCatalogEntry, ProxyChain } from '@/types/chains';
+import type { Inventory, Overrides, Overview } from '@/types/glash';
 import type {
   AppUpdateInfo,
   AppUpgradeResult,
   DNSQueryResult,
   DeviceAlias,
+  MCPInfoSummary,
+  MCPSettings,
   NotifyChannel,
   RuleMatchInput,
   RuleMatchResult,
@@ -18,6 +21,30 @@ export const opsApi = {
       method: 'POST',
       body: JSON.stringify({ raw }),
     }),
+
+  getProfileNodeCatalog: () =>
+    apiRequest<{ items: ProfileNodeCatalogEntry[] }>(apiUrl('api/glash/profiles/node-catalog')),
+
+  getChains: () =>
+    apiRequest<{ items: ChainStatusItem[] }>(apiUrl('api/glash/inventory/chains')),
+
+  saveChain: (chain: Partial<ProxyChain>) =>
+    apiRequest<{ items: ChainStatusItem[]; inventory: Inventory }>(
+      apiUrl('api/glash/inventory/chains'),
+      { method: 'PUT', body: JSON.stringify(chain) },
+    ),
+
+  toggleChain: (id: string, enabled: boolean) =>
+    apiRequest<{ items: ChainStatusItem[]; inventory: Inventory }>(
+      apiUrl('api/glash/inventory/chains/toggle'),
+      { method: 'POST', body: JSON.stringify({ id, enabled }) },
+    ),
+
+  deleteChain: (id: string) =>
+    apiRequest<{ items: ChainStatusItem[]; inventory: Inventory }>(
+      apiUrl('api/glash/inventory/chains'),
+      { method: 'DELETE', body: JSON.stringify({ id }) },
+    ),
 
   getScopedOverrides: (profileId = '') =>
     apiRequest<Overrides>(
@@ -81,6 +108,13 @@ export const opsApi = {
 
   triggerWatchtower: () =>
     apiRequest<AppUpgradeResult>(apiUrl('api/glash/maintenance/app/watchtower'), {
+      method: 'POST',
+    }),
+
+  getMcpInfo: () => apiRequest<MCPInfoSummary>(apiUrl('api/glash/mcp/info')),
+
+  rotateMcpToken: () =>
+    apiRequest<{ mcp: MCPSettings }>(apiUrl('api/glash/mcp/rotate-token'), {
       method: 'POST',
     }),
 };

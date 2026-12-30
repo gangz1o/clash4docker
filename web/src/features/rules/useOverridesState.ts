@@ -134,6 +134,7 @@ export function useOverridesState() {
 
   return {
     readOnly,
+    diagnostics: overview?.diagnostics,
     activeProfile,
     supportsProfileScope,
     effectiveProfileId,

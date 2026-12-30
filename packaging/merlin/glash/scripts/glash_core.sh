@@ -182,17 +182,19 @@ download_core() {
 	echo "Mihomo 内核已就绪：${ver}"
 
 	# Download GeoData files (compact mode downloads geoip.metadb only to save JFFS space).
-	local geo_list="geoip.metadb geosite.dat country.mmdb"
+	local geo_list="geoip.metadb geosite.dat country.mmdb ASN.mmdb"
 	if [ "$GEODATA_LITE" = "1" ]; then
 		geo_list="geoip.metadb"
-		echo "精简 GeoData 模式：仅下载 geoip.metadb（如需完整 geosite.dat / country.mmdb 请关闭精简模式或改用 USB 目录）"
+		echo "精简 GeoData 模式：仅下载 geoip.metadb（如需完整 geosite.dat / country.mmdb / ASN.mmdb 请关闭精简模式或改用 USB 目录）"
 	fi
 
-	local f geo_url geo_tmp
+	local f src_f geo_url geo_tmp
 	for f in $geo_list; do
+		src_f="$f"
+		[ "$f" = "ASN.mmdb" ] && src_f="GeoLite2-ASN.mmdb"
 		if [ ! -s "${GEODATA_DIR}/${f}" ] && { [ "$CORE_STORAGE" = "tmp" ] || [ ! -s "${CONFIG_DIR}/${f}" ]; }; then
 			echo "正在下载 GeoData：${f}..."
-			geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${f}"
+			geo_url="https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/${src_f}"
 			geo_tmp="${GEODATA_DIR}/${f}.tmp.$$"
 			if fetch_url "$geo_url" "$geo_tmp" "$mirror"; then
 				mv -f "$geo_tmp" "${GEODATA_DIR}/${f}"

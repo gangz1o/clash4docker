@@ -93,6 +93,10 @@ for f in geoip.metadb geosite.dat country.mmdb; do
     mv -f "${GEODATA_DIR}/${f}.tmp" "${GEODATA_DIR}/${f}"
   fi
 done
+if [[ ! -f "${GEODATA_DIR}/ASN.mmdb" ]]; then
+  curl -fsSL "$(apply_mirror "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb")" -o "${GEODATA_DIR}/ASN.mmdb.tmp"
+  mv -f "${GEODATA_DIR}/ASN.mmdb.tmp" "${GEODATA_DIR}/ASN.mmdb"
+fi
 if [[ "${VARIANT}" == "smart" && ! -f "${GEODATA_DIR}/Model.bin" ]]; then
   curl -fsSL "$(apply_mirror "https://github.com/vernesong/mihomo/releases/download/LightGBM-Model/Model.bin")" -o "${GEODATA_DIR}/Model.bin.tmp"
   mv -f "${GEODATA_DIR}/Model.bin.tmp" "${GEODATA_DIR}/Model.bin"

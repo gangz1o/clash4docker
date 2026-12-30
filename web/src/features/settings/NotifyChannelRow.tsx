@@ -5,11 +5,11 @@ import { Switch } from '@/components/ui/Switch';
 import type { NotifyChannel, NotifyChannelType } from '@/types/ops';
 
 const CHANNEL_TYPES: { value: NotifyChannelType; label: string }[] = [
-  { value: 'webhook', label: '通用 Webhook' },
+  { value: 'webhook', label: 'Webhook' },
   { value: 'telegram', label: 'Telegram Bot' },
   { value: 'bark', label: 'Bark (iOS)' },
-  { value: 'wecom', label: '企业微信机器人' },
-  { value: 'feishu', label: '飞书机器人' },
+  { value: 'wecom', label: '企业微信' },
+  { value: 'feishu', label: '飞书' },
 ];
 
 interface NotifyChannelRowProps {
@@ -30,7 +30,7 @@ export function NotifyChannelRow({
   onRemove,
 }: NotifyChannelRowProps) {
   return (
-    <div className="p-3.5 rounded-sm bg-well border border-line space-y-3">
+    <div className="p-3.5 rounded-card bg-well space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 w-full sm:w-auto">
           <Input
@@ -53,22 +53,29 @@ export function NotifyChannelRow({
             ))}
           </Select>
         </div>
-        <div className="flex items-center justify-between sm:justify-end gap-1.5 w-full sm:w-auto">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
           <Switch
             disabled={readOnly}
             checked={ch.enabled}
             onChange={(enabled) => onUpdate({ enabled })}
             label="启用"
           />
-          <Button size="sm" variant="secondary" disabled={testing} onClick={onTest}>
-            <Send className="w-3.5 h-3.5" />
-            {testing ? '发送中...' : '测试'}
-          </Button>
-          {!readOnly ? (
-            <Button size="sm" variant="ghost" onClick={onRemove}>
-              <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button size="sm" variant="secondary" disabled={testing} onClick={onTest}>
+              <Send className="w-3.5 h-3.5" />
+              {testing ? '发送中...' : '测试'}
             </Button>
-          ) : null}
+            {!readOnly ? (
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={`删除 ${ch.name || '通知通道'}`}
+                onClick={onRemove}
+              >
+                <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -76,9 +83,9 @@ export function NotifyChannelRow({
         <Field
           label={
             ch.type === 'telegram'
-              ? 'Telegram API 地址（可选反代）'
+              ? 'Telegram API（可选）'
               : ch.type === 'bark'
-                ? 'Bark 服务器 URL'
+                ? 'Bark URL'
                 : 'Webhook URL'
           }
         >

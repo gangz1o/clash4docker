@@ -19,6 +19,8 @@ export function DiagnosticsLabPanel() {
   const [ip, setIp] = useState('');
   const [port, setPort] = useState('443');
   const [srcIp, setSrcIp] = useState('');
+  const [srcPort, setSrcPort] = useState('');
+  const [processName, setProcessName] = useState('');
   const [matchBusy, setMatchBusy] = useState(false);
   const [matchRes, setMatchRes] = useState<RuleMatchResult | null>(null);
 
@@ -44,8 +46,9 @@ export function DiagnosticsLabPanel() {
         host: host.trim(),
         ip: ip.trim(),
         port: Number(port) || 0,
+        srcPort: Number(srcPort) || 0,
         srcIp: srcIp.trim(),
-        process: '',
+        process: processName.trim(),
       });
       setMatchRes(res);
     } catch (err) {
@@ -58,13 +61,10 @@ export function DiagnosticsLabPanel() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <Card>
-        <CardHeader
-          title="规则命中模拟器"
-          description="模拟当前运行配置（含内联与已缓存 RULE-SET）的分流匹配路径"
-        />
+        <CardHeader title="规则命中模拟" />
         <form onSubmit={handleMatchRule} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="目标域名 (Host)">
+            <Field label="域名 (Host)">
               <Input
                 className="mono text-xs"
                 value={host}
@@ -72,7 +72,7 @@ export function DiagnosticsLabPanel() {
                 placeholder="api.openai.com"
               />
             </Field>
-            <Field label="目标 IP（可选）">
+            <Field label="目标 IP">
               <Input
                 className="mono text-xs"
                 value={ip}
@@ -80,7 +80,7 @@ export function DiagnosticsLabPanel() {
                 placeholder="1.1.1.1"
               />
             </Field>
-            <Field label="目标端口（可选）">
+            <Field label="目标端口">
               <Input
                 type="number"
                 className="mono text-xs"
@@ -89,7 +89,7 @@ export function DiagnosticsLabPanel() {
                 placeholder="443"
               />
             </Field>
-            <Field label="局域网源 IP（可选）">
+            <Field label="源 IP">
               <Input
                 className="mono text-xs"
                 value={srcIp}
@@ -97,26 +97,43 @@ export function DiagnosticsLabPanel() {
                 placeholder="192.168.1.50"
               />
             </Field>
+            <Field label="源端口">
+              <Input
+                type="number"
+                className="mono text-xs"
+                value={srcPort}
+                onChange={(e) => setSrcPort(e.target.value)}
+                placeholder="6881"
+              />
+            </Field>
+            <Field label="进程名">
+              <Input
+                className="mono text-xs"
+                value={processName}
+                onChange={(e) => setProcessName(e.target.value)}
+                placeholder="qbittorrent"
+              />
+            </Field>
           </div>
           <Button type="submit" size="sm" variant="primary" disabled={matchBusy}>
             <Route className="w-3.5 h-3.5" />
-            {matchBusy ? '评估中...' : '模拟匹配规则'}
+            {matchBusy ? '评估中...' : '模拟匹配'}
           </Button>
         </form>
 
         {matchRes ? (
-          <div className="mt-4 p-3 rounded-sm bg-well border border-line space-y-2 text-xs">
+          <div className="mt-4 p-3.5 rounded-card bg-well space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <Badge variant="pill" size="xs" dot tone={matchRes.matched ? 'ok' : 'warn'}>
-                  {matchRes.matched ? `命中第 #${matchRes.ruleIndex} 条规则` : '未命中显式规则'}
+                  {matchRes.matched ? `命中 #${matchRes.ruleIndex}` : '未命中显式规则'}
                 </Badge>
                 {matchRes.ruleType ? (
                   <Badge variant="tag" size="xs" tone="mute">{matchRes.ruleType}</Badge>
                 ) : null}
               </div>
               {matchRes.target ? (
-                <Badge variant="pill" size="xs" tone="info">目标：{matchRes.target}</Badge>
+                <Badge variant="pill" size="xs" tone="info">{matchRes.target}</Badge>
               ) : null}
             </div>
             {matchRes.rule ? (
@@ -124,7 +141,7 @@ export function DiagnosticsLabPanel() {
             ) : null}
             {matchRes.matchedEntry ? (
               <div className="text-ink-2">
-                规则集命中条目：<span className="mono text-ink">{matchRes.matchedEntry}</span>
+                命中条目：<span className="mono text-ink">{matchRes.matchedEntry}</span>
               </div>
             ) : null}
             {matchRes.note ? <div className="text-quiet">{matchRes.note}</div> : null}
@@ -133,13 +150,10 @@ export function DiagnosticsLabPanel() {
       </Card>
 
       <Card>
-        <CardHeader
-          title="实时 DNS 查询实验室"
-          description="通过内置 Mihomo DNS 模块实时解析域名，快速验证 Fake-IP 与分流结果"
-        />
+        <CardHeader title="DNS 查询" />
         <form onSubmit={handleQueryDns} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <Field label="查询域名" className="sm:col-span-2">
+            <Field label="域名" className="sm:col-span-2">
               <Input
                 className="mono text-xs"
                 value={dnsDomain}
@@ -160,28 +174,28 @@ export function DiagnosticsLabPanel() {
           </div>
           <Button type="submit" size="sm" variant="primary" disabled={dnsBusy}>
             <Play className="w-3.5 h-3.5" />
-            {dnsBusy ? '查询中...' : '执行 DNS 查询'}
+            {dnsBusy ? '查询中...' : '查询'}
           </Button>
         </form>
 
         {dnsRes ? (
-          <div className="mt-4 p-3 rounded-sm bg-well border border-line space-y-2 text-xs">
+          <div className="mt-4 p-3.5 rounded-card bg-well space-y-2 text-xs">
             <div className="flex items-center gap-1.5 flex-wrap">
               <Globe className="w-3.5 h-3.5 text-brand-ink" />
               <Badge variant="tag" size="xs" tone="info">{dnsType}</Badge>
               <Badge variant="pill" size="xs" dot tone={dnsRes.Status === 0 ? 'ok' : 'warn'}>
                 Status: {dnsRes.Status}
               </Badge>
-              <span className="text-quiet">({dnsRes.Answer?.length ?? 0} 条记录)</span>
+              <span className="text-quiet">({dnsRes.Answer?.length ?? 0} 条)</span>
             </div>
             {dnsRes.Answer && dnsRes.Answer.length > 0 ? (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 {dnsRes.Answer.map((ans, idx) => (
                   <div
                     key={`${ans.data}-${idx}`}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xs bg-canvas border border-line mono"
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-card mono"
                   >
-                    <span className="text-ink truncate">{ans.data}</span>
+                    <span className="text-ink truncate min-w-0">{ans.data}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {ans.data.startsWith('198.18.') ? (
                         <Badge variant="tag" size="xs" tone="ai">Fake-IP</Badge>
@@ -192,7 +206,7 @@ export function DiagnosticsLabPanel() {
                 ))}
               </div>
             ) : (
-              <div className="text-quiet">无解析应答记录</div>
+              <div className="text-quiet">无记录</div>
             )}
           </div>
         ) : null}

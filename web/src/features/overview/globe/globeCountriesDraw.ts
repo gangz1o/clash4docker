@@ -37,7 +37,7 @@ export function drawCountryBase2D(
 ) {
   const rings = getCountryRings();
 
-  ctx.fillStyle = rgba(p.dotFront, p.isDark ? 0.055 : 0.05);
+  ctx.fillStyle = rgba(p.land, p.isDark ? 0.86 : 0.78);
   ctx.beginPath();
   for (let i = 0; i < rings.length; i++) {
     if (rings[i].crossesSeam2D) continue;
@@ -46,7 +46,7 @@ export function drawCountryBase2D(
   }
   ctx.fill();
 
-  ctx.strokeStyle = rgba(p.dotCoast, p.isDark ? 0.24 : 0.34);
+  ctx.strokeStyle = rgba(p.coast, p.isDark ? 0.58 : 0.48);
   ctx.lineWidth = 0.75;
   ctx.lineJoin = 'round';
   ctx.beginPath();
@@ -129,9 +129,9 @@ export function drawActiveCountries2D(
     ctx.lineWidth = lw;
     ctx.stroke(path);
   };
-  paint(paths.origin, rgba(p.ink, p.isDark ? 0.06 : 0.045), rgba(p.ink2, p.isDark ? 0.44 : 0.42), 0.95);
-  paint(paths.direct, rgba(p.direct, p.isDark ? 0.1 : 0.08), rgba(p.direct, p.isDark ? 0.48 : 0.42), 0.95);
-  paint(paths.proxy, rgba(p.brand, p.isDark ? 0.11 : 0.085), rgba(p.brand, p.isDark ? 0.54 : 0.46), 1.05);
+  paint(paths.origin, rgba(p.ink, p.isDark ? 0.08 : 0.06), rgba(p.ink2, p.isDark ? 0.48 : 0.5), 0.95);
+  paint(paths.direct, rgba(p.direct, p.isDark ? 0.14 : 0.12), rgba(p.direct, p.isDark ? 0.52 : 0.48), 0.95);
+  paint(paths.proxy, rgba(p.brand, p.isDark ? 0.16 : 0.13), rgba(p.brand, p.isDark ? 0.6 : 0.52), 1.05);
 }
 
 /**
@@ -193,8 +193,8 @@ export function drawCountryBorders3D(
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  ctx.strokeStyle = rgba(p.dotCoast, p.isDark ? 0.24 : 0.34);
-  ctx.lineWidth = 0.7;
+  ctx.strokeStyle = rgba(p.coast, p.isDark ? 0.36 : 0.44);
+  ctx.lineWidth = 0.72;
   ctx.beginPath();
   for (let i = 0; i < rings.length; i++) {
     traceRing3D(ctx, rings[i], cx, cy, radius, trig);
@@ -202,7 +202,7 @@ export function drawCountryBorders3D(
   ctx.stroke();
 
   if (originCode) {
-    ctx.strokeStyle = rgba(p.ink, p.isDark ? 0.45 : 0.42);
+    ctx.strokeStyle = rgba(p.ink, p.isDark ? 0.5 : 0.46);
     ctx.lineWidth = 1.05;
     ctx.beginPath();
     for (let i = 0; i < rings.length; i++) {
@@ -212,8 +212,8 @@ export function drawCountryBorders3D(
   }
 
   if (activeCodes.size > 0) {
-    ctx.strokeStyle = rgba(p.brand, p.isDark ? 0.56 : 0.5);
-    ctx.lineWidth = 1.05;
+    ctx.strokeStyle = rgba(p.brand, p.isDark ? 0.62 : 0.55);
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     for (let i = 0; i < rings.length; i++) {
       if (activeCodes.has(rings[i].code)) traceRing3D(ctx, rings[i], cx, cy, radius, trig);

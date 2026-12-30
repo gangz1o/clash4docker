@@ -2,8 +2,10 @@ import {
   ArrowUpDown,
   ChevronsDownUp,
   ChevronsUpDown,
+  Columns2,
   EyeOff,
   Gauge,
+  Rows3,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -11,9 +13,10 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input, SearchInput } from '@/components/ui/Field';
 import { Popover } from '@/components/ui/Popover';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import type { GroupColumns } from '@/features/proxies/proxyTestOpts';
 import type { DelayTestOptions } from '@/features/proxies/useProxiesData';
 
-export type ProxiesViewMode = 'groups' | 'nodes' | 'autoswitch';
+export type ProxiesViewMode = 'groups' | 'nodes' | 'chains' | 'autoswitch';
 
 interface ProxiesToolbarProps {
   viewOptions: { value: ProxiesViewMode; label: string }[];
@@ -27,6 +30,8 @@ interface ProxiesToolbarProps {
   onToggleHideTimeout: () => void;
   allExpanded: boolean;
   onToggleExpandAll: () => void;
+  groupColumns: GroupColumns;
+  onToggleGroupColumns: () => void;
   testingAll: boolean;
   onTestAllGroups: () => void;
   testOpts: DelayTestOptions;
@@ -45,6 +50,8 @@ export function ProxiesToolbar({
   onToggleHideTimeout,
   allExpanded,
   onToggleExpandAll,
+  groupColumns,
+  onToggleGroupColumns,
   testingAll,
   onTestAllGroups,
   testOpts,
@@ -66,14 +73,14 @@ export function ProxiesToolbar({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5">
       <SegmentedControl options={viewOptions} value={effectiveView} onChange={onChangeView} />
-      {effectiveView !== 'autoswitch' ? (
+      {effectiveView !== 'autoswitch' && effectiveView !== 'chains' ? (
         <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
           <SearchInput
             compact
             value={search}
             onValueChange={onChangeSearch}
-            placeholder="搜索节点或服务器..."
-            aria-label="搜索节点或服务器"
+            placeholder="搜索节点..."
+            aria-label="搜索节点"
             wrapperClassName="w-full sm:w-52"
           />
           {effectiveView === 'groups' ? (
@@ -100,7 +107,21 @@ export function ProxiesToolbar({
                 ) : (
                   <ChevronsUpDown className="w-3.5 h-3.5" />
                 )}
-                {allExpanded ? '全部收起' : '全部展开'}
+                {allExpanded ? '收起' : '展开'}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onToggleGroupColumns}
+                tooltip={groupColumns === 2 ? '切换为每行 1 组' : '切换为每行 2 组'}
+                className="hidden xl:inline-flex"
+              >
+                {groupColumns === 2 ? (
+                  <Columns2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Rows3 className="w-3.5 h-3.5" />
+                )}
+                {groupColumns === 2 ? '双列' : '单列'}
               </Button>
               <Button
                 size="sm"
@@ -115,8 +136,8 @@ export function ProxiesToolbar({
                 <Button
                   size="icon-sm"
                   variant={optsOpen ? 'primary' : 'ghost'}
-                  tooltip="自定义测速 URL 与超时"
-                  aria-label="自定义测速设置"
+                  tooltip="测速参数"
+                  aria-label="测速参数设置"
                   aria-expanded={optsOpen}
                   onClick={() => {
                     setDraftUrl(testOpts.url);
@@ -134,8 +155,8 @@ export function ProxiesToolbar({
                 anchorRef={optsAnchorRef}
                 align="right"
                 widthClass="w-80"
-                mobileTitle="测速参数设置"
-                ariaLabel="自定义测速 URL 与超时"
+                mobileTitle="测速设置"
+                ariaLabel="测速参数"
               >
                 <div className="space-y-3">
                   <Field label="测速 URL">
@@ -146,7 +167,7 @@ export function ProxiesToolbar({
                       placeholder="https://www.gstatic.com/generate_204"
                     />
                   </Field>
-                  <Field label="超时阈值 (ms)">
+                  <Field label="超时 (ms)">
                     <Input
                       type="number"
                       min={1000}
@@ -156,12 +177,12 @@ export function ProxiesToolbar({
                       onChange={(e) => setDraftTimeout(e.target.value)}
                     />
                   </Field>
-                  <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-line">
+                  <div className="flex items-center justify-end gap-1.5 pt-2">
                     <Button size="sm" variant="ghost" onClick={() => setOptsOpen(false)}>
                       取消
                     </Button>
                     <Button size="sm" variant="primary" onClick={saveOpts}>
-                      应用设置
+                      应用
                     </Button>
                   </div>
                 </div>

@@ -50,8 +50,8 @@ export function AutoSwitchScoreTable({
 }: AutoSwitchScoreTableProps) {
   if (!scores.length) {
     return (
-      <div className="rounded-sm bg-well px-3 py-3 text-xs text-quiet">
-        暂无评分数据，点击上方「立即评估切换」或「仅评分」生成节点评分榜。
+      <div className="rounded-card bg-well px-3.5 py-3 text-xs text-quiet">
+        暂无评分数据，点击上方「立即评估」或「仅评分」生成
       </div>
     );
   }
@@ -67,7 +67,7 @@ export function AutoSwitchScoreTable({
         ipTypeLabel={ipTypeLabel}
         onSelectNode={onSelectNode}
       />
-      <Table wrapperClassName="hidden md:block rounded-card border border-line" className="text-xs">
+      <Table wrapperClassName="hidden md:block" className="text-xs">
         <TableHeader>
           <TableRow>
             <TableHead>节点</TableHead>
@@ -76,10 +76,10 @@ export function AutoSwitchScoreTable({
               <>
                 <TableHead>出口 IP</TableHead>
                 <TableHead>属性</TableHead>
-                <TableHead>风控分</TableHead>
+                <TableHead>风控</TableHead>
               </>
             ) : null}
-            <TableHead className="text-right">综合评分（延迟 / 纯净）</TableHead>
+            <TableHead className="text-right">综合评分</TableHead>
             {onSelectNode ? <TableHead className="text-right">操作</TableHead> : null}
           </TableRow>
         </TableHeader>
@@ -90,7 +90,7 @@ export function AutoSwitchScoreTable({
               ? `综合分 ${row.totalScore.toFixed(1)} = 延迟分 ${row.latencyScore.toFixed(1)}${riskEnabled ? ` + 纯净分 ${row.purityScore.toFixed(1)}` : ''}`
               : '节点不可达';
             return (
-              <TableRow key={row.node} className={isCurrent ? 'bg-well/60' : ''}>
+              <TableRow key={row.node} className={isCurrent ? 'bg-brand-wash/70' : ''}>
                 <TableCell>
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="mono text-2xs text-quiet w-4">#{idx + 1}</span>
@@ -157,7 +157,7 @@ export function AutoSwitchScoreTable({
                         disabled={selectingNode === row.node}
                         onClick={() => onSelectNode(row.node)}
                       >
-                        {selectingNode === row.node ? '切换中...' : '立即选用'}
+                        {selectingNode === row.node ? '切换中...' : '选用'}
                       </Button>
                     ) : (
                       <span className="text-2xs text-quiet">--</span>

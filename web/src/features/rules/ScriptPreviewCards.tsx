@@ -12,10 +12,10 @@ export function ScriptPreviewCards({ scriptLogs, previewYaml }: ScriptPreviewCar
       {scriptLogs.length > 0 ? (
         <Card>
           <CardHeader
-            title="脚本控制台输出 (console.log)"
+            title="控制台输出"
             actions={<Terminal className="w-4 h-4 text-quiet" />}
           />
-          <pre className="m-0 p-3 rounded-md bg-well text-xs mono overflow-x-auto max-h-52 text-ink">
+          <pre className="m-0 p-3.5 rounded-card bg-well text-xs mono overflow-x-auto max-h-52 text-ink">
             {scriptLogs.join('\n')}
           </pre>
         </Card>
@@ -23,8 +23,8 @@ export function ScriptPreviewCards({ scriptLogs, previewYaml }: ScriptPreviewCar
 
       {previewYaml ? (
         <Card>
-          <CardHeader title="脚本编译后的最终 config.yaml 预览" />
-          <pre className="m-0 p-3 rounded-md bg-well text-xs mono overflow-x-auto max-h-96 text-ink">
+          <CardHeader title="编译预览" />
+          <pre className="m-0 p-3.5 rounded-card bg-well text-xs mono overflow-x-auto max-h-96 text-ink">
             {previewYaml}
           </pre>
         </Card>

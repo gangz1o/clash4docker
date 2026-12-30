@@ -98,6 +98,7 @@ RUN mkdir -p /build/geodata && \
     curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb" -o /build/geodata/geoip.metadb && \
     curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat" -o /build/geodata/geosite.dat && \
     curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb" -o /build/geodata/country.mmdb && \
+    curl -fsSL --retry 3 --retry-delay 2 "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb" -o /build/geodata/ASN.mmdb && \
     if [ "${MIHOMO_VARIANT}" = "smart" ]; then \
         echo "Downloading LightGBM ${MIHOMO_SMART_MODEL_FILE} for smart core..." && \
         curl -fsSL --retry 3 --retry-delay 2 "https://github.com/vernesong/mihomo/releases/download/${MIHOMO_SMART_MODEL_TAG}/${MIHOMO_SMART_MODEL_FILE}" -o /build/geodata/Model.bin; \

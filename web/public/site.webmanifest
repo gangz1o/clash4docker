@@ -4,8 +4,8 @@
   "description": "面向 Docker / NAS / 居家服务器的 Mihomo 一体化控制中心",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f7f8fa",
-  "theme_color": "#ff5e82",
+  "background_color": "#f1f3f6",
+  "theme_color": "#f1f3f6",
   "icons": [
     {
       "src": "./icon-192.png",

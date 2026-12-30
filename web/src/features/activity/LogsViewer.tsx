@@ -17,8 +17,8 @@ import type { AuditEvent } from '@/types/glash';
 type LogSource = 'kernel' | 'audit';
 
 const SOURCE_OPTIONS: { value: LogSource; label: string }[] = [
-  { value: 'kernel', label: 'Mihomo 内核日志' },
-  { value: 'audit', label: '控制面与订阅日志' },
+  { value: 'kernel', label: 'Mihomo 内核' },
+  { value: 'audit', label: '控制面审计' },
 ];
 
 export function LogsViewer() {
@@ -72,13 +72,15 @@ export function LogsViewer() {
     );
   }, [events, query]);
 
-  const copyLine = async (text: string) => {
-    if (await copyToClipboard(text)) {
-      push('ok', '已复制日志');
-    } else {
-      push('err', '复制失败');
-    }
-  };
+  const copyLine = useCallback(
+    async (text: string): Promise<boolean> => {
+      const ok = await copyToClipboard(text);
+      if (ok) push('ok', '已复制日志');
+      else push('err', '复制失败');
+      return ok;
+    },
+    [push],
+  );
 
   const copyAll = async () => {
     const text =
@@ -105,7 +107,7 @@ export function LogsViewer() {
 
   return (
     <Card className="p-0 overflow-hidden">
-      <div className="px-4 py-3 border-b border-line flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 flex-wrap">
           <SegmentedControl options={SOURCE_OPTIONS} value={source} onChange={setSource} soft />
           {source === 'kernel' ? (
@@ -118,10 +120,10 @@ export function LogsViewer() {
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <SearchInput
             compact
-            aria-label="搜索日志关键词"
+            aria-label="搜索日志"
             value={query}
             onValueChange={setQuery}
-            placeholder="搜索日志关键词..."
+            placeholder="搜索日志..."
             wrapperClassName="w-full sm:w-48"
           />
 
@@ -132,7 +134,7 @@ export function LogsViewer() {
                 aria-label="日志级别"
                 value={level}
                 onChange={(e) => setLevel(e.target.value)}
-                className="w-28 h-8"
+                className="w-24 h-8"
               >
                 <option value="debug">debug</option>
                 <option value="info">info</option>
@@ -146,8 +148,8 @@ export function LogsViewer() {
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label="清空内核日志"
-                tooltip="清空内核日志"
+                aria-label="清空日志"
+                tooltip="清空日志"
                 onClick={kernel.clear}
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -156,7 +158,7 @@ export function LogsViewer() {
           ) : (
             <Button size="sm" disabled={loadingAudit} onClick={() => void loadAudit()}>
               <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
-              {loadingAudit ? '刷新中...' : '刷新审计日志'}
+              {loadingAudit ? '刷新中...' : '刷新'}
             </Button>
           )}
 
@@ -173,15 +175,15 @@ export function LogsViewer() {
         </div>
       </div>
 
-      <div className="max-h-[540px] overflow-y-auto divide-y divide-line mono text-xs">
+      <div className="mx-3.5 mb-3.5 p-1.5 rounded-card bg-well max-h-[540px] overflow-y-auto overscroll-contain space-y-0.5 mono text-xs">
         {source === 'kernel' ? (
           filteredKernel.length === 0 ? (
             <div className="p-8 text-center text-quiet">
               {!canStream
-                ? '本机代理服务已关闭，暂无实时日志'
+                ? '代理已停，暂无实时日志'
                 : query
-                  ? '没有匹配当前关键词的内核日志'
-                  : '等待内核日志流入...'}
+                  ? '无匹配日志'
+                  : '等待日志流入...'}
             </div>
           ) : (
             filteredKernel.map((line) => (
@@ -191,14 +193,15 @@ export function LogsViewer() {
                 tag={line.type}
                 tone={toneFor(line.type)}
                 body={line.payload}
-                copyLabel="复制此条日志"
-                onCopy={() => void copyLine(`[${line.receivedAt}] [${line.type}] ${line.payload}`)}
+                copyLabel="复制日志"
+                copyText={`[${line.receivedAt}] [${line.type}] ${line.payload}`}
+                onCopy={copyLine}
               />
             ))
           )
         ) : filteredAudit.length === 0 ? (
           <div className="p-8 text-center text-quiet">
-            {query ? '没有匹配当前关键词的控制面事件' : '暂无控制面事件记录'}
+            {query ? '无匹配事件' : '暂无事件'}
           </div>
         ) : (
           filteredAudit.map((evt, i) => (
@@ -208,9 +211,10 @@ export function LogsViewer() {
               tag={evt.category}
               tone={toneFor(evt.level)}
               body={evt.message}
-              copyLabel="复制此条事件"
+              copyLabel="复制事件"
+              copyText={`[${evt.time}] [${evt.category}] ${evt.message}`}
               sansBody
-              onCopy={() => void copyLine(`[${evt.time}] [${evt.category}] ${evt.message}`)}
+              onCopy={copyLine}
             />
           ))
         )}

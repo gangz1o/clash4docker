@@ -14,9 +14,9 @@ type RulesTab = 'active' | 'lab' | 'library' | 'custom' | 'yaml' | 'script';
 
 const TAB_OPTIONS: { value: RulesTab; label: string }[] = [
   { value: 'active', label: '运行规则' },
-  { value: 'lab', label: '排障实验室' },
-  { value: 'library', label: '开源规则库' },
-  { value: 'custom', label: '自定义置顶规则' },
+  { value: 'lab', label: '排障' },
+  { value: 'library', label: '规则库' },
+  { value: 'custom', label: '自定义规则' },
   { value: 'yaml', label: 'YAML 覆写' },
   { value: 'script', label: '扩展脚本' },
 ];
@@ -32,7 +32,6 @@ export function RulesPage() {
     <div className="space-y-4">
       <PageHeader
         title="规则与覆写"
-        subtitle="查看运行规则、执行 DNS/规则命中排障，并管理全局或单订阅的规则、YAML 与 JS 扩展脚本覆写"
         actions={
           <SegmentedControl
             value={tab}
@@ -70,8 +69,7 @@ export function RulesPage() {
       {st.supportsProfileScope && st.activeProfile && tab !== 'active' && tab !== 'lab' ? (
         <div className="surface-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="text-ink-2">
-            当前激活配置「{st.activeProfile.name}」已启用
-            {st.activeProfile.overrideMode === 'isolated' ? '独立隔离' : '全局+独立叠加'}覆写，正在编辑：
+            配置「{st.activeProfile.name}」（{st.activeProfile.overrideMode === 'isolated' ? '独立隔离' : '全局叠加'}）
           </span>
           <SegmentedControl
             soft
@@ -102,6 +100,7 @@ export function RulesPage() {
         <CustomRulesEditor
           rules={st.customDraft}
           targetOptions={st.targetOptions}
+          diagnostics={st.diagnostics}
           isDirty={st.isCustomDirty}
           readOnly={st.readOnly}
           saving={st.saving}

@@ -9,13 +9,6 @@ export interface Point2D {
   y: number;
 }
 
-export interface Projected3D {
-  x: number;
-  y: number;
-  z: number;
-  scale: number;
-}
-
 const DEG2RAD = Math.PI / 180;
 
 /**
@@ -49,43 +42,17 @@ export function makeTrig3D(yaw: number, pitch: number): Trig3D {
   };
 }
 
-/**
- * Rotate unit vector so longitude `yaw` (rad) and latitude `pitch` (rad) face +Z.
- */
-export function rotateVec3(v: Vec3, yaw: number, pitch: number): Vec3 {
-  const cy = Math.cos(yaw);
-  const sy = Math.sin(yaw);
-  const x1 = v.x * cy - v.z * sy;
-  const z1 = v.x * sy + v.z * cy;
-
-  const cp = Math.cos(pitch);
-  const sp = Math.sin(pitch);
-  const y2 = v.y * cp - z1 * sp;
-  const z2 = v.y * sp + z1 * cp;
-
-  return { x: x1, y: y2, z: z2 };
-}
-
-export function project3D(
-  v: Vec3,
-  cx: number,
-  cy: number,
-  radius: number,
-  cameraDist = 3.1,
-): Projected3D {
-  const persp = cameraDist / (cameraDist - v.z);
-  return {
-    x: cx + v.x * radius * persp,
-    y: cy - v.y * radius * persp,
-    z: v.z,
-    scale: persp,
-  };
-}
-
 export function angularDistance(a: Vec3, b: Vec3): number {
   const dot = Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y + a.z * b.z));
   return Math.acos(dot);
 }
+
+export const GLOBE_CAM_DIST = 3.1;
+export const MAX_ARC_ALT_3D = 0.16;
+export const GLOBE_HORIZON_SCALE = 1 / Math.sqrt(1 - 1 / (GLOBE_CAM_DIST * GLOBE_CAM_DIST));
+export const MAX_ARC_PROJ_SCALE_3D =
+  (1 + MAX_ARC_ALT_3D) /
+  Math.sqrt(1 - ((1 + MAX_ARC_ALT_3D) / GLOBE_CAM_DIST) ** 2);
 
 /**
  * Sample an elevated great-circle 3D arc between two unit vectors.
@@ -93,7 +60,7 @@ export function angularDistance(a: Vec3, b: Vec3): number {
 export function sampleGreatCircle3D(a: Vec3, b: Vec3, steps: number, liftBoost = 0): Vec3[] {
   const omega = angularDistance(a, b);
   const sinO = Math.sin(omega);
-  const maxAlt = Math.min(0.28, 0.055 + (omega / Math.PI) * 0.21 + liftBoost);
+  const maxAlt = Math.min(MAX_ARC_ALT_3D, 0.036 + (omega / Math.PI) * 0.124 + liftBoost);
   const pts: Vec3[] = [];
 
   for (let i = 0; i <= steps; i++) {
@@ -136,7 +103,7 @@ export interface Map2DRect {
 
 export function computeMap2DRect(width: number, height: number): Map2DRect {
   const padX = Math.max(34, width * 0.042);
-  const padY = Math.max(16, height * 0.06);
+  const padY = Math.max(30, height * 0.085);
   const availW = Math.max(100, width - padX * 2);
   const availH = Math.max(80, height - padY * 2);
   const aspect = 360 / (MAP_MAX_LAT - MAP_MIN_LAT); // ~2.727
@@ -165,13 +132,30 @@ export function project2D(lat: number, lon: number, rect: Map2DRect): Point2D {
   };
 }
 
-export function sampleQuadArc2D(a: Point2D, b: Point2D, steps: number, arch = 0.22): Point2D[] {
+export function sampleQuadArc2D(
+  a: Point2D,
+  b: Point2D,
+  steps: number,
+  arch = 0.22,
+  minY = 18,
+  maxY = Infinity,
+): Point2D[] {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dist = Math.hypot(dx, dy);
-  const lift = Math.min(115, Math.max(18, dist * arch));
+  const lift = Math.min(104, Math.max(16, dist * arch));
   const cx = (a.x + b.x) / 2;
-  const cy = (a.y + b.y) / 2 - lift;
+  let cy = (a.y + b.y) / 2 - lift;
+  if (a.y >= minY && b.y >= minY) {
+    const minCy = minY - Math.sqrt((a.y - minY) * (b.y - minY));
+    if (cy < minCy) cy = minCy;
+  } else {
+    cy = Math.max(cy, minY);
+  }
+  if (Number.isFinite(maxY) && a.y <= maxY && b.y <= maxY) {
+    const maxCy = maxY + Math.sqrt((maxY - a.y) * (maxY - b.y));
+    if (cy > maxCy) cy = maxCy;
+  }
   const pts: Point2D[] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;

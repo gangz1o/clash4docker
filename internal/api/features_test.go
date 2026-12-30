@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -345,5 +347,176 @@ func TestOverridesScriptAPIAndPreviewLogs(t *testing.T) {
 	h.ServeHTTP(recGet, reqGet)
 	if recGet.Code != http.StatusOK || !strings.Contains(recGet.Body.String(), `"scriptEnabled":true`) {
 		t.Fatalf("unexpected GET /api/glash/overrides: %d %s", recGet.Code, recGet.Body.String())
+	}
+}
+
+func TestSelfBuiltNodeProfileAndProxyChainsAPI(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+	t.Setenv("GLASH_SETUP_TOKEN", "")
+
+	mockCtl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"v1.19.33","meta":true}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/configs":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer mockCtl.Close()
+
+	cfgDir := t.TempDir()
+	fakeBin := filepath.Join(cfgDir, "fake-mihomo.sh")
+	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"-t\" ]; then exit 0; fi\nexec sleep 30\n"
+	if err := os.WriteFile(fakeBin, []byte(fakeScript), 0o755); err != nil {
+		t.Fatalf("write fake mihomo: %v", err)
+	}
+
+	svc, err := app.NewService(app.Options{
+		ConfigDir:   cfgDir,
+		MihomoBin:   fakeBin,
+		InternalCtl: strings.TrimPrefix(mockCtl.URL, "http://"),
+	}, "3.7.0-test")
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap failed: %v", err)
+	}
+	defer svc.Shutdown()
+
+	settings := config.DefaultSettings()
+	settings.Initialized = true
+	_ = svc.Store().SaveSettings(settings)
+
+	srv := NewServer(svc)
+	h := srv.Handler()
+
+	// 1. Create & activate primary profile.
+	primaryYAML := "mixed-port: 7892\nproxies:\n  - name: HK-01\n    type: ss\n    server: hk.example.com\n    port: 8388\n    cipher: aes-256-gcm\n    password: p\n    udp: true\nproxy-groups:\n  - name: Main\n    type: select\n    proxies:\n      - HK-01\nrules:\n  - MATCH,Main\n"
+	createPrimary, _ := json.Marshal(map[string]any{
+		"profile":  map[string]any{"name": "主力机场", "type": "local"},
+		"rawYaml":  primaryYAML,
+		"activate": true,
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles", bytes.NewReader(createPrimary)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create primary profile failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Create inactive self-built node profile with WireGuard INI + HTTP proxy.
+	rawNodes := "# WARP-US\n[Interface]\nPrivateKey = k1\nAddress = 172.16.0.2/32\n[Peer]\nPublicKey = k2\nEndpoint = 162.159.192.1:2408\n\nhttp://user:pass@198.51.100.20:8080#US-Home-HTTP\n"
+	createSelfBuilt, _ := json.Marshal(map[string]any{
+		"profile":  map[string]any{"name": "我的自建节点", "type": "local", "sourceFormat": "nodes"},
+		"rawYaml":  rawNodes,
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles", bytes.NewReader(createSelfBuilt)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create self-built profile failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var selfProf config.Profile
+	_ = json.Unmarshal(rec.Body.Bytes(), &selfProf)
+	if selfProf.SourceFormat != "nodes" || selfProf.NodeCount != 2 {
+		t.Fatalf("expected sourceFormat=nodes nodeCount=2, got %+v", selfProf)
+	}
+
+	// 3. Node catalog exposes secondary self-built nodes without duplicating the active primary profile.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/node-catalog", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "WARP-US") || !strings.Contains(rec.Body.String(), "US-Home-HTTP") || strings.Contains(rec.Body.String(), "HK-01") {
+		t.Fatalf("unexpected node-catalog: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3b. Saving an empty self-built node profile must be rejected cleanly instead of silently keeping old content.
+	emptySelfBuilt, _ := json.Marshal(map[string]any{
+		"profile":  map[string]any{"name": "我的自建节点", "type": "local", "sourceFormat": "nodes"},
+		"rawYaml":  "   ",
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+selfProf.ID, bytes.NewReader(emptySelfBuilt)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 when saving empty self-built node profile, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 4. Create a proxy chain: Main (group) -> WARP-US (from self-built profile).
+	chainPayload, _ := json.Marshal(config.ProxyChain{
+		Name:    "美国住宅出口",
+		Enabled: true,
+		Entry:   config.ChainHop{Mode: config.ChainHopExisting, Target: "Main"},
+		Relay:   config.ChainHop{Mode: config.ChainHopNone},
+		Exit:    config.ChainHop{Mode: config.ChainHopProfileNode, ProfileID: selfProf.ID, NodeName: "WARP-US"},
+		AddToGroups: []string{"Main"},
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/inventory/chains", bytes.NewReader(chainPayload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upsert chain failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var chainResp struct {
+		Items []app.ChainStatusItem `json:"items"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &chainResp)
+	if len(chainResp.Items) != 1 || chainResp.Items[0].Status != "active" {
+		t.Fatalf("expected 1 active chain, got %+v", chainResp.Items)
+	}
+	chainID := chainResp.Items[0].Chain.ID
+
+	// Verify compiled runtime config has dialer-proxy: Main on the derived exit node.
+	rtBytes, _ := svc.Store().ReadRuntimeConfig()
+	if !strings.Contains(string(rtBytes), "美国住宅出口") || !strings.Contains(string(rtBytes), "dialer-proxy: Main") {
+		t.Fatalf("runtime config missing compiled chain:\n%s", string(rtBytes))
+	}
+
+	// 5. Deleting a self-built profile referenced by an active chain must be blocked.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/glash/profiles/"+selfProf.ID, nil))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "链式代理") {
+		t.Fatalf("expected delete guard for chain-referenced profile, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 6. Updating rules overrides (without chains field) preserves existing chains.
+	ovPayload, _ := json.Marshal(map[string]any{
+		"prependRules": []any{},
+		"ruleSets":     []any{},
+		"yamlOverride": "",
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/overrides", bytes.NewReader(ovPayload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update overrides failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/inventory/chains", nil))
+	if !strings.Contains(rec.Body.String(), "美国住宅出口") {
+		t.Fatalf("chains were unexpectedly wiped by overrides update: %s", rec.Body.String())
+	}
+
+	// 7. Toggle off, then delete chain, then profile deletion succeeds.
+	toggleBody, _ := json.Marshal(map[string]any{"id": chainID, "enabled": false})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/inventory/chains/toggle", bytes.NewReader(toggleBody)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"disabled"`) {
+		t.Fatalf("toggle chain failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	delChainBody, _ := json.Marshal(map[string]any{"id": chainID})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/glash/inventory/chains", bytes.NewReader(delChainBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete chain failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/glash/profiles/"+selfProf.ID, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected profile delete after chain removal, got %d %s", rec.Code, rec.Body.String())
 	}
 }

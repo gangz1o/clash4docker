@@ -36,8 +36,8 @@ export function InstalledRuleSetsCard({
   const handleConfirmRemove = async (item: RuleSetBinding) => {
     const ok = await confirm({
       title: `移除规则集「${item.comment || item.name}」？`,
-      description: '移除后将立即热重载 Mihomo 配置并取消该规则集的 RULE-SET 绑定。',
-      confirmText: '确认移除',
+      description: '移除后将取消 RULE-SET 绑定并热重载。',
+      confirmText: '移除',
       cancelText: '取消',
       tone: 'danger',
     });
@@ -46,13 +46,10 @@ export function InstalledRuleSetsCard({
 
   return (
     <Card>
-      <CardHeader
-        title={`已引入的开源规则集（${items.length}）`}
-        description="按从上到下顺序生成 RULE-SET，订阅自动更新时持续保留"
-      />
-      <div className="divide-y divide-line">
+      <CardHeader title={`已引入规则集（${items.length}）`} />
+      <div className="space-y-2">
         {items.map((item, idx) => (
-          <div key={item.id} className="py-2.5 first:pt-0 last:pb-0">
+          <div key={item.id} className="rounded-card bg-well px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 space-y-0.5 flex-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -95,44 +92,48 @@ export function InstalledRuleSetsCard({
                   ))}
                 </Select>
                 {!readOnly ? (
-                  <>
+                  <div className="inline-flex items-center gap-0.5 shrink-0">
                     <Button
-                      size="sm"
+                      size="icon-xs"
                       variant="ghost"
                       disabled={saving || idx === 0}
                       onClick={() => onMove(item.id, -1)}
                       aria-label="上移规则集"
+                      tooltip="上移"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
                     </Button>
                     <Button
-                      size="sm"
+                      size="icon-xs"
                       variant="ghost"
                       disabled={saving || idx === items.length - 1}
                       onClick={() => onMove(item.id, 1)}
                       aria-label="下移规则集"
+                      tooltip="下移"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
                     </Button>
                     <Button
-                      size="sm"
+                      size="icon-xs"
                       variant="ghost"
                       disabled={saving}
                       onClick={() => onEdit(item)}
                       aria-label="编辑规则集"
+                      tooltip="编辑"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
                     <Button
-                      size="sm"
+                      size="icon-xs"
                       variant="ghost"
                       disabled={saving}
                       onClick={() => void handleConfirmRemove(item)}
                       aria-label="移除规则集"
+                      tooltip="移除"
                     >
                       <Trash2 className="w-3.5 h-3.5 text-st-err-tx" />
                     </Button>
-                  </>
+                  </div>
                 ) : null}
               </div>
             </div>

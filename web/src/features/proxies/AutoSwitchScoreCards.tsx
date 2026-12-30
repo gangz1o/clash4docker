@@ -23,12 +23,17 @@ export function AutoSwitchScoreCards({
   onSelectNode,
 }: AutoSwitchScoreCardsProps) {
   return (
-    <div className="md:hidden divide-y divide-line rounded-card border border-line overflow-hidden">
+    <div className="md:hidden space-y-2">
       {scores.map((row, idx) => {
         const isCurrent = row.node === currentNode;
         const typeText = ipTypeLabel(row.ipType);
         return (
-          <div key={row.node} className={`p-3 space-y-2 text-xs ${isCurrent ? 'bg-well/60' : 'bg-card'}`}>
+          <div
+            key={row.node}
+            className={`p-3 rounded-card space-y-2 text-xs ${
+              isCurrent ? 'bg-brand-wash ring-2 ring-brand/25' : 'bg-well'
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -63,7 +68,7 @@ export function AutoSwitchScoreCards({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
               <div className="flex flex-wrap items-center gap-1.5 text-2xs">
                 <Badge variant="tag" size="xs" tone="mute">
                   {row.alive ? `${row.latencyMs} ms` : '超时'}
@@ -100,7 +105,7 @@ export function AutoSwitchScoreCards({
                       disabled={selectingNode === row.node}
                       onClick={() => onSelectNode(row.node)}
                     >
-                      {selectingNode === row.node ? '切换中...' : '立即选用'}
+                      {selectingNode === row.node ? '切换中...' : '选用'}
                     </Button>
                   ) : null}
                 </div>

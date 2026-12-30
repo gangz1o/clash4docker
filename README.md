@@ -1,25 +1,28 @@
 <div align="center">
   <img src="./web/public/icon-512.png" alt="glash Logo" width="88" height="88" />
   <h1>glash</h1>
-  <p><b>面向 NAS、Linux、OpenWrt 与华硕梅林的下一代一体化 Mihomo 代理控制中心</b></p>
-  <p>纯 Go 极简控制面 · 延迟+IP 风控智能选路 · 多机场本地融合 · 路由器零断网插件</p>
+  <p><b>AI 时代的下一代一体化 Mihomo 代理控制中心</b></p>
+  <p>纯 Go 极简控制面 · 内置 MCP AI 运维 · 可视化链式代理 · 插件商店 · 3,000+ 规则库一键引入 · 延迟+IP 风控选路</p>
 
   <p>
     <a href="https://github.com/gangz1o/clash4docker/stargazers"><img src="https://img.shields.io/github/stars/gangz1o/clash4docker?style=flat-square&color=f59e0b" alt="GitHub Stars" /></a>
     <a href="https://hub.docker.com/r/gangz1o/glash"><img src="https://img.shields.io/docker/pulls/gangz1o/glash?style=flat-square&color=2563eb" alt="Docker Pulls" /></a>
     <a href="https://github.com/gangz1o/clash4docker/releases"><img src="https://img.shields.io/github/v/release/gangz1o/clash4docker?style=flat-square&color=10b981" alt="Latest Release" /></a>
+    <a href="https://t.me/chat4glash"><img src="https://img.shields.io/badge/Telegram-%40chat4glash-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram Group" /></a>
+    <a href="#feature-mcp"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7c3aed?style=flat-square" alt="MCP Ready" /></a>
     <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64%20%7C%20armv7-475569?style=flat-square" alt="Multi-Arch" />
     <img src="https://img.shields.io/badge/OpenWrt-22.03%2B-00b5e2?style=flat-square" alt="OpenWrt Plugin" />
     <img src="https://img.shields.io/badge/Merlin-Koolcenter-e63946?style=flat-square" alt="Merlin Plugin" />
   </p>
 
   <p>
-    <a href="#features">✨ 核心亮点</a> ·
-    <a href="#choose">🧭 选包指南</a> ·
+    <a href="#features">🔥 核心亮点</a> ·
+    <a href="#choose">🧭 10 秒选包</a> ·
     <a href="#quickstart">🚀 30 秒上手</a> ·
-    <a href="#screenshots">🖼️ 界面预览</a> ·
+    <a href="#gallery">🖼️ 更多界面</a> ·
     <a href="#reference">⚙️ 进阶与排障</a> ·
-    <a href="https://gangz1o.github.io/clash4docker/">📦 OpenWrt 软件源</a>
+    <a href="https://gangz1o.github.io/clash4docker/">📦 OpenWrt 软件源</a> ·
+    <a href="https://t.me/chat4glash">💬 TG 交流群</a>
   </p>
 </div>
 
@@ -27,25 +30,22 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/screenshots/overview-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="./docs/assets/screenshots/overview-light.png" />
-    <img src="./docs/assets/screenshots/overview-light.png" alt="glash 控制台概览与 3D 全球路由雷达（自动适配浅色与深色模式）" width="100%" />
+    <img src="./docs/assets/screenshots/overview-light.png" alt="glash 控制台概览、3D 全球路由雷达与双栈出口纯净度（自动适配浅色与深色模式）" width="100%" />
   </picture>
 </p>
 
 <!-- DolOffer 赞助广告开始 -->
 <div align="center">
-  <table border="0">
+  <table>
     <tr>
-      <td align="center" bgcolor="#f6f8fa" style="padding: 20px; border-radius: 8px; border: 1px solid #d0d7de;">
+      <td align="center" width="140">
         <a href="https://doloffer.com" target="_blank">
-          <img src="https://cdn.nodeimage.com/i/MbENUNiyjRdvIRrt0GjLTv6mhi41zPO0.webp" alt="DolOffer Logo" height="160"/>
+          <img src="https://cdn.nodeimage.com/i/MbENUNiyjRdvIRrt0GjLTv6mhi41zPO0.webp" alt="DolOffer Logo" height="56" />
         </a>
-        <p align="left" style="font-size: 15px; color: #24292f; margin: 10px 0;">
-          全网超划算的 <b>ChatGPT Plus / Claude Pro</b> 会员充值平台。多通道稳定续费，售后无忧。
-        </p>
-        <p align="left" style="font-size: 14px; color: #57606a;">
-          🎁 专属 <b>9 折</b> 优惠码：<code>ai8888</code><br>
-          🔗 <a href="https://doloffer.com" target="_blank"><b>DolOffer 官方网站</b></a> ｜ <a href="https://github.com/doloffer-g/guide" target="_blank"><b>使用指南</b></a>
-        </p>
+      </td>
+      <td align="left">
+        <b>DolOffer · ChatGPT Plus / Claude Pro 会员充值平台</b> — 多通道稳定续费，售后无忧<br/>
+        🎁 专属 <b>9 折</b> 优惠码：<code>ai8888</code> ｜ <a href="https://doloffer.com" target="_blank"><b>官方网站</b></a> ｜ <a href="https://github.com/doloffer-g/guide" target="_blank"><b>使用指南</b></a>
       </td>
     </tr>
   </table>
@@ -56,54 +56,86 @@
 
 <a id="features"></a>
 
-## ✨ 核心亮点
+## 🔥 为什么选择 glash？
 
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>⚡ 30 秒零配置开箱</h3>
-      空目录直启即在线，打开 <code>:9090</code> 走完向导就能用。自带同源反代与持久化登录态，告别堆叠环境变量与手改 YAML。
-    </td>
-    <td width="50%" valign="top">
-      <h3>🛡️ 延迟 + IP 风控智能选路</h3>
-      隔离通道无感测速 + 出口 IP 纯净度评分（同 IP 去重、滞回防抖、高风控熔断），专治 AI 账号降智与人机验证。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🧩 插件商店、多机场融合 & JS 扩展脚本</h3>
-      内置 MoviePilot 风格<a href="https://github.com/gangz1o/glash-plugins">插件商店与社区插件联盟</a>（支持 AdGuard 去广告 + DNS 0ms 拦截、AI 家宽链式落地、流媒体解锁检测、自定义通知等一键安装与表单配置）；同时支持多机场本地融合与 Clash Verge Rev <code>main(config, profileName)</code> 扩展脚本。
-    </td>
-    <td width="50%" valign="top">
-      <h3>🌐 全平台覆盖 & 路由器防断网</h3>
-      一套代码覆盖 Docker、Linux、OpenWrt（<code>.ipk/.apk</code>）与华硕梅林（Koolcenter）。生命周期钩子联动，内核异常自动撤回规则不断网。
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>🧠 Official + Smart 双内核</h3>
-      同时支持官方 Mihomo 与 Smart（LightGBM）变体；内置 3,000+ 开源规则库穿透搜索、实时 DNS/Fake-IP 实验室与规则命中模拟。
-    </td>
-    <td width="50%" valign="top">
-      <h3>🩺 7×24 自愈、统计与多通道告警</h3>
-      <code>mihomo -t</code> 预检 + 10 份快照自动回滚 + 崩溃指数退避自愈；持久化设备流量统计、单设备一键分流与 5 通道告警推送。
-    </td>
-  </tr>
-</table>
+相比传统裸跑 Mihomo、手改 YAML 或强绑定单一系统的路由插件，**glash** 用一个轻量纯 Go 单二进制，把 **AI 运维、链式落地、插件生态、全量规则库与零断网工程底座** 一次打穿：
+
+<a id="feature-mcp"></a>
+
+### 🤖 1. 原生内置 MCP 服务 · 一句话让 AI 帮你管代理
+
+开启 **「设置 → AI / MCP」** 后自动识别局域网 IP 并生成独立 `glash_mcp_*` 令牌，一键复制 Prompt 即可接入 **Claude Code / Cursor / Antigravity / WorkBuddy / OpenClaw / Cherry Studio**（原生 Streamable HTTP，自动兼容 `mcp-remote`）。
+
+- **安全到敢让 AI 改生产路由**：默认关闭、独立 Token、三档权限（只读诊断 / 标准运维 / 完全控制）、订阅链接脱敏；所有写操作均经 `mihomo -t` 预检 + 快照自动回滚 + 审计日志，还能安全桥接已安装插件能力。
+- **一句话直接干活**：*「把 m-team.cc、hdsky.me 设成直连」* · *「拉取 OpenAI 与去广告规则集」* · *「排查 claude.ai 为何 403」*（[查看一键接入 Prompt](#mcp-guide)）。
+
+<p align="center">
+  <img src="./docs/assets/screenshots/feature-mcp.png" alt="glash 内置 MCP 服务与一键复制 AI 接入 Prompt" width="100%" />
+</p>
+
+---
+
+### ⛓️ 2. 可视化链式代理 · 机场中转 + 住宅家宽一键落地
+
+告别手写易错的 `dialer-proxy` YAML！在 **「代理节点 → 链式代理」** 中可视化编排多跳路径，专治 ChatGPT / Claude / Gemini / TikTok 降智与人机验证。
+
+- **三跳自由组合**：入口可直接绑定现有机场节点或策略组，支持可选中继，出口支持住宅 SOCKS5 / HTTP 代理、分享链接或自建节点。
+- **所见即所得**：自动注入目标策略组，面板实时展示每条链路的连通状态、端到端延迟与路由拓扑。
+
+<p align="center">
+  <img src="./docs/assets/screenshots/feature-chains.png" alt="glash 可视化多跳链式代理编排" width="100%" />
+</p>
+
+---
+
+### 🧩 3. 插件商店 & 社区插件联盟（MoviePilot 风格）
+
+内置官方与社区 <a href="https://github.com/gangz1o/glash-plugins"><b>glash-plugins</b></a> 插件生态，支持一键安装、在线升级、可视化表单配置与 Goja 沙箱隔离运行。
+
+- **开箱即用精品插件**：**AdGuard 去广告与 DNS 0ms 拦截**（`rcode://success` + 白名单双层穿透）、**AI 专属分流与家宽链式落地**、**流媒体与 AI 解锁检测**、**全地区自动分组**、**节点清洗过滤**、**每日巡检日报**、**钉钉告警**等。
+- **原生兼容扩展脚本**：同时支持 Clash Verge Rev `main(config, profileName)` JS 扩展脚本与增量 YAML 覆写（`+<key>` / `<key>+`）。
+
+<p align="center">
+  <img src="./docs/assets/screenshots/feature-plugins.png" alt="glash 官方与社区插件商店" width="100%" />
+</p>
+
+---
+
+### 📚 4. 一键添加远程规则集（3,000+ 开源规则库）& 穿透排障
+
+不用再到处找 Raw 链接手粘 `rule-providers`！在 **「规则与覆写 → 规则库」** 直接检索并一键引入。
+
+- **四大源全量索引**：内置 **精选推荐 / MetaCubeX (`.mrs`) / blackmatrix7 / Loyalsoldier**，搜索 `openai / claude / gemini / telegram / steam / ads` 一键绑定目标策略组并自动按天更新。
+- **穿透排障实验室**：支持穿透 `RULE-SET` 的实时规则命中模拟、DNS / Fake-IP 查询实验室，定位分流问题一步到位。
+
+<p align="center">
+  <img src="./docs/assets/screenshots/feature-rules-library.png" alt="glash 3000+ 开源远程规则库一键引入" width="100%" />
+</p>
+
+---
+
+### 🛡️ 5. 独家「延迟 + IP 风控」智能选路 & 全平台零断网底座
+
+- **隔离通道无感选路**：不止看延迟，更用隔离探测端口评估出口 IP 纯净度（原生住宅 vs 高风控机房 IP），支持同 IP 去重、滞回防抖与高风控自动熔断。
+- **全平台一套代码**：覆盖 **Docker / NAS、原生 Linux、OpenWrt（`.ipk/.apk` 官方签名源）与华硕梅林（免 U 盘内存盘模式）**；支持 **Official + Smart (LightGBM)** 双内核、**多机场本地融合**、**`mihomo -t` 预检 + 10 份快照回滚**、**免 `docker.sock` 面板内热更新**与 5 通道告警。
+
+<p align="center">
+  <img src="./docs/assets/screenshots/proxies-autoswitch.png" alt="glash 延迟与 IP 风控智能选路评分榜" width="100%" />
+</p>
 
 <details>
 <summary><b>📊 与主流方案核心能力对比（OpenClash / ShellCrash / 裸跑 Mihomo）</b></summary>
 
 | 能力维度 | 裸跑 Mihomo | OpenClash | ShellCrash | **glash** |
 | :--- | :---: | :---: | :---: | :---: |
-| 零环境变量 30s 向导开箱 | ❌ | ⚠️ 仅 OpenWrt | ⚠️ 纯 CLI | ✅ **全平台浏览器向导** |
-| 订阅更新不丢覆写 & 隔离覆写 | ❌ | ⚠️ 项繁杂 | ✅ | ✅ **声明式编译 + 隔离/叠加** |
-| 改错预检 + 自动回滚不断网 | ❌ | ⚠️ 部分校验 | ⚠️ CLI 校验 | ✅ **`mihomo -t` + 10 份快照** |
-| 延迟 + IP 风控智能选路 | ❌ | ❌ | ❌ | ✅ **隔离探测 + 防抖熔断** |
-| 多机场融合 & 本地分享链接解析 | ❌ | ⚠️ 需扩展 | ⚠️ 有限 | ✅ **本地零泄露直转融合** |
-| 历史设备统计 & 单设备一键分流 | ❌ | ⚠️ 仅实时 | ❌ | ✅ **持久化统计 + PAC + 体检** |
-| 崩溃自愈 + 5 通道告警推送 | ❌ | ❌ | ❌ | ✅ **自愈 + `/healthz` + 5 通道** |
-| 部署形态 | 容器/二进制 | 仅 OpenWrt | Linux | ✅ **Docker / Linux / OpenWrt / 梅林** |
+| 原生内置 MCP AI 运维（一句话管代理） | ❌ | ❌ | ❌ | ✅ **Streamable HTTP + 三档权限 + 预检回滚** |
+| 可视化多跳链式代理（中转 → 家宽落地） | ❌ | ❌ | ❌ | ✅ **三跳编排 + 实时拓扑与测速** |
+| 插件商店 & Clash Verge JS 扩展脚本 | ❌ | ❌ | ❌ | ✅ **Goja 沙箱插件市场 + `main()` 兼容** |
+| 3,000+ 开源远程规则库一键引入 | ❌ | ⚠️ 需手填 URL | ⚠️ 有限 | ✅ **4 大源全量检索 + 一键绑定 + 穿透排障** |
+| 延迟 + IP 风控纯净度智能选路 | ❌ | ❌ | ❌ | ✅ **隔离探测 + 滞回防抖 + 高风险熔断** |
+| 零环境变量 30s 向导开箱 & 多机场融合 | ❌ | ⚠️ 仅 OpenWrt | ⚠️ 纯 CLI | ✅ **全平台浏览器向导 + 本地零泄露直转** |
+| 改错预检 + 自动回滚不断网 | ❌ | ⚠️ 部分校验 | ⚠️ CLI 校验 | ✅ **`mihomo -t` + 10 份快照 + 崩溃自愈** |
+| 全平台覆盖 & 在线热更新 | 容器/二进制 | 仅 OpenWrt | Linux | ✅ **Docker / Linux / OpenWrt / 梅林全链路热更** |
 
 </details>
 
@@ -315,49 +347,29 @@ sudo bash scripts/install-linux.sh --variant official   # Smart 内核改为 --v
 
 ---
 
-<a id="screenshots"></a>
+<a id="gallery"></a>
 
-## 🖼️ 界面预览
+## 🖼️ 更多界面全景
 
 <table>
   <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/overview-dark.png" alt="深色模式 3D 全球路由雷达" /><br/>
-      <sub><b>🌍 3D 像素地球路由雷达、实时吞吐波形与双栈纯净度</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/overview-radar-2d.png" alt="2D 世界地图路由雷达" /><br/>
+      <img src="./docs/assets/screenshots/overview-radar-2d.png" alt="2D 世界地图路由雷达与活跃地理链路" /><br/>
       <sub><b>🗺️ 2D 全球路由雷达与跨国活跃流量链路追踪</b></sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/proxies-autoswitch.png" alt="延迟与IP风控智能选路" /><br/>
-      <sub><b>🛡️ 独家「延迟 + IP 风控」隔离探测评分榜</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/proxies-groups.png" alt="代理策略组与节点视图" /><br/>
-      <sub><b>🧩 策略组视图（含 Smart 组）、国旗徽章与在线编辑</b></sub>
+      <img src="./docs/assets/screenshots/proxies-groups.png" alt="双列代理策略组与国旗徽章" /><br/>
+      <sub><b>🧩 默认双列策略组（支持单/双列切换）、Smart 组与在线编辑</b></sub>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
       <img src="./docs/assets/screenshots/devices-telemetry.png" alt="局域网设备与历史流量统计" /><br/>
-      <sub><b>📊 持久化历史流量统计、设备别名与单设备分流</b></sub>
+      <sub><b>📊 局域网设备持久化流量统计、别名备注与单设备一键分流</b></sub>
     </td>
     <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/rules-lab.png" alt="规则命中模拟与DNS实验室" /><br/>
-      <sub><b>🔬 排障实验室：规则命中模拟（穿透 RULE-SET）与 DNS 查询</b></sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/settings-tun.png" alt="TUN透明代理与防回环配置" /><br/>
-      <sub><b>⚡ TUN 旁路由与防回环排除（配合 Sniffer 与 5 通道告警）</b></sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="./docs/assets/screenshots/settings-maintenance.png" alt="面板内在线热更新与内核升级" /><br/>
-      <sub><b>🔄 免 docker.sock 面板内热更新、定时任务与 Smart 内核管理</b></sub>
+      <img src="./docs/assets/screenshots/settings-maintenance.png" alt="双栏设置页与免 docker.sock 面板内热更新" /><br/>
+      <sub><b>🔄 双栏设置页 · 免 docker.sock 面板热更新、Smart 内核与定时任务</b></sub>
     </td>
   </tr>
 </table>
@@ -382,19 +394,43 @@ sudo bash scripts/install-linux.sh --variant official   # Smart 内核改为 --v
 
 </details>
 
+<a id="mcp-guide"></a>
+
+<details>
+<summary><b>🤖 MCP 完整接入指南与通用 AI Agent 一键接入 Prompt</b></summary>
+
+在控制台 **「设置 → AI / MCP」** 开启内置 MCP 服务后，面板会自动填好真实局域网地址与独立 `glash_mcp_*` Token，直接点击 **「复制 Prompt」** 发送给任意 AI 客户端即可自动完成配置与连通性验收（亦可直接复制原生 HTTP JSON 或 `mcp-remote` 配置）。
+
+```markdown
+请帮我把我的 Glash（Mihomo/Clash 代理控制中心）内置 MCP 服务接入到你当前所在的 AI 客户端中，完成后做一次连通性验收。
+
+连接信息：
+- 服务名称：glash
+- 协议类型：Streamable HTTP（远程 MCP）
+- 端点 URL：<在 Glash 设置 → AI / MCP 页自动生成的真实地址，例如 http://192.168.1.10:9090/mcp>
+- 鉴权请求头：Authorization: Bearer <glash_mcp_你的专用令牌>
+
+请按以下步骤执行：
+1. 自动识别你当前运行的客户端环境（WorkBuddy、Claude Code、Cursor、Antigravity、OpenClaw、Codex、Windsurf、Cline、Claude Desktop、Cherry Studio 等），定位对应的 MCP 配置文件或注册命令（不要改动其他已有 MCP 配置）。
+2. 优先配置原生 Streamable HTTP 远程 MCP（url + Authorization Bearer Header）；仅当客户端不支持远程 HTTP、只支持 stdio 时，回退为 `npx -y mcp-remote <URL> --header "Authorization: Bearer <TOKEN>"`。
+3. 接入后调用 `glash_get_overview` 和 `glash_list_groups` 验证连通，汇报 Glash 版本、Mihomo 运行状态和当前策略组列表，再询问我第一步要做什么。
+```
+
+</details>
+
 <details>
 <summary><b>🔌 客户端接入、PAC 自动代理与局域网设备分流</b></summary>
 
 - **常规代理端口**：HTTP `http://<IP>:7890` · SOCKS5 `socks5://<IP>:7891` · Mixed `<IP>:7892`
 - **PAC 自动代理（免装客户端）**：系统代理填 `http://<IP>:9090/proxy.pac`（自动绕过局域网私有段）
 - **终端 / Docker 容器**：`export http_proxy=http://<IP>:7892 https_proxy=http://<IP>:7892`（同 Docker 网络用 `http://glash:7892`）
-- **单设备独立分流**：在「连接与日志 → 局域网设备与统计」中给 Apple TV / PS5 / NAS 起别名并一键绑定 `DIRECT` 或指定策略组
+- **单设备独立分流**：在「连接与日志 → 局域网设备」中给 Apple TV / PS5 / NAS 起别名并一键绑定 `DIRECT` 或指定策略组
 - **代理认证**：在「设置 → 基础与端口」可视化管理多账号 `用户名:密码`
 
 </details>
 
 <details>
-<summary><b>🧬 环境变量、目录结构与面板热更新</b></summary>
+<summary><b>🧬 环境变量、目录结构与运维命令</b></summary>
 
 常规部署仅需 `TZ=Asia/Shanghai`，业务配置均已在面板持久化。可选基础变量：
 
@@ -432,7 +468,7 @@ docker exec glash /app/update_sub.sh   # 手动触发订阅更新
 3. **国内冷启动更新内核 / GeoData / 规则集慢？**
    在「设置 → 系统维护 → GitHub 加速镜像前缀」填入 `https://ghfast.top` 等镜像即可自动回退加速。
 4. **PT / BT 下载机怎么快速直连？**
-   在「规则与覆写」点击「一键加入 PT 直连模板」，或在「局域网设备与统计」中选中下载机 IP 绑定 `DIRECT`。
+   在「规则与覆写」点击「一键加入 PT 直连模板」，或在「局域网设备」中选中下载机 IP 绑定 `DIRECT`。
 5. **Nginx / Caddy 反代 HTTPS 后实时流量图和日志不动？**
    请确保反代透传了 WebSocket 升级头（`Upgrade` 与 `Connection "upgrade"`）。
 
@@ -443,7 +479,7 @@ docker exec glash /app/update_sub.sh   # 手动触发订阅更新
 
 ```text
 cmd/glashd/                 # Go 1.24 控制面入口（内置 --healthcheck）
-internal/                   # api · app · autoswitch · compiler · config · diagnostics · memguard · mihomo · netprobe · notify · rulesets · selfupdate · subparser · telemetry
+internal/                   # api · app · autoswitch · compiler · config · diagnostics · mcp · memguard · mihomo · netprobe · notify · plugins · rulesets · selfupdate · subparser · telemetry
 packaging/
 ├── openwrt/                # OpenWrt 22.03+ 双包插件与签名 Feed 构建脚本
 ├── merlin/                 # 华硕梅林 Koolcenter 软件中心离线插件（.tar.gz）
@@ -465,7 +501,9 @@ bash tests/test_merlin_package.sh                      # 梅林 arm64 容器全�
 
 ## 💬 社区与支持
 
-欢迎在 [Issues](https://github.com/gangz1o/clash4docker/issues) 反馈机型适配与功能建议，或在 [linux.do](https://linux.do/) 交流讨论。
+- 💬 **Telegram 官方交流群**：[**@chat4glash**](https://t.me/chat4glash)（使用交流、机型适配、插件分享与版本动态）
+- 🧩 **官方插件与社区联盟仓库**：[gangz1o/glash-plugins](https://github.com/gangz1o/glash-plugins)
+- 🐛 **问题反馈与需求建议**：[GitHub Issues](https://github.com/gangz1o/clash4docker/issues) · [linux.do](https://linux.do/)
 
 <p align="center">
   <a href="https://star-history.dera.page/#gangz1o/clash4docker&type=date">

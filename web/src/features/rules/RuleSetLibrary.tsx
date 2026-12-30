@@ -148,7 +148,7 @@ export function RuleSetLibrary({
                 onClick={() => void loadCatalog(source, query, true)}
               >
                 <CloudDownload className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
-                {syncing ? '同步 GitHub 中...' : result.synced ? '刷新全量索引' : '同步仓库全量索引'}
+                {syncing ? '同步中...' : result.synced ? '刷新索引' : '同步全量索引'}
               </Button>
             ) : null}
 
@@ -163,24 +163,24 @@ export function RuleSetLibrary({
 
         <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-quiet tabular">
           <span>
-            匹配 {result.total} 条规则集
-            {result.total > result.items.length ? `（展示前 ${result.items.length} 条，可输入关键词精确筛选）` : ''}
+            {result.total} 条规则集
+            {result.total > result.items.length ? `（前 ${result.items.length} 条）` : ''}
           </span>
           {source !== 'curated' && !result.synced ? (
-            <span>当前展示精选子集，点击「同步仓库全量索引」可浏览该仓库全部开源规则</span>
+            <span>点击「同步全量索引」获取完整目录</span>
           ) : null}
         </div>
 
         {loading && result.items.length === 0 ? (
-          <div className="py-10 text-center text-sm text-quiet">正在加载规则库...</div>
+          <div className="py-10 text-center text-sm text-quiet">加载中...</div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2.5">
             {result.items.map((item) => {
               const added = installedUrls.has(item.url);
               return (
                 <div
                   key={item.id}
-                  className="rounded-card border border-line bg-card hover:border-line-strong p-3.5 flex flex-col justify-between gap-3 transition-colors"
+                  className="rounded-card bg-well hover:bg-well-hover/70 p-3.5 flex flex-col justify-between gap-3 transition-colors"
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
@@ -199,15 +199,16 @@ export function RuleSetLibrary({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-line">
-                    <span className="mono text-2xs text-quiet truncate">{item.name}</span>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="mono text-2xs text-quiet truncate min-w-0">{item.name}</span>
                     <Button
                       size="sm"
                       variant={added ? 'secondary' : 'primary'}
+                      className="shrink-0"
                       onClick={() => setDrawer({ open: true, entry: item, editing: null })}
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      {added ? '预览 / 再配' : '预览 / 引入'}
+                      {added ? '配置' : '引入'}
                     </Button>
                   </div>
                 </div>

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { cn } from '@/lib/cn';
 
 interface CardProps {
   children: ReactNode;
@@ -6,7 +7,7 @@ interface CardProps {
 }
 
 export function Card({ children, className = '' }: CardProps) {
-  return <section className={`surface-card p-4 sm:p-5 ${className}`}>{children}</section>;
+  return <section className={cn('surface-card p-4 sm:p-5', className)}>{children}</section>;
 }
 
 interface CardHeaderProps {

@@ -42,7 +42,7 @@ export function SegmentedControl<T extends string>({
         aria-label={ariaLabel}
         className={cn(
           'ui-tabs-list max-w-full overflow-x-auto no-scrollbar',
-          fullWidth && 'w-full',
+          fullWidth && 'is-full w-full',
           soft && 'is-soft',
         )}
       >

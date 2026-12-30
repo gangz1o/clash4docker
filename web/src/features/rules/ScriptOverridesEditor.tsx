@@ -89,8 +89,8 @@ export function ScriptOverridesEditor({
     if (trimmed && trimmed !== DEFAULT_SCRIPT_TEMPLATE.trim() && trimmed !== tpl.content.trim()) {
       const ok = await confirm({
         title: `应用模板「${tpl.label}」？`,
-        description: '当前编辑器中已有脚本内容，应用模板将替换现有草稿（保存前可随时放弃修改）。',
-        confirmText: '替换草稿',
+        description: '将替换当前脚本草稿。',
+        confirmText: '替换',
         cancelText: '取消',
         tone: 'warn',
       });
@@ -106,35 +106,34 @@ export function ScriptOverridesEditor({
       <Card>
         <CardHeader
           title={`${scopeLabel} · JS 扩展脚本`}
-          description="兼容 Clash Verge Rev / Mihomo Party 的 function main(config, profileName)，纯内存沙箱执行（5s 超时保护）"
           actions={
             !readOnly ? (
               <>
                 {isDirty ? (
                   <Button size="sm" variant="ghost" disabled={saving} onClick={onDiscard}>
                     <RotateCcw className="w-3.5 h-3.5" />
-                    放弃修改
+                    放弃
                   </Button>
                 ) : null}
                 <Button size="sm" disabled={checking} onClick={() => void handlePreview(false)}>
                   <Eye className="w-3.5 h-3.5" />
-                  运行预览
+                  预览
                 </Button>
                 <Button size="sm" disabled={checking} onClick={() => void handlePreview(true)}>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  预校验 (mihomo -t)
+                  校验 (-t)
                 </Button>
                 <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>
                   <Save className="w-3.5 h-3.5" />
-                  {saving ? '保存中...' : '保存并热重载'}
+                  {saving ? '保存中...' : '保存'}
                 </Button>
               </>
             ) : null
           }
         />
 
-        <div className="mb-3 px-3.5 py-2 rounded-md bg-well border border-line flex flex-wrap items-center justify-between gap-3">
-          <div className="flex-1 min-w-60">
+        <div className="mb-3 px-3.5 py-2.5 rounded-card bg-well flex flex-wrap items-center justify-between gap-3">
+          <div className="flex-1 min-w-0">
             <Switch
               checked={enabled}
               disabled={readOnly}
@@ -143,34 +142,31 @@ export function ScriptOverridesEditor({
                 if (next && !script.trim()) onChangeScript(DEFAULT_SCRIPT_TEMPLATE);
               }}
               label="启用 JS 扩展脚本"
-              description="开启后在配置编译、订阅定时更新与热重载时自动执行 main(config, profileName)"
+              description="编译与重载时执行 main(config, profileName)"
             />
           </div>
           <Badge tone={enabled ? 'ok' : 'mute'}>{enabled ? '已启用' : '未启用'}</Badge>
         </div>
 
-        <div className="mb-3 px-3.5 py-2.5 rounded-sm bg-st-info-bg border border-st-info-bd text-st-info-tx text-xs space-y-1 leading-relaxed">
-          <div className="font-medium flex items-center gap-1.5">
-            <Info className="w-3.5 h-3.5 shrink-0" />
-            执行顺序：订阅原文 → 规则 / 节点 / YAML 覆写 → 全局扩展脚本 → 订阅扩展脚本 → 应用设置回写 → mihomo -t 校验
-          </div>
-          <div className="pl-5 opacity-90">
-            在「设置」中显式接管的端口、局域网共享、DNS、TUN、Sniffer 及 OpenWrt 透明网关字段会在脚本执行后自动回写；未开启接管的字段将保留脚本修改结果。
+        <div className="mb-3 px-3.5 py-2.5 rounded-card bg-st-info-bg text-st-info-tx text-xs leading-relaxed">
+          <div className="flex items-start gap-1.5">
+            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>顺序：订阅 → 规则 / YAML → 全局脚本 → 订阅脚本 → 设置回写 → mihomo -t</span>
           </div>
         </div>
 
         {isDirty && !readOnly ? (
-          <div className="mb-3 px-3.5 py-2 rounded-sm bg-st-warn-bg border border-st-warn-bd flex items-center justify-between gap-2 text-xs text-st-warn-tx">
-            <span>扩展脚本存在未保存的改动</span>
+          <div className="mb-3 px-3.5 py-2 rounded-card bg-st-warn-bg flex items-center justify-between gap-2 text-xs text-st-warn-tx">
+            <span>有未保存改动</span>
             <Button size="xs" variant="ghost" onClick={onDiscard} className="text-st-warn-tx hover:text-st-warn-tx">
-              还原至已保存版本
+              还原
             </Button>
           </div>
         ) : null}
 
         {!readOnly ? (
           <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-            <span className="text-xs text-quiet">开箱模板：</span>
+            <span className="text-xs text-quiet">模板：</span>
             {SCRIPT_TEMPLATES.map((tpl) => (
               <Tooltip key={tpl.id} content={tpl.description}>
                 <span>
@@ -183,11 +179,11 @@ export function ScriptOverridesEditor({
           </div>
         ) : null}
 
-        <div className="flex rounded-md border border-line-strong bg-well overflow-hidden focus-within:border-brand focus-within:bg-card transition-colors">
+        <div className="flex rounded-card bg-well overflow-hidden ring-1 ring-transparent focus-within:ring-brand focus-within:bg-canvas transition-colors">
           <div
             ref={gutterRef}
             aria-hidden="true"
-            className="select-none py-2.5 px-2.5 text-right mono text-xs leading-relaxed text-quiet bg-well border-r border-line overflow-hidden tabular shrink-0"
+            className="select-none py-2.5 px-2.5 text-right mono text-xs leading-relaxed text-quiet bg-well-hover/40 overflow-hidden tabular shrink-0"
             style={{ minWidth: '2.75rem', maxHeight: '26rem' }}
           >
             {Array.from({ length: lineCount }, (_, i) => (
@@ -206,16 +202,16 @@ export function ScriptOverridesEditor({
               if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
             }}
             placeholder={DEFAULT_SCRIPT_TEMPLATE}
-            className="flex-1 bg-transparent border-0 rounded-none hover:border-transparent focus:border-transparent focus:ring-0 mono text-xs resize-y"
+            className="flex-1 bg-transparent shadow-none border-0 rounded-none hover:bg-transparent focus:bg-transparent focus:border-transparent focus:ring-0 mono text-xs resize-y"
             style={{ maxHeight: '26rem' }}
           />
         </div>
 
         {warnings.length > 0 ? (
-          <div className="mt-3 p-3 rounded-sm bg-st-warn-bg border border-st-warn-bd text-st-warn-tx text-xs space-y-1">
+          <div className="mt-3 p-3.5 rounded-card bg-st-warn-bg text-st-warn-tx text-xs space-y-1">
             <div className="font-medium flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              脚本静态预检提示：
+              脚本静态预检
             </div>
             {warnings.map((w, i) => (
               <div key={i} className="pl-5">{w}</div>
@@ -224,7 +220,7 @@ export function ScriptOverridesEditor({
         ) : null}
 
         {previewError ? (
-          <div className="mt-3 p-3 rounded-sm bg-st-err-bg border border-st-err-bd text-st-err-tx text-xs mono whitespace-pre-wrap break-all">
+          <div className="mt-3 p-3.5 rounded-card bg-st-err-bg text-st-err-tx text-xs mono whitespace-pre-wrap break-all">
             {previewError}
           </div>
         ) : null}

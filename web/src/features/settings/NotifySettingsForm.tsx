@@ -66,7 +66,7 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
     setTestingId(ch.id);
     try {
       await opsApi.testNotifyChannel(ch);
-      push('ok', `通道「${ch.name}」测试通知发送成功`);
+      push('ok', `通道「${ch.name}」测试发送成功`);
     } catch (err) {
       push('err', err instanceof Error ? err.message : '测试发送失败');
     } finally {
@@ -78,8 +78,7 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
     <div className="space-y-4">
       <Card>
         <CardHeader
-          title="无人值守告警触发策略"
-          description="NAS 后台运行时，自动推送崩溃自愈、订阅故障、流量耗尽与到期预警"
+          title="告警策略"
           actions={
             <Badge tone={notify.enabled ? 'ok' : 'mute'}>
               <Bell className="w-3 h-3" />
@@ -89,49 +88,57 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
             </Badge>
           }
         />
-        <div className="space-y-3">
+        <div className="space-y-4">
           <Switch
             disabled={readOnly}
             checked={notify.enabled}
             onChange={(enabled) => patchNotify({ enabled })}
-            label="启用事件通知推送"
+            label="启用事件通知"
+            className="rounded-card bg-well px-3.5 py-2.5"
           />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-line">
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <Switch
               disabled={readOnly}
               checked={notify.events.coreCrash}
               onChange={(coreCrash) => patchEvents({ coreCrash })}
-              label="内核异常崩溃 / 熔断"
+              label="内核崩溃 / 熔断"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
             <Switch
               disabled={readOnly}
               checked={notify.events.subFail}
               onChange={(subFail) => patchEvents({ subFail })}
-              label="订阅定时更新失败"
+              label="订阅更新失败"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
             <Switch
               disabled={readOnly}
               checked={notify.events.autoSwitch}
               onChange={(autoSwitch) => patchEvents({ autoSwitch })}
-              label="智能选路自动切换"
+              label="智能选路切换"
+              className="rounded-card bg-well px-3.5 py-2.5"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-line">
-            <Field label="订阅到期提前预警（天，0 关闭）">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="到期提前预警（天）">
               <Input
                 type="number"
                 min={0}
                 disabled={readOnly}
+                placeholder="0 关闭"
                 value={notify.events.subExpireDays}
                 onChange={(e) => patchEvents({ subExpireDays: Number(e.target.value) || 0 })}
               />
             </Field>
-            <Field label="订阅流量使用阈值预警（%，0 关闭）">
+            <Field label="流量阈值预警（%）">
               <Input
                 type="number"
                 min={0}
                 max={100}
                 disabled={readOnly}
+                placeholder="0 关闭"
                 value={notify.events.trafficPercent}
                 onChange={(e) => patchEvents({ trafficPercent: Number(e.target.value) || 0 })}
               />
@@ -142,8 +149,7 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
 
       <Card>
         <CardHeader
-          title="通知通道列表"
-          description="支持 Webhook、Telegram、Bark、企业微信与飞书机器人，支持单通道实时测试"
+          title="通知通道"
           actions={
             !readOnly ? (
               <Button size="sm" variant="secondary" onClick={addChannel}>
@@ -155,7 +161,7 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
         />
 
         {notify.channels.length === 0 ? (
-          <div className="text-sm text-quiet">尚未添加任何通知通道。</div>
+          <div className="rounded-card bg-well px-3.5 py-3 text-xs text-quiet">暂无通知通道</div>
         ) : (
           <div className="space-y-3">
             {notify.channels.map((ch) => (

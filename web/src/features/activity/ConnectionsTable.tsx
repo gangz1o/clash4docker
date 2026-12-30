@@ -107,7 +107,7 @@ export function ConnectionsTable() {
   return (
     <>
       <Card className="p-0 overflow-hidden">
-        <div className="px-4 py-3 border-b border-line space-y-2.5">
+        <div className="px-4 pt-4 pb-3 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 flex-wrap text-sm tabular">
               <Badge tone={!canStream ? 'warn' : connected ? 'ok' : 'mute'} dot>
@@ -115,7 +115,7 @@ export function ConnectionsTable() {
               </Badge>
               <SegmentedControl options={viewOptions} value={viewMode} onChange={setViewMode} soft />
               <span className="text-quiet text-xs">
-                累计 ↓ {formatBytes(downloadTotal)} · ↑ {formatBytes(uploadTotal)}
+                ↓ {formatBytes(downloadTotal)} · ↑ {formatBytes(uploadTotal)}
               </span>
             </div>
 
@@ -125,7 +125,7 @@ export function ConnectionsTable() {
                 aria-label="搜索连接"
                 value={query}
                 onValueChange={setQuery}
-                placeholder="域名 / 嗅探 / IP / 规则 / 进程..."
+                placeholder="域名 / IP / 规则 / 进程..."
                 wrapperClassName="w-full sm:w-56"
               />
               <Button size="sm" disabled={!canStream} onClick={() => setPaused((v) => !v)}>
@@ -153,21 +153,20 @@ export function ConnectionsTable() {
               ))}
             </div>
             <span className="text-xs text-quiet tabular">
-              匹配 {filtered.length} 条
-              {filtered.length > MAX_RENDER ? `（仅展示前 ${MAX_RENDER} 条，请筛选缩小范围）` : ''}
+              {filtered.length} 条{filtered.length > MAX_RENDER ? `（前 ${MAX_RENDER} 条）` : ''}
             </span>
           </div>
         </div>
 
         {filtered.length === 0 ? (
           <EmptyState
-            title={!canStream ? '本机代理服务已关闭' : viewMode === 'closed' ? '暂无已关闭连接记录' : '暂无匹配的活跃连接'}
+            title={!canStream ? '代理已停' : viewMode === 'closed' ? '暂无历史连接' : '暂无活跃连接'}
             description={
               !canStream
-                ? '开启代理服务后将自动恢复实时连接流'
+                ? '开启代理后恢复连接流'
                 : query || chip !== 'all'
-                  ? '请尝试调整关键词或过滤条件'
-                  : '产生网络流量后连接将实时显示在此处'
+                  ? '尝试调整筛选条件'
+                  : undefined
             }
           />
         ) : (
@@ -228,7 +227,7 @@ export function ConnectionsTable() {
       <ConfirmDialog
         open={confirmCloseAll}
         title="断开全部活跃连接？"
-        description="确认断开当前所有活跃连接吗？正在进行的传输将会立即中断。"
+        description="将立即中断当前所有传输。"
         confirmText="全部断开"
         tone="danger"
         busy={closingAll}

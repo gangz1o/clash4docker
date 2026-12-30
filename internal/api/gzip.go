@@ -49,8 +49,8 @@ func shouldAttemptGzip(r *http.Request) bool {
 		return false
 	}
 	p := r.URL.Path
-	// Never wrap /healthz, Mihomo reverse-proxied streams, or WebSocket-capable endpoints.
-	if p == "/healthz" || strings.HasPrefix(p, "/api/glash/mihomo/") || isLegacyMihomoPath(p) {
+	// Never wrap /healthz, /mcp (Streamable HTTP), Mihomo reverse-proxied streams, or WebSocket-capable endpoints.
+	if p == "/healthz" || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || strings.HasPrefix(p, "/api/glash/mihomo/") || isLegacyMihomoPath(p) {
 		return false
 	}
 	// Skip already-compressed binary assets.

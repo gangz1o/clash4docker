@@ -114,11 +114,23 @@ export function LanDevicesPanel() {
             </div>
           </div>
           <div className="flex items-center gap-1.5">
-            <Button size="sm" variant="ghost" onClick={() => void loadAll()}>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label="刷新统计"
+              tooltip="刷新"
+              onClick={() => void loadAll()}
+            >
               <RefreshCw className="w-3.5 h-3.5" />
             </Button>
             {!readOnly ? (
-              <Button size="sm" variant="ghost" onClick={() => setConfirmReset(true)} title="清空统计">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label="清空统计"
+                tooltip="清空统计"
+                onClick={() => setConfirmReset(true)}
+              >
                 <RotateCcw className="w-3.5 h-3.5" />
               </Button>
             ) : null}
@@ -128,19 +140,16 @@ export function LanDevicesPanel() {
 
       {!readOnly ? (
         <Card>
-          <CardHeader
-            title="设备备注与按终端一键分流"
-            description="为局域网 IP 命名，或绑定固定分流目标（如 DIRECT / 策略组名，自动写入置顶 SRC-IP-CIDR 规则）"
-          />
+          <CardHeader title="设备备注与分流" />
           <form onSubmit={handleSaveDevice} className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
-            <Field label="局域网源 IP">
+            <Field label="源 IP">
               <Input className="mono text-xs" value={ip} onChange={(e) => setIp(e.target.value)} placeholder="192.168.1.50" required />
             </Field>
-            <Field label="设备名称">
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：Apple TV / PS5" />
+            <Field label="设备名">
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Apple TV / PS5" />
             </Field>
-            <Field label="专属分流策略（可选）">
-              <Input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="DIRECT 或策略组名" />
+            <Field label="分流策略（可选）">
+              <Input value={target} onChange={(e) => setTarget(e.target.value)} placeholder="DIRECT 或策略组" />
             </Field>
             <Button type="submit" size="sm" variant="primary" disabled={busy}>
               {ip && aliasMap.has(ip) ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
@@ -152,10 +161,10 @@ export function LanDevicesPanel() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Card>
-          <CardHeader title="局域网终端流量排行" description="点击任意 IP 可快速填入上方编辑别名与分流" />
+          <CardHeader title="局域网终端排行" />
           <div className="space-y-2">
             {(telemetry?.topClients ?? []).length === 0 ? (
-              <div className="text-xs text-quiet">暂无采样记录</div>
+              <div className="text-xs text-quiet">暂无记录</div>
             ) : (
               (telemetry?.topClients ?? []).map((item) => {
                 const dev = aliasMap.get(item.key);
@@ -167,7 +176,7 @@ export function LanDevicesPanel() {
                       setName(dev?.name ?? '');
                       setTarget(dev?.target ?? '');
                     }}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-sm bg-well hover:bg-well-hover cursor-pointer text-xs"
+                    className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 cursor-pointer text-xs transition-colors"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -177,15 +186,16 @@ export function LanDevicesPanel() {
                         {dev?.target ? <Badge variant="tag" size="xs" tone="brand">{dev.target}</Badge> : null}
                       </div>
                       <div className="text-2xs text-quiet mt-0.5 tabular">
-                        {item.connections} 连接 · 最近活跃 {formatRelativeTime(item.lastSeen)}
+                        {item.connections} 连接 · {formatRelativeTime(item.lastSeen)}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0 tabular">
                       <span className="font-medium text-ink">{formatBytes(item.upload + item.download)}</span>
                       {dev && !readOnly ? (
                         <Button
-                          size="sm"
+                          size="icon-sm"
                           variant="ghost"
+                          aria-label="删除设备备注"
                           onClick={(ev) => {
                             ev.stopPropagation();
                             void handleDeleteDevice(item.key);
@@ -203,22 +213,22 @@ export function LanDevicesPanel() {
         </Card>
 
         <Card>
-          <CardHeader title="历史代理节点 / 规则 Top 排行" description="跨会话累计落盘统计" />
-          <div className="space-y-3">
+          <CardHeader title="节点与规则排行" />
+          <div className="space-y-4">
             <div className="space-y-1.5">
               <div className="text-2xs font-medium text-quiet">热门出口节点</div>
               {(telemetry?.topProxies ?? []).slice(0, 6).map((p) => (
-                <div key={p.key} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xs bg-shell text-xs">
-                  <span className="text-ink truncate">{p.key}</span>
+                <div key={p.key} className="flex items-center justify-between gap-2 px-3 py-2 rounded-card bg-well text-xs">
+                  <span className="text-ink truncate min-w-0">{p.key}</span>
                   <span className="tabular text-ink-2 shrink-0">{formatBytes(p.upload + p.download)}</span>
                 </div>
               ))}
             </div>
-            <div className="space-y-1.5 pt-2 border-t border-line">
+            <div className="space-y-1.5">
               <div className="text-2xs font-medium text-quiet">热门命中规则</div>
               {(telemetry?.topRules ?? []).slice(0, 6).map((r) => (
-                <div key={r.key} className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xs bg-shell text-xs">
-                  <span className="mono text-ink truncate">{r.key}</span>
+                <div key={r.key} className="flex items-center justify-between gap-2 px-3 py-2 rounded-card bg-well text-xs">
+                  <span className="mono text-ink truncate min-w-0">{r.key}</span>
                   <span className="tabular text-ink-2 shrink-0">{formatBytes(r.upload + r.download)}</span>
                 </div>
               ))}
@@ -229,8 +239,8 @@ export function LanDevicesPanel() {
 
       <ConfirmDialog
         open={confirmReset}
-        title="清空历史累计流量统计？"
-        description="确认清空所有历史累计流量与终端排行统计吗？此操作不可撤销。"
+        title="清空历史统计？"
+        description="清空全部历史流量与终端排行，无法撤销。"
         confirmText="确认清空"
         tone="danger"
         busy={busy}

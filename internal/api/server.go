@@ -11,11 +11,13 @@ import (
 	"strings"
 
 	"github.com/gangz1o/clash4docker/internal/app"
+	"github.com/gangz1o/clash4docker/internal/mcp"
 )
 
 type Server struct {
 	svc              *app.Service
 	auth             *authManager
+	mcp              *mcp.Server
 	ui               http.Handler
 	root             http.Handler
 	localTarget      *url.URL
@@ -27,6 +29,7 @@ func NewServer(svc *app.Service) *Server {
 	s := &Server{
 		svc:  svc,
 		auth: newAuthManager(svc.Store().LoadOrCreateSessionKey(), svc.ActiveSecret),
+		mcp:  mcp.NewServer(svc),
 		ui:   newUIHandler(),
 	}
 	s.initLocalReverseProxies()
@@ -55,6 +58,8 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/inventory/proxies/reset", s.handleInventoryProxyReset)
 	protected.HandleFunc("/api/glash/inventory/groups", s.handleInventoryGroup)
 	protected.HandleFunc("/api/glash/inventory/groups/reset", s.handleInventoryGroupReset)
+	protected.HandleFunc("/api/glash/inventory/chains", s.handleInventoryChains)
+	protected.HandleFunc("/api/glash/inventory/chains/toggle", s.handleInventoryChainToggle)
 
 	// RuleSets & Rule Providers
 	protected.HandleFunc("/api/glash/rulesets/sources", s.handleRuleSetSources)
@@ -67,6 +72,7 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/profiles", s.handleProfilesRoot)
 	protected.HandleFunc("/api/glash/profiles/refresh-active", s.handleRefreshActive)
 	protected.HandleFunc("/api/glash/profiles/parse-links", s.handleParseShareLinks)
+	protected.HandleFunc("/api/glash/profiles/node-catalog", s.handleProfileNodeCatalog)
 	protected.HandleFunc("/api/glash/profiles/", s.handleProfileItem)
 	protected.HandleFunc("/api/glash/snapshots", s.handleSnapshots)
 	protected.HandleFunc("/api/glash/snapshots/", s.handleSnapshots)
@@ -111,6 +117,10 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/plugins/install", s.handlePluginInstall)
 	protected.HandleFunc("/api/glash/plugins/order", s.handlePluginOrder)
 
+	// Built-in MCP control-plane management
+	protected.HandleFunc("/api/glash/mcp/info", s.handleMCPInfo)
+	protected.HandleFunc("/api/glash/mcp/rotate-token", s.handleMCPRotateToken)
+
 	// Catch-all JSON 404 inside /api/glash/
 	protected.HandleFunc("/api/glash/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "endpoint not found")
@@ -120,10 +130,12 @@ func (s *Server) buildRouter() http.Handler {
 	// Public operational endpoints
 	rootMux.HandleFunc("/healthz", s.handleHealthz)
 	rootMux.HandleFunc("/proxy.pac", s.handlePAC)
+	rootMux.HandleFunc("/mcp", s.handleMCPEndpoint)
 	rootMux.HandleFunc("/api/glash/auth/status", s.handleAuthStatus)
 	rootMux.HandleFunc("/api/glash/auth/login", s.handleLogin)
 	rootMux.HandleFunc("/api/glash/auth/logout", s.handleLogout)
 	rootMux.HandleFunc("/api/glash/setup", s.handleSetup)
+	rootMux.HandleFunc("/api/glash/setup/restore", s.handleSetupRestore)
 
 	// Authenticated Mihomo proxy & control-plane APIs
 	rootMux.HandleFunc("/api/glash/mihomo/", s.proxyMihomoHandler)

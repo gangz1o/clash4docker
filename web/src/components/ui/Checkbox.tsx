@@ -29,7 +29,7 @@ export function Checkbox({
       aria-label={!label ? ariaLabel : undefined}
       onCheckedChange={(next) => onCheckedChange(Boolean(next))}
       className={cn(
-        'inline-flex items-center justify-center w-4 h-4 rounded-xs border border-line-strong bg-canvas text-brand-fg transition-colors shrink-0 cursor-pointer hover:border-ink-2 data-[checked]:bg-brand data-[checked]:border-brand disabled:opacity-50 disabled:cursor-not-allowed',
+        'inline-flex items-center justify-center w-4 h-4 rounded-xs border border-transparent bg-well-hover text-brand-fg transition-colors shrink-0 cursor-pointer hover:bg-faint/70 data-[checked]:bg-brand data-[checked]:border-brand disabled:opacity-50 disabled:cursor-not-allowed',
         !label && className,
       )}
     >

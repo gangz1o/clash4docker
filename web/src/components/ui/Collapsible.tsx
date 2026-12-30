@@ -23,15 +23,22 @@ export function Collapsible({ open, onOpenChange, className, children }: Collaps
 
 export function CollapsibleTrigger({
   className,
+  disabled,
   children,
   'aria-label': ariaLabel,
 }: {
   className?: string;
+  disabled?: boolean;
   children: ReactNode;
   'aria-label'?: string;
 }) {
   return (
-    <BaseCollapsible.Trigger aria-label={ariaLabel} className={className}>
+    <BaseCollapsible.Trigger
+      type="button"
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className={className}
+    >
       {children}
     </BaseCollapsible.Trigger>
   );

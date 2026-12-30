@@ -1,3 +1,5 @@
+import type { ParsedNodeSummary } from '@/types/chains';
+
 export interface DiagnosticHint {
   level: 'info' | 'warn' | 'error';
   code: string;
@@ -7,6 +9,8 @@ export interface DiagnosticHint {
 
 export interface NetworkDiagnostics {
   networkMode: 'host' | 'bridge' | 'none' | 'unknown' | string;
+  inContainer?: boolean;
+  hostPid?: boolean;
   ipv4Forward: boolean;
   ipv6Forward: boolean;
   hasNftables: boolean;
@@ -110,6 +114,7 @@ export interface RuleMatchInput {
   host: string;
   ip: string;
   port: number;
+  srcPort?: number;
   srcIp: string;
   process: string;
 }
@@ -129,6 +134,8 @@ export interface ShareLinkParseResult {
   yaml: string;
   converted: boolean;
   count: number;
+  nodes?: ParsedNodeSummary[];
+  warnings?: string[];
 }
 
 export interface AutoUpdateSettings {
@@ -169,4 +176,56 @@ export interface AppUpgradeResult {
   targetVersion: string;
   message?: string;
   appUpdate?: AppUpdateInfo;
+}
+
+export type MCPAccessMode = 'readonly' | 'standard' | 'full';
+
+export interface MCPSettings {
+  enabled: boolean;
+  token: string;
+  accessMode: MCPAccessMode;
+  exposePlugins: boolean;
+}
+
+export interface MCPToolSummary {
+  name: string;
+  description: string;
+  tier: MCPAccessMode;
+  readOnly: boolean;
+  plugin?: boolean;
+}
+
+export interface MCPPromptArgument {
+  name: string;
+  description?: string;
+  required?: boolean;
+}
+
+export interface MCPPromptDef {
+  name: string;
+  description?: string;
+  arguments?: MCPPromptArgument[];
+}
+
+export interface MCPAuditEvent {
+  time: string;
+  level: 'info' | 'warn' | 'error';
+  category: string;
+  message: string;
+}
+
+export interface MCPInfoSummary {
+  enabled: boolean;
+  endpoint: string;
+  suggestedEndpoints?: string[];
+  accessMode: MCPAccessMode;
+  exposePlugins: boolean;
+  readOnlyHost: boolean;
+  activeSessions: number;
+  toolCount: number;
+  promptCount: number;
+  resourceCount: number;
+  tools: MCPToolSummary[];
+  prompts: MCPPromptDef[];
+  recentEvents: MCPAuditEvent[];
 }

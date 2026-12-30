@@ -1,5 +1,4 @@
 import { ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DelayPill } from '@/components/ui/DelayPill';
 import { ProtocolTag, ProxyAvatar } from '@/components/ui/ProxyAvatar';
@@ -66,7 +65,7 @@ export function HeroExitStrip({
   const renderProbe = (item: ConnectivityTarget) => {
     const tone = probeLatencyTone(item, proxyRunning);
     const tip = item.reachable
-      ? `${item.group === 'direct' ? '国内直连' : '海外代理'} · HTTP ${item.statusCode ?? 200}`
+      ? `${item.group === 'direct' ? '直连' : '代理'} · HTTP ${item.statusCode ?? 200}`
       : item.error || '不可达';
     return (
       <Tooltip key={item.id} content={tip}>
@@ -74,7 +73,7 @@ export function HeroExitStrip({
           <span className={`status-dot ${tone.dot}`} />
           <span className="font-medium text-ink">{item.name}</span>
           <span className={`mono text-xs ${tone.text}`}>
-            {!proxyRunning ? '--' : item.reachable ? `${item.latencyMs ?? 0}ms` : item.error || '失败'}
+            {!proxyRunning ? '--' : item.reachable ? `${item.latencyMs ?? 0}ms` : '失败'}
           </span>
         </span>
       </Tooltip>
@@ -82,10 +81,10 @@ export function HeroExitStrip({
   };
 
   return (
-    <div className="px-3.5 py-3 sm:px-5 sm:py-3.5 space-y-3 bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+    <div className="bg-well rounded-card px-3.5 py-3 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-wrap flex-1">
-          <span className="text-xs font-medium text-ink-2 shrink-0">主力出站</span>
+          <span className="text-xs font-medium text-quiet shrink-0">出站</span>
           {activeGroup && leafNode ? (
             <>
               <Select
@@ -93,7 +92,7 @@ export function HeroExitStrip({
                 value={activeGroupName}
                 onChange={(e) => onPinGroup(e.target.value)}
                 aria-label="选择关注策略组"
-                className="w-auto max-w-[144px] sm:max-w-[152px]"
+                className="w-auto max-w-[140px]"
               >
                 {groups.map((g) => (
                   <option key={g.name} value={g.name}>
@@ -102,9 +101,9 @@ export function HeroExitStrip({
                 ))}
               </Select>
               <ChevronRight className="w-3.5 h-3.5 text-faint shrink-0 hidden sm:inline" />
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 max-w-full">
+              <div className="flex items-center gap-1.5 min-w-0 max-w-full">
                 <ProxyAvatar name={leafNode.name} nodeType={leafNode.type} size="sm" />
-                <span className="text-sm sm:text-base font-medium text-ink truncate max-w-[165px] sm:max-w-[195px]">
+                <span className="text-sm font-medium text-ink truncate max-w-[160px] sm:max-w-[190px]">
                   {leafNode.name}
                 </span>
                 <ProtocolTag type={leafNode.type} />
@@ -113,18 +112,16 @@ export function HeroExitStrip({
                 delay={leafDelay}
                 testing={testingNode}
                 disabled={testingNode}
-                tooltip="点击重测当前节点延迟"
+                tooltip="重测延迟"
                 onClick={() => onTestNode(leafNode.name)}
               />
             </>
           ) : (
-            <span className="text-sm text-quiet">
-              {proxyRunning || !isLocal ? '加载策略组...' : '代理已关闭'}
-            </span>
+            <span className="text-xs text-quiet">--</span>
           )}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2.5 w-full sm:w-auto shrink-0">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
           {canSwitch && activeGroup ? (
             <Select
               variant="compact"
@@ -132,7 +129,7 @@ export function HeroExitStrip({
               value={activeGroup.now || ''}
               onChange={(e) => onSelectNode(activeGroup.name, e.target.value)}
               aria-label="切换当前节点"
-              className="flex-1 sm:flex-none sm:w-auto sm:max-w-[184px] min-w-0"
+              className="flex-1 sm:flex-none sm:w-auto sm:max-w-[176px] min-w-0"
             >
               {activeGroup.all?.map((member) => (
                 <option key={member} value={member}>
@@ -142,38 +139,26 @@ export function HeroExitStrip({
             </Select>
           ) : null}
           <Button size="xs" variant="ghost" onClick={() => onNavigate('proxies')} className="text-brand-ink hover:text-brand-ink">
-            全部节点
+            节点
             <ArrowUpRight className="w-3.5 h-3.5" />
           </Button>
         </div>
       </div>
 
       {isLocal ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-2.5 border-t border-line">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-0.5">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
             {loadingConnect && probeItems.length === 0 ? (
-              <Skeleton className="h-3.5 w-44 sm:w-64 max-w-full" />
+              <Skeleton className="h-3.5 w-44 max-w-full" />
             ) : probeItems.length === 0 ? (
-              <span className="text-xs text-quiet">
-                {proxyRunning ? '暂无连通性探测数据，点击右侧「重测」获取' : '代理已关闭，暂停连通性探测'}
-              </span>
+              <span className="text-xs text-quiet">{proxyRunning ? '点击重测连通性' : '--'}</span>
             ) : (
               <>
-                {directProbes.length > 0 ? (
-                  <>
-                    <Badge variant="tag" size="xs" tone="info">直连</Badge>
-                    {directProbes.map(renderProbe)}
-                  </>
-                ) : null}
+                {directProbes.map(renderProbe)}
                 {directProbes.length > 0 && proxyProbes.length > 0 ? (
-                  <span className="text-faint hidden sm:inline">|</span>
+                  <span className="text-faint hidden sm:inline">·</span>
                 ) : null}
-                {proxyProbes.length > 0 ? (
-                  <>
-                    <Badge variant="tag" size="xs" tone="ok">代理</Badge>
-                    {proxyProbes.map(renderProbe)}
-                  </>
-                ) : null}
+                {proxyProbes.map(renderProbe)}
               </>
             )}
           </div>

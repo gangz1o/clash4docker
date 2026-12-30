@@ -9,17 +9,14 @@
     <link rel="icon" type="image/x-icon" href="./favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="manifest" href="./site.webmanifest" />
-    <meta name="theme-color" content="#f7f8fa" />
+    <meta name="theme-color" content="#f1f3f6" />
     <script>
       (function () {
         try {
-          var saved = localStorage.getItem('glash-theme');
-          var dark =
-            saved === 'dark' ||
-            (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var dark = localStorage.getItem('glash-theme') === 'dark';
           document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', dark ? '#0b0d10' : '#f7f8fa');
+          if (meta) meta.setAttribute('content', dark ? '#080a0f' : '#f1f3f6');
         } catch (_) {}
       })();
     </script>

@@ -114,7 +114,7 @@ export function ProxyAvatar({
       }
       if (custom.kind === 'emoji') {
         return (
-          <span className={`${dims.box} ${dims.radius} shrink-0 inline-flex items-center justify-center bg-well border border-line leading-none ${dims.emoji}`}>
+          <span className={`${dims.box} ${dims.radius} shrink-0 inline-flex items-center justify-center bg-well leading-none ${dims.emoji}`}>
             {custom.value}
           </span>
         );
@@ -122,7 +122,7 @@ export function ProxyAvatar({
       if (custom.kind === 'cat') {
         const Icon = CATEGORY_ICONS[custom.id] ?? Server;
         return (
-          <span className={`${dims.box} ${dims.radius} shrink-0 inline-flex items-center justify-center bg-well text-ink-2 border border-line`}>
+          <span className={`${dims.box} ${dims.radius} shrink-0 inline-flex items-center justify-center bg-well text-ink-2`}>
             <Icon className={dims.icon} strokeWidth={1.9} />
           </span>
         );
@@ -144,7 +144,7 @@ export function ProxyAvatar({
     const category = visual.kind === 'category' ? visual.category : 'server';
     const Icon = CATEGORY_ICONS[category] ?? Server;
     return (
-      <span className={`${dims.box} ${dims.radius} shrink-0 inline-flex items-center justify-center bg-well text-ink-2 border border-line`}>
+      <span className={`${dims.box} ${dims.radius} shrink-0 inline-flex items-center justify-center bg-well text-ink-2`}>
         <Icon className={dims.icon} strokeWidth={1.9} />
       </span>
     );

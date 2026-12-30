@@ -3,6 +3,7 @@ import type { Inventory } from '@/types/glash';
 export const GROUP_TYPES = new Set(['Selector', 'URLTest', 'Fallback', 'LoadBalance', 'Smart']);
 export const HIDDEN_INTERNAL_GROUPS = new Set(['__glash_probe__']);
 export const NON_TESTABLE_BUILTINS = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE']);
+export const CHAIN_INTERNAL_PREFIX = '⛓ ';
 export const EMPTY_INVENTORY: Inventory = {
   proxies: [],
   groups: [],
@@ -12,6 +13,9 @@ export const EMPTY_INVENTORY: Inventory = {
 
 const TEST_OPTS_KEY = 'glash-delay-test-opts';
 const EXPANDED_STORAGE_KEY = 'glash-proxies-expanded';
+const GROUP_COLS_STORAGE_KEY = 'glash-proxies-group-cols';
+
+export type GroupColumns = 1 | 2;
 
 export interface DelayTestOptions {
   url: string;
@@ -60,6 +64,24 @@ export function loadExpandedMap(): Record<string, boolean> {
 export function saveExpandedMap(next: Record<string, boolean>): void {
   try {
     localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadGroupColumns(): GroupColumns {
+  try {
+    const raw = localStorage.getItem(GROUP_COLS_STORAGE_KEY);
+    if (raw === '1') return 1;
+  } catch {
+    // ignore storage errors
+  }
+  return 2;
+}
+
+export function saveGroupColumns(cols: GroupColumns): void {
+  try {
+    localStorage.setItem(GROUP_COLS_STORAGE_KEY, String(cols));
   } catch {
     // ignore storage errors
   }

@@ -66,9 +66,11 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
             }
           : undefined
       }
-      className={`proxy-tile group px-3 py-2.5 flex flex-col justify-between gap-2 ${
+      className={`proxy-tile group border-0 rounded-card px-3 py-2.5 flex flex-col justify-between gap-2 transition-colors ${
         selectable ? 'cursor-pointer' : ''
-      } ${selected ? 'is-selected' : ''} ${highlighted ? 'ring-2 ring-brand' : ''}`}
+      } ${selected ? 'is-selected' : 'bg-well hover:bg-well-hover'} ${
+        highlighted ? 'ring-2 ring-brand' : ''
+      }`}
     >
       <div className="flex items-start gap-2 min-w-0">
         <div className="mt-0.5">

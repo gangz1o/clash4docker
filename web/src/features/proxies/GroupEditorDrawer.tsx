@@ -3,19 +3,24 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field, Input, Select, Textarea } from '@/components/ui/Field';
+import { Field, Textarea } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { useAppSession } from '@/context/AppSessionContext';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
-import { GroupMembersPicker } from '@/features/proxies/GroupMembersPicker';
+import {
+  GroupVisualFields,
+  createGroupDraft,
+  type GroupVisualDraft,
+} from '@/features/proxies/GroupVisualFields';
 import { detectAdvancedGroupFields, patchGroupYAML } from '@/features/proxies/groupYaml';
 import type { GroupItemSummary, Inventory } from '@/types/glash';
 
 type EditMode = 'visual' | 'yaml';
 const MODE_OPTIONS: { value: EditMode; label: string }[] = [
-  { value: 'visual', label: '可视化编排' },
-  { value: 'yaml', label: 'YAML 编辑' },
+  { value: 'visual', label: '可视化' },
+  { value: 'yaml', label: 'YAML' },
 ];
 
 interface GroupEditorDrawerProps {
@@ -27,30 +32,25 @@ interface GroupEditorDrawerProps {
 }
 
 export function GroupEditorDrawer({ open, editing, availableMembers, onClose, onUpdated }: GroupEditorDrawerProps) {
+  const { overview } = useAppSession();
   const confirm = useConfirm();
   const { push } = useToast();
   const [mode, setMode] = useState<EditMode>('visual');
-  const [name, setName] = useState('');
-  const [type, setType] = useState('select');
-  const [url, setUrl] = useState('https://www.gstatic.com/generate_204');
-  const [interval, setInterval] = useState('300');
-  const [tolerance, setTolerance] = useState('50');
-  const [members, setMembers] = useState<string[]>([]);
-  const [useProviders, setUseProviders] = useState<string[]>([]);
+  const [draft, setDraft] = useState<GroupVisualDraft>(() => createGroupDraft(null));
   const [yamlText, setYamlText] = useState('');
   const [yamlBaseline, setYamlBaseline] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const isSmartCore =
+    overview?.mihomo.variant === 'smart' ||
+    (overview?.mihomo.version ?? '').toLowerCase().includes('smart');
+
+  const initialDraft = useMemo(() => createGroupDraft(editing), [editing]);
+
   useEffect(() => {
     if (!open) return;
     setMode('visual');
-    setName(editing?.name ?? '自定义分组');
-    setType(editing?.type || 'select');
-    setUrl(editing?.url || 'https://www.gstatic.com/generate_204');
-    setInterval(String(editing?.interval || 300));
-    setTolerance(String(editing?.tolerance || 50));
-    setMembers(editing?.proxies ?? ['DIRECT']);
-    setUseProviders(editing?.use ?? []);
+    setDraft(createGroupDraft(editing));
     setYamlText(editing?.yaml ?? '');
     setYamlBaseline(editing?.yaml ?? '');
   }, [open, editing]);
@@ -60,13 +60,14 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
 
   const buildPatched = () =>
     patchGroupYAML(baseYaml, {
-      name: name.trim(),
-      type,
-      members,
-      url: url.trim(),
-      interval: Number(interval),
-      tolerance: Number(tolerance),
-      useProviders,
+      name: draft.name.trim(),
+      type: draft.type,
+      strategy: draft.strategy,
+      members: draft.members,
+      url: draft.url.trim(),
+      interval: Number(draft.interval),
+      tolerance: Number(draft.tolerance),
+      useProviders: draft.useProviders,
     });
 
   const yamlManuallyEdited = mode === 'yaml' && yamlText !== yamlBaseline;
@@ -74,17 +75,8 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
   const isDirty = useMemo(() => {
     if (!open) return false;
     if (mode === 'yaml') return yamlText !== (editing?.yaml ?? '');
-    if (!editing) return name !== '自定义分组' || type !== 'select' || members.join(',') !== 'DIRECT';
-    return (
-      name !== editing.name ||
-      type !== (editing.type || 'select') ||
-      url !== (editing.url || 'https://www.gstatic.com/generate_204') ||
-      interval !== String(editing.interval || 300) ||
-      tolerance !== String(editing.tolerance || 50) ||
-      JSON.stringify(members) !== JSON.stringify(editing.proxies ?? []) ||
-      JSON.stringify(useProviders) !== JSON.stringify(editing.use ?? [])
-    );
-  }, [open, mode, yamlText, editing, name, type, url, interval, tolerance, members, useProviders]);
+    return JSON.stringify(draft) !== JSON.stringify(initialDraft);
+  }, [open, mode, yamlText, editing, draft, initialDraft]);
 
   const switchMode = async (next: EditMode) => {
     if (next === mode) return;
@@ -114,7 +106,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
     try {
       const payloadYAML = mode === 'yaml' ? yamlText : buildPatched();
       const inv = await glashApi.saveGroup(editing?.name ?? '', payloadYAML);
-      push('ok', `策略组「${name || editing?.name}」已保存并热重载`);
+      push('ok', `策略组「${draft.name || editing?.name}」已保存并热重载`);
       await onUpdated(inv);
       onClose();
     } catch (err) {
@@ -166,8 +158,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
     <InspectorDrawer
       open={open}
       dirty={isDirty}
-      title={editing ? `编辑策略组：${editing.name}` : '新增策略组'}
-      subtitle="可视化保存自动保留高级动态字段，持久化生效且支持恢复订阅默认"
+      title={editing ? `编辑组：${editing.name}` : '新增策略组'}
       onClose={onClose}
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
@@ -189,7 +180,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
             <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
             <Button size="sm" variant="primary" type="submit" form="group-editor-form" disabled={busy}>
               <Save className="w-3.5 h-3.5" />
-              {busy ? '校验生效中...' : '保存并热重载'}
+              {busy ? '保存中...' : '保存'}
             </Button>
           </div>
         </div>
@@ -197,51 +188,30 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
     >
       <form id="group-editor-form" onSubmit={handleSave} className="space-y-4">
         <div className="flex items-center justify-between gap-2">
-          {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">已自定义覆写</Badge> : <span />}
+          {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">自定义覆写</Badge> : <span />}
           <SegmentedControl options={MODE_OPTIONS} value={mode} onChange={(next) => void switchMode(next)} soft />
         </div>
 
         {mode === 'visual' && advancedFields.length > 0 ? (
-          <div className="p-3 rounded-sm bg-st-info-bg border border-st-info-bd text-st-info-tx text-xs flex items-start gap-2">
+          <div className="p-3 rounded-card bg-st-info-bg text-st-info-tx text-xs flex items-start gap-2">
             <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <div>
-              检测到高级动态字段（<span className="mono">{advancedFields.join(', ')}</span>
-              ），可视化保存时将完整保留这些字段；如需修改请切换至「YAML 编辑」模式。
+              保存时保留高级字段（<span className="mono">{advancedFields.join(', ')}</span>），修改请切 YAML。
             </div>
           </div>
         ) : null}
 
         {mode === 'yaml' ? (
-          <Field label="策略组完整 YAML">
+          <Field label="策略组 YAML">
             <Textarea rows={15} className="mono text-xs" value={yamlText} onChange={(e) => setYamlText(e.target.value)} required />
           </Field>
         ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="策略组名称">
-                <Input value={name} onChange={(e) => setName(e.target.value)} required />
-              </Field>
-              <Field label="策略类型">
-                <Select value={type} onChange={(e) => setType(e.target.value)}>
-                  <option value="select">select（手动选择）</option>
-                  <option value="url-test">url-test（自动测速）</option>
-                  <option value="fallback">fallback（故障转移）</option>
-                  <option value="load-balance">load-balance（负载均衡）</option>
-                  <option value="smart">smart（Smart 内核智能选路）</option>
-                </Select>
-              </Field>
-            </div>
-
-            {type !== 'select' ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Field label="测速 URL"><Input value={url} onChange={(e) => setUrl(e.target.value)} /></Field>
-                <Field label="间隔 (秒)"><Input type="number" value={interval} onChange={(e) => setInterval(e.target.value)} /></Field>
-                <Field label="容差 (ms)"><Input type="number" value={tolerance} onChange={(e) => setTolerance(e.target.value)} /></Field>
-              </div>
-            ) : null}
-
-            <GroupMembersPicker groupName={name} members={members} availableMembers={availableMembers} onChange={setMembers} />
-          </>
+          <GroupVisualFields
+            draft={draft}
+            availableMembers={availableMembers}
+            isSmartCore={isSmartCore}
+            onPatch={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
+          />
         )}
       </form>
     </InspectorDrawer>

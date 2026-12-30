@@ -16,20 +16,28 @@ import (
 )
 
 type ShareLinkParseResult struct {
-	YAML      string `json:"yaml"`
-	Converted bool   `json:"converted"`
-	Count     int    `json:"count"`
+	YAML      string                        `json:"yaml"`
+	Converted bool                          `json:"converted"`
+	Count     int                           `json:"count"`
+	Nodes     []subparser.ParsedNodeSummary `json:"nodes"`
+	Warnings  []string                      `json:"warnings,omitempty"`
 }
 
 func (s *Service) ParseShareLinks(rawText string) (ShareLinkParseResult, error) {
-	out, converted, count, err := subparser.ParseToClashYAML([]byte(rawText))
+	res, err := subparser.ParseDetailed([]byte(rawText))
 	if err != nil {
 		return ShareLinkParseResult{}, err
 	}
+	nodes := res.Nodes
+	if nodes == nil {
+		nodes = []subparser.ParsedNodeSummary{}
+	}
 	return ShareLinkParseResult{
-		YAML:      string(out),
-		Converted: converted,
-		Count:     count,
+		YAML:      string(res.YAML),
+		Converted: res.Converted,
+		Count:     res.Count,
+		Nodes:     nodes,
+		Warnings:  res.Warnings,
 	}, nil
 }
 
@@ -59,20 +67,47 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 	if p.OverrideMode != "" && p.OverrideMode != "global" && p.OverrideMode != "isolated" && p.OverrideMode != "merged" {
 		return config.Profile{}, errors.New("覆写模式仅支持 global、isolated 或 merged")
 	}
+	if p.SourceFormat != "" && p.SourceFormat != "yaml" && p.SourceFormat != "nodes" {
+		return config.Profile{}, errors.New("本地配置格式仅支持 yaml 或 nodes")
+	}
+	if p.Type != config.ProfileTypeLocal {
+		p.SourceFormat = ""
+	}
 
 	// Prepare local/composite content validation before taking applyMu.
 	var preparedContent []byte
+	var preparedNodeCount int
 	hasNewContent := false
 	switch p.Type {
 	case config.ProfileTypeLocal:
-		if strings.TrimSpace(rawYAML) != "" {
+		if strings.TrimSpace(rawYAML) == "" {
+			if p.SourceFormat == "nodes" {
+				return config.Profile{}, errors.New("自建节点订阅至少需要包含 1 个有效节点")
+			}
+			if _, readErr := s.store.ReadProfileContent(p.ID); readErr != nil {
+				return config.Profile{}, errors.New("本地配置内容不能为空")
+			}
+		} else {
 			content := []byte(rawYAML)
-			if err := compiler.ValidateSource(content); err != nil {
-				if converted, ok, _, parseErr := subparser.ParseToClashYAML(content); parseErr == nil && ok {
-					content = converted
+			if p.SourceFormat == "nodes" {
+				parsed, parseErr := subparser.ParseDetailed(content)
+				if parseErr != nil {
+					return config.Profile{}, parseErr
+				}
+				if parsed.Count == 0 {
+					return config.Profile{}, errors.New("自建节点订阅至少需要包含 1 个有效节点")
+				}
+				content = parsed.YAML
+				preparedNodeCount = parsed.Count
+			} else if err := compiler.ValidateSource(content); err != nil {
+				if parsed, parseErr := subparser.ParseDetailed(content); parseErr == nil && parsed.Converted {
+					content = parsed.YAML
+					preparedNodeCount = parsed.Count
 				} else {
 					return config.Profile{}, err
 				}
+			} else {
+				preparedNodeCount = len(subparser.ExtractProxySummaries(content))
 			}
 			preparedContent = content
 			hasNewContent = true
@@ -109,6 +144,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 			}
 			fetchedSub = &res
 			preparedContent = res.Body
+			preparedNodeCount = len(subparser.ExtractProxySummaries(res.Body))
 			hasNewContent = true
 		}
 	}
@@ -154,16 +190,20 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 		p.LastStatus = "ok"
 		p.LastError = ""
 		p.SizeBytes = int64(len(preparedContent))
+		p.NodeCount = preparedNodeCount
 	}
 
 	found := false
 	for i := range state.Items {
 		if state.Items[i].ID == p.ID {
-			if p.Type == config.ProfileTypeSubscription && fetchedSub == nil {
+			if !hasNewContent {
 				p.UpdatedAt = state.Items[i].UpdatedAt
 				p.LastStatus = state.Items[i].LastStatus
 				p.LastError = state.Items[i].LastError
 				p.SizeBytes = state.Items[i].SizeBytes
+				p.NodeCount = state.Items[i].NodeCount
+			}
+			if p.Type == config.ProfileTypeSubscription && fetchedSub == nil {
 				p.UserInfo = state.Items[i].UserInfo
 				if p.WebPageURL == "" {
 					p.WebPageURL = state.Items[i].WebPageURL
@@ -194,6 +234,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 		p.LastStatus = "ok"
 		p.LastError = ""
 		p.SizeBytes = int64(len(merged))
+		p.NodeCount = len(subparser.ExtractProxySummaries(merged))
 		for i := range state.Items {
 			if state.Items[i].ID == p.ID {
 				state.Items[i] = p
@@ -225,6 +266,11 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 			s.applyMu.Unlock()
 			return config.Profile{}, applyErr
 		}
+	} else if hasNewContent && state.ActiveID != "" && s.isProfileReferencedByActiveLocked(state, p.ID) {
+		// Automatically recompile active config when a referenced composite child or chain source profile is edited.
+		if err := s.compileAndApplyActiveLocked(ctx, "关联配置源更新: "+p.Name, false); err != nil {
+			s.audit.Warn("profile", fmt.Sprintf("配置源「%s」已保存，但热重载关联激活配置失败: %v", p.Name, err))
+		}
 	}
 	s.applyMu.Unlock()
 
@@ -243,6 +289,9 @@ func (s *Service) DeleteProfile(id string) error {
 	state, _ := s.store.LoadProfiles()
 	if state.ActiveID == id {
 		return errors.New("不能删除当前正在激活的配置源，请先切换到其他配置")
+	}
+	if reason := s.profileDeleteGuardLocked(state, id); reason != "" {
+		return errors.New(reason)
 	}
 	next := make([]config.Profile, 0, len(state.Items))
 	for _, item := range state.Items {
@@ -361,6 +410,10 @@ func (s *Service) refreshProfileInternal(ctx context.Context, id string, overrid
 		s.recordProfileError(p.ID, p.Name, err)
 		return err
 	}
+	if err := s.ensureGeodataForYAMLOutsideLock(ctx, res.Body); err != nil {
+		s.recordProfileError(p.ID, p.Name, err)
+		return err
+	}
 
 	// Short critical section for compile, disk write, reload, and metadata commit.
 	s.applyMu.Lock()
@@ -418,6 +471,7 @@ func (s *Service) refreshProfileInternal(ctx context.Context, id string, overrid
 	curState.Items[curIdx].LastStatus = "ok"
 	curState.Items[curIdx].LastError = ""
 	curState.Items[curIdx].SizeBytes = int64(len(res.Body))
+	curState.Items[curIdx].NodeCount = len(subparser.ExtractProxySummaries(res.Body))
 	if res.UserInfo != nil {
 		curState.Items[curIdx].UserInfo = res.UserInfo
 	}
@@ -613,4 +667,33 @@ func findProfileIdx(items []config.Profile, id string) int {
 		}
 	}
 	return -1
+}
+
+func (s *Service) isProfileReferencedByActiveLocked(state config.ProfilesState, targetID string) bool {
+	actIdx := findProfileIdx(state.Items, state.ActiveID)
+	if actIdx < 0 {
+		return false
+	}
+	act := state.Items[actIdx]
+	if act.Type == config.ProfileTypeComposite {
+		for _, sid := range act.SourceIDs {
+			if sid == targetID {
+				return true
+			}
+		}
+	}
+	return s.isProfileReferencedByActiveChainsLocked(act, targetID)
+}
+
+func (s *Service) profileDeleteGuardLocked(state config.ProfilesState, targetID string) string {
+	for _, item := range state.Items {
+		if item.Type == config.ProfileTypeComposite {
+			for _, sid := range item.SourceIDs {
+				if sid == targetID {
+					return fmt.Sprintf("该配置源正被融合配置「%s」引用，请先移出引用后再删除", item.Name)
+				}
+			}
+		}
+	}
+	return s.chainDeleteGuardForProfileLocked(state, targetID)
 }

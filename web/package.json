@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:preview": "VITE_API_TARGET=http://127.0.0.1:29090 vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "check:structure": "node scripts/check-structure.mjs",

@@ -12,57 +12,376 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// ParsedNodeSummary is a lightweight summary of one parsed proxy node.
+type ParsedNodeSummary struct {
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Server string `json:"server"`
+	Port   int    `json:"port"`
+}
+
+// ParseResult holds the rendered Clash YAML along with structured node previews and line warnings.
+type ParseResult struct {
+	YAML      []byte
+	Converted bool
+	Count     int
+	Nodes     []ParsedNodeSummary
+	Warnings  []string
+}
+
 // ParseToClashYAML converts raw subscription text (either Clash YAML, base64-encoded
-// proxy URI list, or plain-text proxy URI lines) into valid Clash/Mihomo YAML bytes.
+// proxy URI list, WireGuard INI blocks, or plain-text proxy URI lines) into valid Clash/Mihomo YAML bytes.
 // If the input already looks like Clash YAML (contains proxies or proxy-providers), it
 // is returned unmodified with converted=false.
 func ParseToClashYAML(raw []byte) (out []byte, converted bool, count int, err error) {
+	res, err := ParseDetailed(raw)
+	if err != nil {
+		return nil, false, 0, err
+	}
+	if !res.Converted {
+		return res.YAML, false, 0, nil
+	}
+	return res.YAML, true, res.Count, nil
+}
+
+// ParseDetailed parses Clash YAML, Sing-box JSON, Base64 subscriptions, share URI lines,
+// WireGuard INI blocks, or residential shorthand lines and returns normalized YAML plus node previews.
+func ParseDetailed(raw []byte) (ParseResult, error) {
 	trimmed := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
 	if len(trimmed) == 0 {
-		return nil, false, 0, fmt.Errorf("输入内容为空")
+		return ParseResult{}, fmt.Errorf("输入内容为空")
 	}
 
 	// Fast check: if it parses as YAML mapping with proxies / proxy-providers, return as-is.
 	if looksLikeClashYAML(trimmed) {
-		return raw, false, 0, nil
+		nodes := ExtractProxySummaries(trimmed)
+		return ParseResult{
+			YAML:      raw,
+			Converted: false,
+			Count:     len(nodes),
+			Nodes:     nodes,
+		}, nil
 	}
 
 	// Sing-box JSON config (`{"outbounds": [...]}`) support.
 	if bytes.HasPrefix(trimmed, []byte("{")) {
 		if convertedYAML, cnt, ok := parseSingboxOutbounds(trimmed); ok {
-			return convertedYAML, true, cnt, nil
+			return ParseResult{
+				YAML:      convertedYAML,
+				Converted: true,
+				Count:     cnt,
+				Nodes:     ExtractProxySummaries(convertedYAML),
+			}, nil
 		}
 	}
 
 	text := string(trimmed)
-	lines := extractProxyLines(text)
-	if len(lines) == 0 {
+	proxies, warnings := parsePlainTextNodes(text)
+	if len(proxies) == 0 {
 		if decoded, ok := decodeBase64Flexible(text); ok {
 			decodedBytes := bytes.TrimSpace([]byte(decoded))
 			// Support Base64-encoded Clash YAML subscriptions directly.
 			if looksLikeClashYAML(decodedBytes) {
-				return decodedBytes, true, 0, nil
+				nodes := ExtractProxySummaries(decodedBytes)
+				return ParseResult{
+					YAML:      decodedBytes,
+					Converted: true,
+					Count:     len(nodes),
+					Nodes:     nodes,
+				}, nil
 			}
 			// Support Base64-encoded Sing-box JSON subscriptions.
 			if bytes.HasPrefix(decodedBytes, []byte("{")) {
 				if convertedYAML, cnt, ok := parseSingboxOutbounds(decodedBytes); ok {
-					return convertedYAML, true, cnt, nil
+					return ParseResult{
+						YAML:      convertedYAML,
+						Converted: true,
+						Count:     cnt,
+						Nodes:     ExtractProxySummaries(convertedYAML),
+					}, nil
 				}
 			}
-			lines = extractProxyLines(decoded)
+			proxies, warnings = parsePlainTextNodes(decoded)
 		}
-	}
-	if len(lines) == 0 {
-		return nil, false, 0, fmt.Errorf("未识别到有效的 Clash YAML、Sing-box JSON 或节点分享链接（支持 vless/vmess/trojan/ss/hy2/tuic/socks5/http）")
 	}
 
-	proxies := make([]map[string]any, 0, len(lines))
-	usedNames := map[string]int{}
-	for _, line := range lines {
-		p, parseErr := ParseURI(line)
-		if parseErr != nil || p == nil {
+	if len(proxies) == 0 {
+		if len(warnings) > 0 {
+			return ParseResult{Warnings: warnings}, fmt.Errorf("未能解析出有效节点：%s", warnings[0])
+		}
+		return ParseResult{}, fmt.Errorf("未识别到有效的 Clash YAML、WireGuard 配置或节点链接（支持 vless/vmess/trojan/ss/hy2/tuic/wg/socks5/http）")
+	}
+
+	summaries := deduplicateProxyNames(proxies)
+	payload := map[string]any{
+		"proxies": proxies,
+	}
+	rendered, err := yaml.Marshal(payload)
+	if err != nil {
+		return ParseResult{}, fmt.Errorf("生成节点 YAML 失败: %w", err)
+	}
+	return ParseResult{
+		YAML:      rendered,
+		Converted: true,
+		Count:     len(proxies),
+		Nodes:     summaries,
+		Warnings:  warnings,
+	}, nil
+}
+
+// ParseSingleNode parses a single proxy share URI, WireGuard INI block, residential shorthand,
+// or single-node YAML mapping into a Mihomo proxy map.
+func ParseSingleNode(raw string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, fmt.Errorf("节点内容不能为空")
+	}
+	// 1. WireGuard INI block
+	if strings.Contains(strings.ToLower(trimmed), "[interface]") {
+		nodes, warnings, _ := extractWireGuardBlocks(trimmed)
+		if len(nodes) > 0 {
+			return nodes[0], nil
+		}
+		if len(warnings) > 0 {
+			return nil, fmt.Errorf("%s", warnings[0])
+		}
+		return nil, fmt.Errorf("WireGuard 配置不完整")
+	}
+	// 2. Share URI
+	if strings.Contains(trimmed, "://") && !strings.Contains(trimmed, "\n") {
+		p, err := ParseURI(trimmed)
+		if err != nil {
+			return nil, err
+		}
+		if p != nil {
+			return p, nil
+		}
+	}
+	// 3. Residential shorthand (ip:port:user:pass)
+	if !strings.Contains(trimmed, "\n") {
+		if p, ok := parseResidentialShorthand(trimmed); ok {
+			return p, nil
+		}
+	}
+	// 4. Single proxy YAML mapping (or Clash YAML with proxies:)
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(trimmed), &doc); err == nil && len(doc) > 0 {
+		if _, hasType := doc["type"]; hasType {
+			if _, hasServer := doc["server"]; hasServer {
+				if strings.TrimSpace(strVal(doc["name"])) == "" {
+					doc["name"] = fmt.Sprintf("%s-%s:%d", strings.ToUpper(strVal(doc["type"])), strVal(doc["server"]), intVal(doc["port"]))
+				}
+				return doc, nil
+			}
+		}
+		if list, ok := doc["proxies"].([]any); ok && len(list) > 0 {
+			if first, ok := list[0].(map[string]any); ok {
+				return first, nil
+			}
+		}
+	}
+	// 5. Fallback to full ParseDetailed for base64 / sing-box / multi-line single node
+	res, err := ParseDetailed([]byte(trimmed))
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(res.YAML, &parsed); err != nil || len(parsed.Proxies) == 0 {
+		return nil, fmt.Errorf("未能识别出有效的单节点配置")
+	}
+	return parsed.Proxies[0], nil
+}
+
+// ExtractProxySummaries parses proxy summaries from a Clash/Mihomo YAML document.
+// Uses lightweight top-level YAML slicing to skip megabytes of unrelated `rules:` sections.
+func ExtractProxySummaries(clashYAML []byte) []ParsedNodeSummary {
+	target := clashYAML
+	if sliced, ok := extractTopLevelYAMLSection(clashYAML, "proxies"); ok {
+		if len(sliced) == 0 {
+			return nil
+		}
+		target = sliced
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(target, &doc); err != nil || len(doc.Content) == 0 {
+		return nil
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return nil
+	}
+	var proxiesNode *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "proxies" {
+			proxiesNode = root.Content[i+1]
+			break
+		}
+	}
+	if proxiesNode == nil || proxiesNode.Kind != yaml.SequenceNode {
+		return nil
+	}
+	out := make([]ParsedNodeSummary, 0, len(proxiesNode.Content))
+	for _, item := range proxiesNode.Content {
+		if item.Kind != yaml.MappingNode {
 			continue
 		}
+		var s ParsedNodeSummary
+		for i := 0; i+1 < len(item.Content); i += 2 {
+			k := item.Content[i].Value
+			v := item.Content[i+1]
+			if v.Kind != yaml.ScalarNode {
+				continue
+			}
+			switch k {
+			case "name":
+				s.Name = strings.TrimSpace(v.Value)
+			case "type":
+				s.Type = strings.TrimSpace(v.Value)
+			case "server":
+				s.Server = strings.TrimSpace(v.Value)
+			case "port":
+				s.Port, _ = strconv.Atoi(strings.TrimSpace(v.Value))
+			}
+		}
+		if s.Name != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// extractTopLevelYAMLSection slices only the requested top-level key blocks from a YAML document,
+// avoiding full AST allocation for massive `rules:` blocks on memory-constrained routers/NAS devices.
+// Returns (nil, false) to safely fall back to full parsing when anchors, merge keys, or flow roots appear.
+func extractTopLevelYAMLSection(raw []byte, keys ...string) ([]byte, bool) {
+	cleaned := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	trimmed := bytes.TrimSpace(cleaned)
+	if len(trimmed) == 0 || len(keys) == 0 {
+		return nil, false
+	}
+	if trimmed[0] == '{' || trimmed[0] == '[' ||
+		bytes.Contains(cleaned, []byte("<<:")) ||
+		bytes.Contains(cleaned, []byte(" &")) ||
+		bytes.Contains(cleaned, []byte(":&")) {
+		return nil, false
+	}
+	want := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		want[k] = struct{}{}
+	}
+	var out bytes.Buffer
+	capturing := false
+	seenDocStart := false
+	pos := 0
+	n := len(cleaned)
+	for pos < n {
+		nl := bytes.IndexByte(cleaned[pos:], '\n')
+		var line []byte
+		if nl < 0 {
+			line = cleaned[pos:]
+			pos = n
+		} else {
+			line = cleaned[pos : pos+nl+1]
+			pos += nl + 1
+		}
+		body := bytes.TrimRight(line, "\r\n")
+		if len(body) == 0 {
+			if capturing {
+				out.Write(line)
+			}
+			continue
+		}
+		first := body[0]
+		if first == '#' {
+			continue
+		}
+		if first == ' ' || first == '\t' {
+			if capturing {
+				out.Write(line)
+			}
+			continue
+		}
+		if bytes.Equal(bytes.TrimSpace(body), []byte("---")) {
+			if seenDocStart {
+				return nil, false
+			}
+			seenDocStart = true
+			continue
+		}
+		if bytes.Equal(bytes.TrimSpace(body), []byte("...")) {
+			break
+		}
+		colon := bytes.IndexByte(body, ':')
+		if colon <= 0 {
+			return nil, false
+		}
+		key := strings.TrimSpace(string(body[:colon]))
+		key = strings.Trim(key, `"'`)
+		if _, match := want[key]; match {
+			capturing = true
+			out.Write(line)
+		} else {
+			capturing = false
+		}
+	}
+	return out.Bytes(), true
+}
+
+func parsePlainTextNodes(text string) ([]map[string]any, []string) {
+	wgNodes, warnings, rest := extractWireGuardBlocks(text)
+	proxies := make([]map[string]any, 0, len(wgNodes)+8)
+	proxies = append(proxies, wgNodes...)
+
+	for idx, rawLine := range strings.Split(strings.ReplaceAll(rest, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
+			continue
+		}
+		lower := strings.ToLower(line)
+		isKnownScheme := false
+		for _, prefix := range []string{
+			"ss://", "vmess://", "vless://", "trojan://",
+			"hysteria2://", "hy2://", "tuic://",
+			"socks5://", "socks://", "wireguard://", "wg://",
+		} {
+			if strings.HasPrefix(lower, prefix) {
+				isKnownScheme = true
+				break
+			}
+		}
+		if isKnownScheme {
+			p, err := ParseURI(line)
+			if err != nil || p == nil {
+				warnings = append(warnings, fmt.Sprintf("第 %d 行解析失败: %v", idx+1, err))
+				continue
+			}
+			proxies = append(proxies, p)
+			continue
+		}
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			if looksLikeProxyHTTPURL(line) {
+				p, err := ParseURI(line)
+				if err != nil || p == nil {
+					warnings = append(warnings, fmt.Sprintf("第 %d 行 HTTP 代理解析失败: %v", idx+1, err))
+					continue
+				}
+				proxies = append(proxies, p)
+			}
+			continue
+		}
+		if p, ok := parseResidentialShorthand(line); ok {
+			proxies = append(proxies, p)
+		}
+	}
+	return proxies, warnings
+}
+
+func deduplicateProxyNames(proxies []map[string]any) []ParsedNodeSummary {
+	usedNames := map[string]int{}
+	summaries := make([]ParsedNodeSummary, 0, len(proxies))
+	for _, p := range proxies {
 		baseName, _ := p["name"].(string)
 		baseName = strings.TrimSpace(baseName)
 		if baseName == "" {
@@ -74,21 +393,14 @@ func ParseToClashYAML(raw []byte) (out []byte, converted bool, count int, err er
 		}
 		usedNames[baseName]++
 		p["name"] = uniqueName
-		proxies = append(proxies, p)
+		summaries = append(summaries, ParsedNodeSummary{
+			Name:   uniqueName,
+			Type:   strVal(p["type"]),
+			Server: strVal(p["server"]),
+			Port:   intVal(p["port"]),
+		})
 	}
-
-	if len(proxies) == 0 {
-		return nil, false, 0, fmt.Errorf("未能从分享链接中解析出任何有效节点")
-	}
-
-	payload := map[string]any{
-		"proxies": proxies,
-	}
-	rendered, err := yaml.Marshal(payload)
-	if err != nil {
-		return nil, false, 0, fmt.Errorf("生成节点 YAML 失败: %w", err)
-	}
-	return rendered, true, len(proxies), nil
+	return summaries
 }
 
 // ParseURI parses a single share URI into a Mihomo proxy map.
@@ -111,6 +423,8 @@ func ParseURI(raw string) (map[string]any, error) {
 		return parseHysteria2(line)
 	case strings.HasPrefix(lower, "tuic://"):
 		return parseTUIC(line)
+	case strings.HasPrefix(lower, "wireguard://"), strings.HasPrefix(lower, "wg://"):
+		return parseWireGuardURI(line)
 	case strings.HasPrefix(lower, "socks5://"), strings.HasPrefix(lower, "socks://"):
 		return parseSocksOrHTTP(line, "socks5")
 	case strings.HasPrefix(lower, "http://"), strings.HasPrefix(lower, "https://"):
@@ -118,24 +432,6 @@ func ParseURI(raw string) (map[string]any, error) {
 	default:
 		return nil, fmt.Errorf("unsupported scheme")
 	}
-}
-
-func extractProxyLines(text string) []string {
-	var out []string
-	for _, raw := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" {
-			continue
-		}
-		lower := strings.ToLower(line)
-		for _, prefix := range []string{"ss://", "vmess://", "vless://", "trojan://", "hysteria2://", "hy2://", "tuic://", "socks5://", "socks://"} {
-			if strings.HasPrefix(lower, prefix) {
-				out = append(out, line)
-				break
-			}
-		}
-	}
-	return out
 }
 
 func parseSS(line string) (map[string]any, error) {
@@ -600,6 +896,9 @@ func parseSocksOrHTTP(line, typ string) (map[string]any, error) {
 	if typ == "socks5" {
 		node["udp"] = true
 	}
+	if strings.EqualFold(u.Scheme, "https") {
+		node["tls"] = true
+	}
 	return node, nil
 }
 
@@ -694,8 +993,15 @@ func parseCSVList(raw string) []string {
 }
 
 func looksLikeClashYAML(raw []byte) bool {
+	target := raw
+	if sliced, ok := extractTopLevelYAMLSection(raw, "proxies", "proxy-providers"); ok {
+		if len(bytes.TrimSpace(sliced)) == 0 {
+			return false
+		}
+		target = sliced
+	}
 	var doc yaml.Node
-	if yamlErr := yaml.Unmarshal(raw, &doc); yamlErr == nil && len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode {
+	if yamlErr := yaml.Unmarshal(target, &doc); yamlErr == nil && len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode {
 		root := doc.Content[0]
 		for i := 0; i+1 < len(root.Content); i += 2 {
 			k := root.Content[i].Value
@@ -705,258 +1011,6 @@ func looksLikeClashYAML(raw []byte) bool {
 		}
 	}
 	return false
-}
-
-// parseSingboxOutbounds converts a Sing-box JSON configuration (`{"outbounds": [...]}`) into Clash/Mihomo YAML.
-func parseSingboxOutbounds(raw []byte) ([]byte, int, bool) {
-	var cfg struct {
-		Outbounds []map[string]any `json:"outbounds"`
-	}
-	if err := json.Unmarshal(raw, &cfg); err != nil || len(cfg.Outbounds) == 0 {
-		return nil, 0, false
-	}
-	proxies := make([]map[string]any, 0, len(cfg.Outbounds))
-	usedNames := map[string]int{}
-	for _, ob := range cfg.Outbounds {
-		p := convertSingboxOutbound(ob)
-		if p == nil {
-			continue
-		}
-		baseName, _ := p["name"].(string)
-		baseName = strings.TrimSpace(baseName)
-		if baseName == "" {
-			baseName = fmt.Sprintf("%s-%v", p["type"], p["server"])
-		}
-		uniqueName := baseName
-		if n := usedNames[baseName]; n > 0 {
-			uniqueName = fmt.Sprintf("%s #%d", baseName, n+1)
-		}
-		usedNames[baseName]++
-		p["name"] = uniqueName
-		proxies = append(proxies, p)
-	}
-	if len(proxies) == 0 {
-		return nil, 0, false
-	}
-	rendered, err := yaml.Marshal(map[string]any{"proxies": proxies})
-	if err != nil {
-		return nil, 0, false
-	}
-	return rendered, len(proxies), true
-}
-
-func convertSingboxOutbound(ob map[string]any) map[string]any {
-	typ := strings.ToLower(strings.TrimSpace(strVal(ob["type"])))
-	server := strings.TrimSpace(strVal(ob["server"]))
-	port := intVal(ob["server_port"])
-	tag := strings.TrimSpace(strVal(ob["tag"]))
-	if server == "" || port <= 0 {
-		return nil
-	}
-
-	var node map[string]any
-	switch typ {
-	case "shadowsocks":
-		node = map[string]any{
-			"name":     tag,
-			"type":     "ss",
-			"server":   server,
-			"port":     port,
-			"cipher":   strVal(ob["method"]),
-			"password": strVal(ob["password"]),
-			"udp":      true,
-		}
-		if plugin := strVal(ob["plugin"]); plugin != "" {
-			raw := plugin
-			if opts := strVal(ob["plugin_opts"]); opts != "" {
-				raw += ";" + opts
-			}
-			applySSPlugin(node, raw)
-		}
-	case "vmess":
-		cipher := strVal(ob["security"])
-		if cipher == "" {
-			cipher = "auto"
-		}
-		node = map[string]any{
-			"name":    tag,
-			"type":    "vmess",
-			"server":  server,
-			"port":    port,
-			"uuid":    strVal(ob["uuid"]),
-			"alterId": intVal(ob["alter_id"]),
-			"cipher":  cipher,
-			"udp":     true,
-		}
-	case "vless":
-		node = map[string]any{
-			"name":   tag,
-			"type":   "vless",
-			"server": server,
-			"port":   port,
-			"uuid":   strVal(ob["uuid"]),
-			"udp":    true,
-		}
-		if flow := strVal(ob["flow"]); flow != "" {
-			node["flow"] = flow
-		}
-	case "trojan":
-		node = map[string]any{
-			"name":     tag,
-			"type":     "trojan",
-			"server":   server,
-			"port":     port,
-			"password": strVal(ob["password"]),
-			"udp":      true,
-		}
-	case "hysteria2":
-		node = map[string]any{
-			"name":     tag,
-			"type":     "hysteria2",
-			"server":   server,
-			"port":     port,
-			"password": strVal(ob["password"]),
-		}
-		if obfsMap, ok := ob["obfs"].(map[string]any); ok {
-			if ot := strVal(obfsMap["type"]); ot != "" {
-				node["obfs"] = ot
-			}
-			if op := strVal(obfsMap["password"]); op != "" {
-				node["obfs-password"] = op
-			}
-		}
-	case "tuic":
-		node = map[string]any{
-			"name":     tag,
-			"type":     "tuic",
-			"server":   server,
-			"port":     port,
-			"uuid":     strVal(ob["uuid"]),
-			"password": strVal(ob["password"]),
-			"udp":      true,
-		}
-		if cc := strVal(ob["congestion_control"]); cc != "" {
-			node["congestion-controller"] = cc
-		}
-	case "socks":
-		node = map[string]any{
-			"name":   tag,
-			"type":   "socks5",
-			"server": server,
-			"port":   port,
-			"udp":    true,
-		}
-		if u := strVal(ob["username"]); u != "" {
-			node["username"] = u
-		}
-		if p := strVal(ob["password"]); p != "" {
-			node["password"] = p
-		}
-	case "http":
-		node = map[string]any{
-			"name":   tag,
-			"type":   "http",
-			"server": server,
-			"port":   port,
-		}
-		if u := strVal(ob["username"]); u != "" {
-			node["username"] = u
-		}
-		if p := strVal(ob["password"]); p != "" {
-			node["password"] = p
-		}
-	default:
-		return nil
-	}
-
-	if tlsMap, ok := ob["tls"].(map[string]any); ok {
-		if enabled, _ := tlsMap["enabled"].(bool); enabled {
-			if typ == "vmess" || typ == "vless" || typ == "http" {
-				node["tls"] = true
-			}
-			if sni := strVal(tlsMap["server_name"]); sni != "" {
-				if typ == "trojan" || typ == "hysteria2" || typ == "tuic" {
-					node["sni"] = sni
-				} else {
-					node["servername"] = sni
-				}
-			}
-			if insec, _ := tlsMap["insecure"].(bool); insec {
-				node["skip-cert-verify"] = true
-			}
-			if utls, ok := tlsMap["utls"].(map[string]any); ok {
-				if fp := strVal(utls["fingerprint"]); fp != "" {
-					node["client-fingerprint"] = fp
-				}
-			}
-			if reality, ok := tlsMap["reality"].(map[string]any); ok {
-				if ren, _ := reality["enabled"].(bool); ren {
-					ro := map[string]any{}
-					if pbk := strVal(reality["public_key"]); pbk != "" {
-						ro["public-key"] = pbk
-					}
-					if sid := strVal(reality["short_id"]); sid != "" {
-						ro["short-id"] = sid
-					}
-					if len(ro) > 0 {
-						node["reality-opts"] = ro
-					}
-				}
-			}
-		}
-	}
-
-	if trMap, ok := ob["transport"].(map[string]any); ok {
-		switch strings.ToLower(strVal(trMap["type"])) {
-		case "ws", "httpupgrade":
-			node["network"] = "ws"
-			wsOpts := map[string]any{}
-			if strings.EqualFold(strVal(trMap["type"]), "httpupgrade") {
-				wsOpts["v2ray-http-upgrade"] = true
-			}
-			if p := strVal(trMap["path"]); p != "" {
-				wsOpts["path"] = p
-			}
-			if hdrs, ok := trMap["headers"].(map[string]any); ok && len(hdrs) > 0 {
-				wsOpts["headers"] = hdrs
-			}
-			if ed := intVal(trMap["max_early_data"]); ed > 0 {
-				wsOpts["max-early-data"] = ed
-				if hdr := strVal(trMap["early_data_header_name"]); hdr != "" {
-					wsOpts["early-data-header-name"] = hdr
-				}
-			}
-			if len(wsOpts) > 0 {
-				node["ws-opts"] = wsOpts
-			}
-		case "grpc":
-			node["network"] = "grpc"
-			if sn := strVal(trMap["service_name"]); sn != "" {
-				node["grpc-opts"] = map[string]any{"grpc-service-name": sn}
-			}
-		case "http":
-			node["network"] = "h2"
-			h2Opts := map[string]any{}
-			if p := strVal(trMap["path"]); p != "" {
-				h2Opts["path"] = p
-			}
-			if hosts, ok := trMap["host"].([]any); ok && len(hosts) > 0 {
-				hList := make([]string, 0, len(hosts))
-				for _, h := range hosts {
-					if hs := strVal(h); hs != "" {
-						hList = append(hList, hs)
-					}
-				}
-				if len(hList) > 0 {
-					h2Opts["host"] = hList
-				}
-			}
-			if len(h2Opts) > 0 {
-				node["h2-opts"] = h2Opts
-			}
-		}
-	}
-	return node
 }
 
 func splitHostPort(raw string) (string, int, error) {

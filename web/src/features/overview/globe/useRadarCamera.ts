@@ -100,7 +100,11 @@ export function useRadarCamera(
       cam.touchStartY = e.clientY;
       return;
     }
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore synthetic or detached pointer capture errors
+    }
     cam.dragging = true;
     setDraggingUI(true);
   };

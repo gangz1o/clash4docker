@@ -151,6 +151,15 @@ func DefaultNotifySettings() NotifySettings {
 	}
 }
 
+func DefaultMCPSettings() MCPSettings {
+	return MCPSettings{
+		Enabled:       false,
+		Token:         "",
+		AccessMode:    MCPAccessStandard,
+		ExposePlugins: true,
+	}
+}
+
 func DefaultSettings() Settings {
 	return Settings{
 		Initialized: false,
@@ -169,6 +178,7 @@ func DefaultSettings() Settings {
 		Geodata:        GeodataSettings{},
 		AutoUpdate:     DefaultAutoUpdateSettings(),
 		Notify:         DefaultNotifySettings(),
+		MCP:            DefaultMCPSettings(),
 		RemoteBackends: []RemoteBackend{},
 	}
 }
@@ -186,5 +196,6 @@ func DefaultOverrides() Overrides {
 		DeletedGroups:       []string{},
 		GroupMemberAdds:     map[string][]string{},
 		GroupMemberRemovals: map[string][]string{},
+		Chains:              []ProxyChain{},
 	}
 }

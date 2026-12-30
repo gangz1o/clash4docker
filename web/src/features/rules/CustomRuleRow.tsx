@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select } from '@/components/ui/Field';
+import { useToast } from '@/context/ToastContext';
 import {
   NO_RESOLVE_TYPES,
   RULE_TYPES,
 } from '@/features/rules/customRuleHelpers';
+import { getRulePayloadPlaceholder, normalizeRulePayload, validateRulePayload } from '@/features/rules/customRuleMeta';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
 import type { CustomRule } from '@/types/glash';
 
@@ -33,6 +35,7 @@ export function CustomRuleRow({
   onUpdate,
   onRemove,
 }: CustomRuleRowProps) {
+  const { push } = useToast();
   const [editing, setEditing] = useState(false);
   const [type, setType] = useState(rule.type);
   const [payload, setPayload] = useState(rule.payload);
@@ -52,11 +55,24 @@ export function CustomRuleRow({
   };
 
   const commitEdit = () => {
-    if (!payload.trim() || !target.trim()) return;
+    const normalizedPayload = normalizeRulePayload(type, payload);
+    if (!normalizedPayload) {
+      push('warn', '匹配内容不能为空');
+      return;
+    }
+    const payloadErr = validateRulePayload(type, normalizedPayload);
+    if (payloadErr) {
+      push('warn', payloadErr);
+      return;
+    }
+    if (!target.trim()) {
+      push('warn', '请输入或选择目标策略');
+      return;
+    }
     onUpdate({
       ...rule,
       type,
-      payload: payload.trim(),
+      payload: normalizedPayload,
       target: target.trim(),
       noResolve: NO_RESOLVE_TYPES.has(type) ? noResolve : false,
       comment: comment.trim(),
@@ -82,6 +98,7 @@ export function CustomRuleRow({
                 value={payload}
                 onChange={(e) => setPayload(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(); }}
+                placeholder={getRulePayloadPlaceholder(type)}
                 className="h-8 text-xs mono"
               />
             </div>

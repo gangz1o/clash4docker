@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { releaseGlobe3DBackdropCache } from '@/features/overview/globe/globeBackdrop3d';
 import { subscribeFlagLoaded } from '@/features/overview/globe/globeFlagCache';
-import { renderMap2D } from '@/features/overview/globe/globeRenderer2d';
+import { releaseGlobe2DCache, renderMap2D } from '@/features/overview/globe/globeRenderer2d';
 import { renderGlobe3D } from '@/features/overview/globe/globeRenderer3d';
-import { readGlobePalette, type GlobePalette } from '@/features/overview/globe/globeTheme';
+import { readGlobePalette, rgba, type GlobePalette } from '@/features/overview/globe/globeTheme';
 import { RouteRadarTooltip } from '@/features/overview/globe/RouteRadarTooltip';
 import type { HoverTarget, RadarViewMode, RouteRadarModel } from '@/features/overview/globe/routeTypes';
 import { stepCamera3D, useRadarCamera } from '@/features/overview/globe/useRadarCamera';
@@ -24,7 +25,7 @@ export function RouteRadarCanvas({
 }: RouteRadarCanvasProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const sizeRef = useRef({ w: 640, h: 330, dpr: 1 });
+  const sizeRef = useRef({ w: 860, h: 384, dpr: 1 });
   const paletteRef = useRef<GlobePalette | null>(null);
   const modelRef = useRef(model);
   modelRef.current = model;
@@ -51,12 +52,18 @@ export function RouteRadarCanvas({
   }, [model, mode, activeRouteId]);
 
   useEffect(() => {
-    const syncPalette = () => { paletteRef.current = readGlobePalette(); drawNowRef.current(); };
+    const syncPalette = () => {
+      paletteRef.current = readGlobePalette();
+      drawNowRef.current();
+    };
     syncPalette();
     const obs = new MutationObserver(syncPalette);
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     const unsubFlag = subscribeFlagLoaded(() => drawNowRef.current());
-    return () => { obs.disconnect(); unsubFlag(); };
+    return () => {
+      obs.disconnect();
+      unsubFlag();
+    };
   }, []);
 
   useEffect(() => {
@@ -76,7 +83,13 @@ export function RouteRadarCanvas({
     resize();
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      canvas.width = 0;
+      canvas.height = 0;
+      releaseGlobe2DCache();
+      releaseGlobe3DBackdropCache();
+    };
   }, []);
 
   // Smart rAF loop: stops completely when tab hidden, scrolled out of view, or reducedMotion is active.
@@ -91,9 +104,11 @@ export function RouteRadarCanvas({
     let reduced = mql.matches;
     let inView = true;
     let rafId = 0;
+    let lastDraw = 0;
     const startTs = performance.now();
 
     const drawFrame = (now: number) => {
+      lastDraw = now;
       const { w, h, dpr } = sizeRef.current;
       const palette = paletteRef.current ?? readGlobePalette();
       const cam = camRef.current;
@@ -103,17 +118,18 @@ export function RouteRadarCanvas({
       }
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = rgba(palette.ocean, 1);
+      ctx.fillRect(0, 0, w, h);
 
       const common = {
-        ctx, width: w, height: h, timeSec: (now - startTs) / 1000, reducedMotion: reduced,
+        ctx, width: w, height: h, dpr, timeSec: (now - startTs) / 1000, reducedMotion: reduced,
         palette, model: modelRef.current, activeRouteId: activeRouteRef.current,
         pointer: cam.dragging ? null : pointerRef.current,
       };
       const hit =
         curMode === '3d'
           ? renderGlobe3D({ ...common, yaw: cam.yaw, pitch: cam.pitch })
-          : renderMap2D({ ...common, dpr });
+          : renderMap2D(common);
 
       const nextKey = hit ? `${hit.kind}:${hit.id}:${Math.round(hit.x / 4)}:${Math.round(hit.y / 4)}` : '';
       if (nextKey !== lastHoverKeyRef.current) {
@@ -130,18 +146,26 @@ export function RouteRadarCanvas({
     const tick = (now: number) => {
       rafId = 0;
       if (document.hidden || !inView) return;
-      drawFrame(now);
+      const cam = camRef.current;
+      const isInteractive = cam.dragging || cam.targetYaw !== null || Boolean(pointerRef.current);
+      const isIdle = !isInteractive && (modelRef.current.isStandby || modelRef.current.arcs.length === 0);
+      const minStep = isIdle ? 40 : 15;
+      if (lastDraw === 0 || now - lastDraw >= minStep) {
+        drawFrame(now);
+      }
       if (!reduced) rafId = window.requestAnimationFrame(tick);
     };
 
     const syncLoop = () => {
       if (document.hidden || !inView) { stopLoop(); return; }
+      lastDraw = 0;
       if (reduced) { stopLoop(); drawFrame(performance.now()); }
       else if (!rafId) rafId = window.requestAnimationFrame(tick);
     };
 
     drawNowRef.current = () => {
       if (document.hidden || !inView) return;
+      lastDraw = 0;
       if (reduced) drawFrame(performance.now());
       else if (!rafId) rafId = window.requestAnimationFrame(tick);
     };
@@ -169,7 +193,7 @@ export function RouteRadarCanvas({
   return (
     <div
       ref={wrapRef}
-      className="relative w-full h-[270px] sm:h-[330px] lg:h-[352px] radar-stage-bg select-none overflow-hidden"
+      className="relative w-full h-[320px] sm:h-[384px] lg:h-[420px] bg-map-ocean select-none overflow-hidden"
     >
       <canvas
         ref={canvasRef}
@@ -182,7 +206,7 @@ export function RouteRadarCanvas({
         className={`w-full h-full block touch-pan-y ${
           mode === '3d' ? (draggingUI ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
         }`}
-        aria-label={mode === '3d' ? '全球实时路由 3D 像素地球' : '全球实时路由 2D 点阵地图'}
+        aria-label={mode === '3d' ? '全球路由 3D 地球' : '全球路由 2D 地图'}
       />
 
       {hover ? (
@@ -192,12 +216,6 @@ export function RouteRadarCanvas({
           canvasHeight={sizeRef.current.h}
         />
       ) : null}
-
-      <div className="pointer-events-none absolute bottom-2.5 left-3 flex items-center gap-2 text-2xs text-quiet">
-        <span className="px-2 py-0.5 rounded-pill bg-card/85 border border-line">
-          {mode === '3d' ? '拖拽旋转 · 双击归位' : '太平洋居中视角 · 悬停检视链路'}
-        </span>
-      </div>
     </div>
   );
 }

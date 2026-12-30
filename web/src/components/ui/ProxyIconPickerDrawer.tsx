@@ -26,10 +26,10 @@ interface ProxyIconPickerDrawerProps {
 }
 
 const tileCls = (active: boolean) =>
-  `rounded-md border transition-colors cursor-pointer ${
+  `rounded-card border-0 transition-colors cursor-pointer ${
     active
-      ? 'border-brand-bd bg-brand-wash'
-      : 'border-line bg-card hover:bg-shell hover:border-line-strong'
+      ? 'bg-brand-wash text-brand-ink ring-2 ring-brand/25'
+      : 'bg-well hover:bg-well-hover'
   }`;
 
 export function ProxyIconPickerDrawer({
@@ -166,7 +166,7 @@ export function ProxyIconPickerDrawer({
                 const Icon = CATEGORY_ICONS[cat.id];
                 return (
                   <button key={cat.id} type="button" disabled={saving} onClick={() => void onSelect(val)} className={`p-2.5 text-left flex items-center gap-2 ${tileCls(active)}`}>
-                    <span className="w-6 h-6 rounded-xs bg-well text-ink-2 border border-line grid place-items-center shrink-0">
+                    <span className="w-6 h-6 rounded-xs bg-card text-ink-2 grid place-items-center shrink-0">
                       {Icon ? <Icon className="w-3.5 h-3.5" strokeWidth={1.9} /> : null}
                     </span>
                     <span className="text-xs text-ink truncate flex-1">{cat.label}</span>

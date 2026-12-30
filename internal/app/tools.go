@@ -130,22 +130,31 @@ func (s *Service) SimulateRuleMatch(ctx context.Context, input compiler.RuleMatc
 		parsedProviders map[string]rulesets.ProviderSpec
 		providersLoaded bool
 	)
-	return compiler.SimulateRuleMatch(raw, input, func(providerName string, in compiler.RuleMatchInput) (bool, string) {
-		if !providersLoaded {
-			parsedProviders, _ = rulesets.ParseRuleProviders(raw)
-			providersLoaded = true
-		}
-		ok, entry, matchErr := s.ruleInspector.MatchRuleFromMap(ctx, parsedProviders, providerName, rulesets.RuleMatchInput{
-			Host:    in.Host,
-			IP:      in.IP,
-			Port:    in.Port,
-			SrcIP:   in.SrcIP,
-			Process: in.Process,
-		}, proxyURL)
-		if matchErr != nil || !ok {
-			return false, ""
-		}
-		return true, entry
+	return compiler.SimulateRuleMatchWithOptions(raw, input, compiler.RuleMatchOptions{
+		ProviderMatcher: func(providerName string, in compiler.RuleMatchInput) (bool, string) {
+			if !providersLoaded {
+				parsedProviders, _ = rulesets.ParseRuleProviders(raw)
+				providersLoaded = true
+			}
+			ok, entry, matchErr := s.ruleInspector.MatchRuleFromMap(ctx, parsedProviders, providerName, rulesets.RuleMatchInput{
+				Host:    in.Host,
+				IP:      in.IP,
+				Port:    in.Port,
+				SrcPort: in.SrcPort,
+				SrcIP:   in.SrcIP,
+				Process: in.Process,
+			}, proxyURL)
+			if matchErr != nil || !ok {
+				return false, ""
+			}
+			return true, entry
+		},
+		ASNLookup: func(ip netip.Addr) (string, string, bool) {
+			return compiler.LookupASNInDir(s.opts.ConfigDir, ip)
+		},
+		GeoIPLookup: func(ip netip.Addr) ([]string, bool) {
+			return compiler.LookupGeoIPCodesInDir(s.opts.ConfigDir, ip)
+		},
 	})
 }
 

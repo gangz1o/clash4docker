@@ -1,20 +1,20 @@
-import { ChevronDown, ChevronUp, Compass, Globe } from 'lucide-react';
-import { Suspense, lazy, memo, useCallback, useMemo, useState } from 'react';
-import { Badge } from '@/components/ui/Badge';
+import { ArrowRight, ChevronDown, Globe } from 'lucide-react';
+import { Suspense, lazy, memo, useCallback, useState } from 'react';
 import { Button } from '@/components/ui/Button';
-import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { FlagRect } from '@/features/overview/EgressFlag';
 import type { GeoCoord } from '@/features/overview/globe/geoCatalog';
 import { shortPlaceName } from '@/features/overview/globe/placeFormat';
-import { RoutePathRibbon } from '@/features/overview/globe/RoutePathRibbon';
-import { RouteRadarSidebar } from '@/features/overview/globe/RouteRadarSidebar';
 import { readManualOrigin, saveManualOrigin } from '@/features/overview/globe/routeOriginHelpers';
-import type { LiveRouteRow, RadarViewMode } from '@/features/overview/globe/routeTypes';
+import { RouteRadarOverlays } from '@/features/overview/globe/RouteRadarOverlays';
+import { RouteRadarTelemetryStrip } from '@/features/overview/globe/RouteRadarTelemetryStrip';
+import type { RadarViewMode } from '@/features/overview/globe/routeTypes';
 import { useRouteRadarData } from '@/features/overview/globe/useRouteRadarData';
 import type { ConnectionsState } from '@/hooks/useMihomoConnections';
-import { formatSpeed } from '@/lib/format';
-import type { ProxyNode } from '@/types/mihomo';
-import type { ConnectivityReport, EgressReport } from '@/types/network';
+import type { TrafficState } from '@/hooks/useMihomoTraffic';
+import type { BackendSummary, EffectivePorts, MihomoStatus, NavSection, Profile } from '@/types/glash';
+import type { MihomoConfig, ProxyNode } from '@/types/mihomo';
+import type { ConnectivityReport, EgressReport, PurityReport } from '@/types/network';
 
 const RouteRadarCanvas = lazy(() =>
   import('@/features/overview/globe/RouteRadarCanvas').then((m) => ({
@@ -24,11 +24,6 @@ const RouteRadarCanvas = lazy(() =>
 
 const VIEW_MODE_KEY = 'glash:radar-mode';
 const COLLAPSED_KEY = 'glash:radar-collapsed';
-
-const MODE_OPTIONS: SegmentedOption<RadarViewMode>[] = [
-  { value: '3d', label: '3D 地球' },
-  { value: '2d', label: '2D 地图' },
-];
 
 function readViewMode(): RadarViewMode {
   try { return localStorage.getItem(VIEW_MODE_KEY) === '2d' ? '2d' : '3d'; } catch { return '3d'; }
@@ -41,21 +36,45 @@ function readCollapsed(): boolean {
 export interface RouteRadarPanelProps {
   isLocal: boolean;
   proxyRunning: boolean;
+  readOnly: boolean;
+  activeProfile?: Profile | null;
+  mihomo: MihomoStatus;
+  traffic: TrafficState;
+  ports: EffectivePorts;
+  mihomoConfig: MihomoConfig | null;
+  remoteBackend?: BackendSummary | null;
   egress: EgressReport | null;
+  purity: PurityReport | null;
   connectivity: ConnectivityReport | null;
   conn: ConnectionsState;
   proxies: Record<string, ProxyNode>;
   activeGroupName: string;
+  maskedIp: boolean;
+  busyPower: boolean;
+  onStartProxy: () => void;
+  onNavigate: (section: NavSection) => void;
 }
 
 export const RouteRadarPanel = memo(function RouteRadarPanel({
   isLocal,
   proxyRunning,
+  readOnly,
+  activeProfile,
+  mihomo,
+  traffic,
+  ports,
+  mihomoConfig,
+  remoteBackend,
   egress,
+  purity,
   connectivity,
   conn,
   proxies,
   activeGroupName,
+  maskedIp,
+  busyPower,
+  onStartProxy,
+  onNavigate,
 }: RouteRadarPanelProps) {
   const [viewMode, setViewMode] = useState<RadarViewMode>(readViewMode);
   const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
@@ -67,18 +86,18 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
     isLocal, proxyRunning, egress, connectivity, conn, proxies, activeGroupName, manualOrigin,
   });
 
-  const handleModeChange = (next: RadarViewMode) => {
+  const handleModeChange = useCallback((next: RadarViewMode) => {
     setViewMode(next);
     try { localStorage.setItem(VIEW_MODE_KEY, next); } catch { /* ignore */ }
-  };
+  }, []);
 
-  const handleToggleCollapse = () => {
+  const handleToggleCollapse = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
       try { localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0'); } catch { /* ignore */ }
       return next;
     });
-  };
+  }, []);
 
   const handleChangeOrigin = useCallback((coord: GeoCoord | null) => {
     setManualOrigin(coord);
@@ -88,113 +107,54 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
     }
   }, []);
 
-  const handleRecenter = () => {
+  const handleRecenter = useCallback(() => {
     const o = model.origin;
     const p = model.primaryProxy;
     const lat = p ? (o.lat + p.lat) * 0.5 + 6 : o.lat + 6;
     const lon = p ? (o.lon + p.lon) * 0.5 : o.lon;
     setFocusTarget((prev) => ({ lat, lon, seq: (prev?.seq ?? 0) + 1 }));
-  };
+  }, [model.origin, model.primaryProxy]);
 
-  const handleSelectRoute = useCallback((row: LiveRouteRow) => {
-    setHoverRouteId(row.id);
-    setFocusTarget((prev) => ({
-      lat: (row.focusLat + row.destLat) * 0.5,
-      lon: (row.focusLon + row.destLon) * 0.5,
-      seq: (prev?.seq ?? 0) + 1,
-    }));
-  }, []);
-
-  const headerDests = useMemo(() => {
-    const proxyShort = model.primaryProxy
-      ? shortPlaceName(model.primaryProxy.label, model.primaryProxy.code)
-      : '';
-    const seen = new Set<string>(proxyShort ? [proxyShort] : []);
-    const out: { label: string; code?: string }[] = [];
-    for (const r of model.routes) {
-      const label = shortPlaceName(r.destLabel, r.destCode);
-      if (!label || seen.has(label)) continue;
-      seen.add(label);
-      out.push({ label, code: r.destCode });
-    }
-    return out;
-  }, [model.primaryProxy, model.routes]);
-
-  const liveActive = !model.isStandby && (model.proxyConns > 0 || model.directConns > 0);
-  const originChip = { label: shortPlaceName(model.origin.label, model.origin.code), code: model.origin.code };
-  const proxyChip = model.primaryProxy
-    ? { label: shortPlaceName(model.primaryProxy.label, model.primaryProxy.code), code: model.primaryProxy.code }
-    : null;
+  const originLabel = shortPlaceName(model.origin.label, model.origin.code);
+  const proxyLabel = model.primaryProxy
+    ? shortPlaceName(model.primaryProxy.label, model.primaryProxy.code)
+    : '';
 
   return (
-    <section className="instrument-panel">
-      <div className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 border-b border-line">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <span className="inline-flex items-center gap-1.5 text-sm font-semibold tracking-[-0.015em] text-ink shrink-0">
-            <Globe className="w-4 h-4 text-brand-ink" />
-            全球路由雷达
-          </span>
-          <span className={`status-dot ${liveActive ? 'is-ok' : proxyRunning ? 'is-info' : 'is-mute'}`} />
-
-          <RoutePathRibbon origin={originChip} proxy={proxyChip} dests={headerDests} responsiveHeader />
-
-          {liveActive && model.totalDownSpeed > 128 ? (
-            <Badge variant="tag" size="xs" tone="ok" className="hidden lg:inline-flex mono tabular shrink-0">
-              ↓ {formatSpeed(model.totalDownSpeed)}
-            </Badge>
-          ) : null}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!collapsed ? (
-            <>
-              <SegmentedControl
-                value={viewMode}
-                onChange={handleModeChange}
-                options={MODE_OPTIONS}
-                soft
-                aria-label="切换地球视图模式"
-              />
-              {viewMode === '3d' ? (
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  onClick={handleRecenter}
-                  tooltip="视角归位到当前主链路"
-                  aria-label="视角归位"
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                </Button>
-              ) : null}
-            </>
-          ) : null}
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={handleToggleCollapse}
-            tooltip={collapsed ? '展开全球路由地球' : '收起为精简路由条'}
-          >
-            {collapsed ? (
-              <><ChevronDown className="w-3.5 h-3.5" /><span className="hidden sm:inline">展开</span></>
+    <section className="bg-card rounded-panel overflow-hidden shadow-card">
+      {collapsed ? (
+        <div className="px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs min-w-0">
+            <Globe className="w-4 h-4 text-brand-ink shrink-0" />
+            <span className={`status-dot ${proxyRunning ? 'is-ok' : 'is-warn'}`} />
+            {proxyRunning || !isLocal ? (
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <FlagRect code={model.origin.code} size="xs" />
+                <span className="font-medium text-ink truncate">{originLabel}</span>
+                {model.primaryProxy ? (
+                  <>
+                    <ArrowRight className="w-3 h-3 text-quiet shrink-0" />
+                    <FlagRect code={model.primaryProxy.code} size="xs" />
+                    <span className="font-semibold text-brand-ink truncate">{proxyLabel}</span>
+                  </>
+                ) : null}
+              </span>
             ) : (
-              <><ChevronUp className="w-3.5 h-3.5" /><span className="hidden sm:inline">收起</span></>
+              <span className="text-ink-2 font-medium">
+                {!activeProfile && !readOnly ? '尚未添加配置源' : '代理已关闭'}
+              </span>
             )}
+          </div>
+          <Button size="xs" variant="ghost" onClick={handleToggleCollapse}>
+            <ChevronDown className="w-3.5 h-3.5" />
+            展开雷达
           </Button>
         </div>
-      </div>
-
-      {collapsed ? (
-        <div className="px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-shell">
-          <RoutePathRibbon origin={originChip} proxy={proxyChip} dests={headerDests} />
-          <span className="text-2xs mono text-quiet tabular">
-            代理 {model.proxyConns} · 直连 {model.directConns}
-          </span>
-        </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_324px]">
+        <div className="relative w-full">
           <Suspense
             fallback={
-              <div className="h-[270px] sm:h-[330px] lg:h-[352px] radar-stage-bg grid place-items-center p-6">
+              <div className="h-[320px] sm:h-[384px] lg:h-[420px] bg-map-ocean grid place-items-center p-6">
                 <Skeleton className="h-44 w-44 rounded-pill" />
               </div>
             }
@@ -207,16 +167,40 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
               onHoverRouteId={setHoverRouteId}
             />
           </Suspense>
-          <RouteRadarSidebar
+
+          <RouteRadarOverlays
+            isLocal={isLocal}
+            proxyRunning={proxyRunning}
+            readOnly={readOnly}
+            activeProfile={activeProfile}
+            mihomo={mihomo}
+            egress={egress}
+            purity={purity}
             model={model}
-            activeRouteId={hoverRouteId}
+            viewMode={viewMode}
             manualOrigin={manualOrigin}
-            onChangeManualOrigin={handleChangeOrigin}
-            onSelectRoute={handleSelectRoute}
-            onHoverRouteId={setHoverRouteId}
+            maskedIp={maskedIp}
+            busyPower={busyPower}
+            onModeChange={handleModeChange}
+            onRecenter={handleRecenter}
+            onCollapse={handleToggleCollapse}
+            onChangeOrigin={handleChangeOrigin}
+            onStartProxy={onStartProxy}
+            onNavigate={onNavigate}
           />
         </div>
       )}
+
+      <RouteRadarTelemetryStrip
+        isLocal={isLocal}
+        mihomo={mihomo}
+        traffic={traffic}
+        conn={conn}
+        ports={ports}
+        mihomoConfig={mihomoConfig}
+        remoteBackend={remoteBackend}
+        onNavigate={onNavigate}
+      />
     </section>
   );
 });

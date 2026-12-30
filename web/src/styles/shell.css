@@ -1,14 +1,12 @@
 @layer components {
-  /* Unified Linear-style docked collapsible shell */
+  /* Zero-Border Twin Shell with 56px Floating Icon Rail */
   .admin-shell {
     min-height: 100dvh;
     background: var(--shell);
     padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   }
 
-  .icon-rail {
-    display: none;
-  }
+  .icon-rail { display: none; }
 
   .workspace-frame {
     min-width: 0;
@@ -18,23 +16,33 @@
     min-height: 100dvh;
   }
 
+  .workspace-topbar-inner,
   .workspace-content {
     width: 100%;
-    max-width: 1360px;
+    max-width: 1760px;
     margin: 0 auto;
-    padding: 14px max(12px, env(safe-area-inset-right, 0px)) 24px max(12px, env(safe-area-inset-left, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+
+  .workspace-content {
+    padding-top: 14px;
+    padding-bottom: 24px;
+  }
+
+  @media (min-width: 640px) {
+    .workspace-topbar-inner,
+    .workspace-content { padding-left: 24px; padding-right: 24px; }
   }
 
   @media (min-width: 1024px) {
     .admin-shell {
       display: grid;
-      grid-template-columns: 60px minmax(0, 1fr);
+      grid-template-columns: 64px minmax(0, 1fr);
       padding-bottom: 0;
     }
 
-    .admin-shell.is-rail-expanded {
-      grid-template-columns: 220px minmax(0, 1fr);
-    }
+    .admin-shell.is-rail-expanded { grid-template-columns: 208px minmax(0, 1fr); }
 
     .icon-rail {
       position: sticky;
@@ -45,22 +53,20 @@
       flex-direction: column;
       justify-content: space-between;
       align-items: stretch;
-      background: var(--canvas);
-      border-right: 1px solid var(--line);
-      padding: 10px 9px;
+      background: transparent;
+      border-right: 0;
+      padding: 12px 12px 14px;
       min-width: 0;
       gap: 10px;
       overflow-y: auto;
+      overscroll-behavior: contain;
       scrollbar-width: none;
     }
 
-    .icon-rail::-webkit-scrollbar {
-      display: none;
-    }
+    .icon-rail::-webkit-scrollbar { display: none; }
 
-    .workspace-content {
-      padding: 20px 28px 32px;
-    }
+    .workspace-topbar-inner { padding-left: 28px; padding-right: 28px; }
+    .workspace-content { padding: 18px 28px 34px; }
   }
 
   .rail-brand {
@@ -69,7 +75,7 @@
     gap: 10px;
     width: 100%;
     height: 40px;
-    padding: 0 6px;
+    padding: 0 5px;
     border: 0;
     border-radius: var(--r-pill);
     background: transparent;
@@ -78,9 +84,7 @@
     overflow: hidden;
     transition: background 0.14s var(--ease);
   }
-  .rail-brand:hover {
-    background: var(--well);
-  }
+  .rail-brand:hover { background: var(--well-hover); }
 
   .rail-brand-badge {
     width: 30px;
@@ -89,22 +93,19 @@
     filter: drop-shadow(0 1px 4px var(--logo-shadow));
     transition: transform 0.16s var(--ease);
   }
-
-  .rail-brand:hover .rail-brand-badge {
-    transform: scale(1.04);
-  }
+  .rail-brand:hover .rail-brand-badge { transform: scale(1.04); }
 
   .rail-group {
     width: 100%;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
 
   .rail-btn {
     position: relative;
     width: 40px;
-    height: 36px;
+    height: 38px;
     border-radius: var(--r-pill);
     border: 1px solid transparent;
     background: transparent;
@@ -113,13 +114,13 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+    transition: background 0.14s var(--ease), color 0.14s var(--ease), box-shadow 0.14s var(--ease);
   }
 
   .icon-rail .rail-btn {
     width: 100%;
     justify-content: flex-start;
-    padding: 0 12px;
+    padding: 0 11px;
     gap: 10px;
     overflow: hidden;
   }
@@ -147,19 +148,18 @@
   }
 
   .rail-btn:hover {
-    background: var(--well);
+    background: var(--well-hover);
     color: var(--ink);
   }
 
   .rail-btn.is-active {
-    background: var(--well);
+    background: var(--card);
     color: var(--ink);
-    border-color: var(--line);
+    border-color: transparent;
+    box-shadow: var(--sh-rail);
     font-weight: var(--fw-medium);
   }
-  .rail-btn.is-active svg {
-    color: var(--brand-ink);
-  }
+  .rail-btn.is-active svg { color: var(--brand-ink); }
 
   .rail-brand:focus-visible,
   .rail-btn:focus-visible {
@@ -167,20 +167,21 @@
     outline-offset: 2px;
   }
 
-  /* Slim Linear / Vercel Sticky Header */
+  /* Frosted Borderless Sticky Header */
   .workspace-topbar {
     position: sticky;
     top: 0;
     z-index: 20;
-    min-height: 50px;
-    background: color-mix(in srgb, var(--canvas) 92%, transparent);
-    border-bottom: 1px solid var(--line);
+    min-height: 52px;
+    display: flex;
+    align-items: center;
+    background: color-mix(in srgb, var(--shell) 92%, transparent);
     backdrop-filter: blur(6px);
   }
 
   .mobile-quickbar {
-    background: var(--canvas);
-    border-bottom: 1px solid var(--line);
+    background: var(--shell);
+    border-bottom: 0;
   }
 
   .mobile-tabbar {
@@ -190,7 +191,8 @@
     bottom: 0;
     z-index: 30;
     background: var(--canvas);
-    border-top: 1px solid var(--line);
+    border-top: 0;
+    box-shadow: var(--sh-rail);
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
@@ -214,28 +216,14 @@
     transition: background 0.14s var(--ease), color 0.14s var(--ease), transform 0.12s var(--ease);
   }
 
-  .mobile-tab-btn:active {
-    transform: scale(0.95);
-  }
-
-  .mobile-tab-btn.is-active {
-    background: var(--well);
-    color: var(--ink);
-  }
-  .mobile-tab-btn.is-active svg {
-    color: var(--brand-ink);
-  }
-
-  .mobile-tab-btn:focus-visible {
-    outline: 2px solid var(--brand);
-    outline-offset: 1px;
-  }
+  .mobile-tab-btn:active { transform: scale(0.95); }
+  .mobile-tab-btn.is-active { background: var(--well); color: var(--ink); }
+  .mobile-tab-btn.is-active svg { color: var(--brand-ink); }
+  .mobile-tab-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 
   @media (min-width: 1024px) {
     .mobile-tabbar,
-    .mobile-quickbar {
-      display: none;
-    }
+    .mobile-quickbar { display: none; }
   }
 }
 

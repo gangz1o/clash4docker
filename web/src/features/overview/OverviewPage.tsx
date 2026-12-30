@@ -1,12 +1,12 @@
-import { Power, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
-import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl, type SegmentedOption } from '@/components/ui/SegmentedControl';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { EgressInspectorPanel } from '@/features/overview/EgressInspectorPanel';
+import { MASK_IP_KEY, readMaskPref } from '@/features/overview/EgressFlag';
 import { GatewaySpecsPanel } from '@/features/overview/GatewaySpecsPanel';
 import { RouteRadarPanel } from '@/features/overview/globe/RouteRadarPanel';
 import { HeroTelemetryPanel } from '@/features/overview/HeroTelemetryPanel';
@@ -16,7 +16,7 @@ import { useOverviewData } from '@/features/overview/useOverviewData';
 import { UtilityBarPanel } from '@/features/overview/UtilityBarPanel';
 import { useMihomoConnections } from '@/hooks/useMihomoConnections';
 import { useMihomoTraffic } from '@/hooks/useMihomoTraffic';
-import { formatRelativeTime, formatUptime } from '@/lib/format';
+import { formatRelativeTime } from '@/lib/format';
 import type { NavSection } from '@/types/glash';
 
 type LowerTab = 'traffic' | 'host' | 'ops';
@@ -33,7 +33,16 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
   const [busySub, setBusySub] = useState(false);
   const [busyPower, setBusyPower] = useState(false);
   const [busyRefreshAll, setBusyRefreshAll] = useState(false);
+  const [maskedIp, setMaskedIp] = useState<boolean>(readMaskPref);
   const [, setClockTick] = useState(0);
+
+  const handleToggleMaskIp = useCallback(() => {
+    setMaskedIp((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(MASK_IP_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
 
   const isLocal = activeBackendId === 'local';
   const proxyRunning = Boolean(overview?.mihomo.running);
@@ -82,26 +91,27 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
     try {
       await glashApi.refreshActiveProfile();
       await Promise.all([refreshAll(), data.loadMihomoMeta()]);
-      push('ok', '订阅更新并热加载完成');
+      push('ok', '订阅已更新');
     } catch (err) { push('err', err instanceof Error ? err.message : '订阅更新失败'); }
     finally { setBusySub(false); }
   }, [refreshAll, data.loadMihomoMeta, push]);
 
-  const handleRefreshEgress = useCallback(() => { void data.refreshEgress(true); }, [data.refreshEgress]);
-  const handleCheckPurity = useCallback((force: boolean) => { void data.checkPurity(force); }, [data.checkPurity]);
-  const handleRefreshSubClick = useCallback(() => { void handleRefreshSub(); }, [handleRefreshSub]);
-
-  if (!overview) return null;
-
-  const handleStartProxy = async () => {
+  const handleStartProxy = useCallback(async () => {
     setBusyPower(true);
     try {
       await glashApi.startMihomo();
       await refreshAll();
-      push('ok', '代理服务已开启');
+      push('ok', '代理已开启');
     } catch (err) { push('err', err instanceof Error ? err.message : '开启代理失败'); }
     finally { setBusyPower(false); }
-  };
+  }, [refreshAll, push]);
+
+  const handleRefreshEgress = useCallback(() => { void data.refreshEgress(true); }, [data.refreshEgress]);
+  const handleCheckPurity = useCallback((force: boolean) => { void data.checkPurity(force); }, [data.checkPurity]);
+  const handleRefreshSubClick = useCallback(() => { void handleRefreshSub(); }, [handleRefreshSub]);
+  const handleStartProxyClick = useCallback(() => { void handleStartProxy(); }, [handleStartProxy]);
+
+  if (!overview) return null;
 
   const handleRefreshAll = async () => {
     if (busyRefreshAll) return;
@@ -110,86 +120,69 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
       const tasks: Promise<unknown>[] = [refreshAll(), data.loadMihomoMeta()];
       if (isLocal) tasks.push(data.refreshEgress(true), data.refreshConnectivity(true));
       await Promise.all(tasks);
-      push('ok', isLocal ? '运行状态与网络探测已刷新' : '远端实例状态已刷新');
+      push('ok', '探测已刷新');
     } finally { setBusyRefreshAll(false); }
   };
 
   const refreshingAll = busyRefreshAll || data.loadingEgress || data.loadingConnect;
+  const metaText = !isLocal
+    ? remoteBackend?.name || '远端实例'
+    : activeProfile
+      ? `${activeProfile.name} · ${formatRelativeTime(activeProfile.updatedAt)}`
+      : overview.readOnly
+        ? '只读配置'
+        : `v${overview.version}`;
 
   return (
     <div className="space-y-4">
-      <PageHeader
-        title="运行概览"
-        subtitle={
-          <>
-            glash v{overview.version}
-            {proxyRunning && overview.mihomo.startedAt
-              ? ` · 已运行 ${formatUptime(overview.mihomo.startedAt)}`
-              : isLocal
-                ? ' · 代理已停止'
-                : ' · 远端实例'}
-            {activeProfile
-              ? ` · ${activeProfile.name}（${formatRelativeTime(activeProfile.updatedAt)}）`
-              : overview.readOnly
-                ? ' · 只读模式'
-                : ''}
-          </>
-        }
-        actions={
-          <>
-            {isLocal && !overview.readOnly && activeProfile?.type === 'subscription' ? (
-              <Button variant="primary" size="sm" disabled={busySub} onClick={() => void handleRefreshSub()}>
-                <RefreshCw className={`w-3.5 h-3.5 ${busySub ? 'animate-spin' : ''}`} />
-                更新订阅
-              </Button>
-            ) : null}
-            <Button variant="secondary" size="sm" disabled={refreshingAll} onClick={() => void handleRefreshAll()}>
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
-              {refreshingAll ? '探测中...' : '刷新探测'}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs text-quiet tabular truncate">{metaText}</span>
+        <div className="flex items-center gap-2 shrink-0">
+          {isLocal && !overview.readOnly && activeProfile?.type === 'subscription' ? (
+            <Button variant="primary" size="xs" disabled={busySub} onClick={handleRefreshSubClick}>
+              <RefreshCw className={`w-3.5 h-3.5 ${busySub ? 'animate-spin' : ''}`} />
+              更新订阅
             </Button>
-          </>
-        }
-      />
-
-      {isLocal && !proxyRunning ? (
-        <div className="instrument-panel px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2.5 text-sm text-ink-2">
-              <span className={`status-dot ${overview.mihomo.lastError ? 'is-err' : 'is-warn'}`} />
-              <span>
-                本机 Mihomo 代理服务已关闭（端口 {overview.ports.http}/{overview.ports.socks}/
-                {overview.ports.mixed} 与 TUN 暂停），控制面板持续在线。
-              </span>
-            </div>
-            {overview.mihomo.lastError ? (
-              <div className="text-xs mono text-st-err-tx pl-4 break-all">
-                最近错误：{overview.mihomo.lastError}
-              </div>
-            ) : null}
-          </div>
-          <Button size="sm" variant="primary" disabled={busyPower} onClick={() => void handleStartProxy()}>
-            <Power className="w-3.5 h-3.5" />
-            {busyPower ? '开启中...' : '开启代理'}
+          ) : null}
+          <Button variant="secondary" size="xs" disabled={refreshingAll} onClick={() => void handleRefreshAll()}>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
+            {refreshingAll ? '探测中' : '刷新探测'}
           </Button>
-        </div>
-      ) : null}
-
-      <RouteRadarPanel isLocal={isLocal} proxyRunning={proxyRunning} egress={data.egress} connectivity={data.connectivity} conn={conn} proxies={data.proxies} activeGroupName={data.activeGroupName} />
-
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        <div className="xl:col-span-8 flex flex-col">
-          <HeroTelemetryPanel isLocal={isLocal} mihomo={overview.mihomo} traffic={traffic} conn={conn} proxies={data.proxies} groups={data.groups} activeGroupName={data.activeGroupName} onPinGroup={data.setPinnedGroup} onSelectNode={(group, node) => void data.selectGroupNode(group, node)} delays={data.delays} testingNode={data.testingNode} onTestNode={(node) => void data.testLeafDelay(node)} connectivity={data.connectivity} loadingConnect={data.loadingConnect} onRefreshConnect={() => void data.refreshConnectivity(true)} onNavigate={onNavigate} />
-        </div>
-        <div className="xl:col-span-4 flex flex-col">
-          <EgressInspectorPanel isLocal={isLocal} proxyRunning={proxyRunning} egress={data.egress} loadingEgress={data.loadingEgress} purity={data.purity} loadingPurity={data.loadingPurity} onRefreshEgress={handleRefreshEgress} onCheckPurity={handleCheckPurity} />
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+      <RouteRadarPanel
+        isLocal={isLocal} proxyRunning={proxyRunning} readOnly={overview.readOnly}
+        activeProfile={activeProfile} mihomo={overview.mihomo} traffic={traffic}
+        ports={overview.ports} mihomoConfig={mihomoConfig} remoteBackend={remoteBackend}
+        egress={data.egress} purity={data.purity} connectivity={data.connectivity}
+        conn={conn} proxies={data.proxies} activeGroupName={data.activeGroupName}
+        maskedIp={maskedIp} busyPower={busyPower} onStartProxy={handleStartProxyClick} onNavigate={onNavigate}
+      />
+
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+        <div className="xl:col-span-8 flex flex-col">
+          <HeroTelemetryPanel
+            isLocal={isLocal} proxyRunning={proxyRunning} traffic={traffic} conn={conn}
+            proxies={data.proxies} groups={data.groups} activeGroupName={data.activeGroupName}
+            onPinGroup={data.setPinnedGroup} onSelectNode={(g, n) => void data.selectGroupNode(g, n)}
+            delays={data.delays} testingNode={data.testingNode} onTestNode={(n) => void data.testLeafDelay(n)}
+            connectivity={data.connectivity} loadingConnect={data.loadingConnect}
+            onRefreshConnect={() => void data.refreshConnectivity(true)} onNavigate={onNavigate}
+          />
+        </div>
+        <div className="xl:col-span-4 flex flex-col">
+          <EgressInspectorPanel
+            isLocal={isLocal} proxyRunning={proxyRunning} egress={data.egress}
+            loadingEgress={data.loadingEgress} purity={data.purity} loadingPurity={data.loadingPurity}
+            masked={maskedIp} onToggleMask={handleToggleMaskIp}
+            onRefreshEgress={handleRefreshEgress} onCheckPurity={handleCheckPurity}
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center pt-1">
         <SegmentedControl value={effectiveLowerTab} onChange={setLowerTab} options={lowerTabOptions} soft aria-label="概览扩展面板切换" />
-        <span className="text-2xs text-quiet hidden sm:inline">
-          按 <span className="kbd-hint">⌘K</span> 快速跳转与切换模式
-        </span>
       </div>
 
       {effectiveLowerTab === 'traffic' ? (
@@ -221,11 +214,26 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
       ) : null}
 
       {effectiveLowerTab === 'host' && isLocal ? (
-        <HostNetworkPanel diagnostics={overview.diagnostics} mihomo={overview.mihomo} ports={overview.ports} onNavigate={onNavigate} onOpenTunSettings={onOpenTunSettings} />
+        <HostNetworkPanel
+          diagnostics={overview.diagnostics}
+          mihomo={overview.mihomo}
+          ports={overview.ports}
+          onNavigate={onNavigate}
+          onOpenTunSettings={onOpenTunSettings}
+        />
       ) : null}
 
       {effectiveLowerTab === 'ops' ? (
-        <UtilityBarPanel backendId={activeBackendId} isLocal={isLocal} readOnly={overview.readOnly} proxyRunning={proxyRunning} canQuery={canStream} diagnostics={overview.diagnostics} defaultHealthOpen onRefreshAll={refreshAll} />
+        <UtilityBarPanel
+          backendId={activeBackendId}
+          isLocal={isLocal}
+          readOnly={overview.readOnly}
+          proxyRunning={proxyRunning}
+          canQuery={canStream}
+          diagnostics={overview.diagnostics}
+          defaultHealthOpen
+          onRefreshAll={refreshAll}
+        />
       ) : null}
     </div>
   );

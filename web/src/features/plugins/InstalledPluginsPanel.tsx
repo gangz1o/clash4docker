@@ -55,12 +55,12 @@ export function InstalledPluginsPanel({
   if (items.length === 0) {
     return (
       <EmptyState
-        title="暂未安装任何插件"
-        description="前往插件商店一键安装分流增强、链式落地、流媒体/AI 解锁检测或自定义通知插件。"
+        title="暂无已安装插件"
+        description="前往插件商店按需安装"
         action={
           <Button variant="primary" size="sm" onClick={onOpenMarket}>
             <Store className="w-4 h-4" />
-            浏览插件商店
+            浏览商店
           </Button>
         }
       />
@@ -71,10 +71,10 @@ export function InstalledPluginsPanel({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 text-xs text-quiet px-0.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-quiet px-0.5">
         <span>
-          共 {items.length} 个插件 · {items.filter((p) => p.enabled).length} 个已启用
-          {updateCount > 0 ? ` · ${updateCount} 个可更新` : ''}（编译型插件按列表从上到下依次执行）
+          {items.length} 个插件 · {items.filter((p) => p.enabled).length} 已启用
+          {updateCount > 0 ? ` · ${updateCount} 可更新` : ''}
         </span>
         <Button size="xs" variant="secondary" onClick={onCheckUpdates} disabled={loading}>
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

@@ -104,35 +104,35 @@ export function SnapshotsDrawer({
   return (
     <InspectorDrawer
       open={open}
-      title="配置历史快照"
-      subtitle="每次更新配置前自动保留最近 10 份可用快照，支持 Diff 对比与安全回滚"
+      title="历史快照"
+      subtitle="自动保留最近 10 份，支持 Diff 与回滚"
       onClose={onClose}
     >
       {loadingList ? (
         <div className="p-8 rounded-card bg-well text-center text-sm text-quiet flex items-center justify-center gap-2">
           <Loader2 className="w-4 h-4 animate-spin" />
-          正在加载历史快照...
+          加载中...
         </div>
       ) : items.length === 0 ? (
-        <EmptyState title="暂无历史快照" description="后续订阅更新或修改配置时会自动生成快照。" />
+        <EmptyState title="暂无快照" description="更新或修改配置时自动生成" />
       ) : (
         <div className="space-y-2.5">
           {items.map((snap) => {
             const isPreviewYaml = previewId === snap.id && previewMode === 'yaml';
             const isPreviewDiff = previewId === snap.id && previewMode === 'diff';
             return (
-              <div key={snap.id} className="rounded-card border border-line bg-card p-3 space-y-2.5">
+              <div key={snap.id} className="rounded-card bg-well p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-ink flex items-center gap-1.5">
                       <History className="w-3.5 h-3.5 text-quiet shrink-0" />
                       <span className="truncate">{snap.reason || '配置变更备份'}</span>
                     </div>
-                    <div className="text-xs text-quiet mono mt-0.5 tabular">
+                    <div className="text-xs text-quiet mono mt-0.5 tabular break-all">
                       {snap.id} · {formatRelativeTime(snap.createdAt)} · {formatBytes(snap.sizeBytes)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 flex-wrap shrink-0">
+                  <div className="flex items-center justify-end sm:justify-start gap-1 flex-wrap w-full sm:w-auto shrink-0">
                     <Button size="sm" variant={isPreviewYaml ? 'secondary' : 'ghost'} onClick={() => void handleOpenPreview(snap.id, 'yaml')}>
                       <Eye className="w-3.5 h-3.5" />
                       {isPreviewYaml ? '收起' : '预览'}
@@ -157,23 +157,23 @@ export function SnapshotsDrawer({
 
                 {previewId === snap.id ? (
                   loadingPreview ? (
-                    <div className="p-4 rounded-sm bg-well text-xs text-quiet flex items-center justify-center gap-2">
+                    <div className="p-4 rounded-sm bg-card text-xs text-quiet flex items-center justify-center gap-2">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      正在读取对比内容...
+                      读取中...
                     </div>
                   ) : isPreviewDiff && diffResult ? (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-xs text-quiet">
-                        <span>与当前运行配置对比（回滚后变化）</span>
+                        <span>回滚变更预览</span>
                         <div className="flex items-center gap-1.5">
                           <Badge variant="tag" size="xs" tone="ok">+{diffResult.added}</Badge>
                           <Badge variant="tag" size="xs" tone="err">-{diffResult.removed}</Badge>
                         </div>
                       </div>
                       {diffResult.added === 0 && diffResult.removed === 0 ? (
-                        <div className="p-3 rounded-sm bg-well text-xs text-quiet">与当前运行配置完全一致</div>
+                        <div className="p-3 rounded-sm bg-card text-xs text-quiet">与当前配置一致</div>
                       ) : (
-                        <div className="rounded-sm bg-well border border-line overflow-x-auto max-h-64 mono text-2xs">
+                        <div className="rounded-sm bg-card overflow-auto overscroll-contain max-h-64 mono text-2xs">
                           {diffResult.lines
                             .filter((l) => l.kind !== 'same')
                             .map((line, idx) => (
@@ -193,7 +193,7 @@ export function SnapshotsDrawer({
                       )}
                     </div>
                   ) : previewYaml ? (
-                    <pre className="m-0 p-2.5 rounded-sm bg-well text-xs mono overflow-x-auto max-h-56 text-ink">
+                    <pre className="m-0 p-3 rounded-sm bg-card text-xs mono overflow-auto overscroll-contain max-h-56 text-ink">
                       {previewYaml}
                     </pre>
                   ) : null

@@ -150,7 +150,7 @@ export function RuleProviderDrawer({
               <div className="flex items-center gap-2 text-xs text-ink-2">
                 <span className="text-quiet shrink-0">来源：</span>
                 <Tooltip content={meta.url}>
-                  <span className="mono truncate flex-1">{meta.url}</span>
+                  <span className="mono truncate flex-1 min-w-0">{meta.url}</span>
                 </Tooltip>
                 <Button
                   size="icon-xs"
@@ -166,8 +166,8 @@ export function RuleProviderDrawer({
           </div>
 
           {!isLocalBackend ? (
-            <div className="p-3.5 rounded-card bg-st-warn-bg text-st-warn-tx border border-st-warn-bd text-sm">
-              当前连接的是远端 Mihomo 实例。Mihomo Controller API 不直接返回规则集明细，切换到「本机 Mihomo」可查看并检索规则集内部全部条目。
+            <div className="p-3.5 rounded-card bg-st-warn-bg text-st-warn-tx text-xs">
+              远端实例不支持读取规则集明细，请切换至本机实例。
             </div>
           ) : (
             <>
@@ -175,36 +175,36 @@ export function RuleProviderDrawer({
                 <SearchInput
                   value={query}
                   onValueChange={setQuery}
-                  placeholder="搜索此规则集内的域名、IP 或关键词..."
+                  placeholder="搜索域名、IP 或关键词..."
                   aria-label="搜索规则集内容"
                 />
                 {meta ? (
                   <div className="flex items-center justify-between text-xs text-quiet tabular">
                     <span>
                       {debouncedQuery.trim()
-                        ? `匹配 ${meta.matched.toLocaleString()} / 共 ${meta.total.toLocaleString()} 条`
-                        : `共 ${meta.total.toLocaleString()} 条（已加载 ${items.length.toLocaleString()} 条）`}
+                        ? `匹配 ${meta.matched.toLocaleString()} / ${meta.total.toLocaleString()} 条`
+                        : `共 ${meta.total.toLocaleString()} 条（已加载 ${items.length.toLocaleString()}）`}
                     </span>
-                    <span>点击条目可复制</span>
+                    <span>点击复制</span>
                   </div>
                 ) : null}
               </div>
 
               {loading ? (
                 <div className="p-6 text-center rounded-card bg-well text-sm text-quiet">
-                  正在解析规则集内容...
+                  加载中...
                 </div>
               ) : error ? (
-                <div className="p-3.5 rounded-card bg-st-err-bg text-st-err-tx border border-st-err-bd text-sm break-words">
+                <div className="p-3.5 rounded-card bg-st-err-bg text-st-err-tx text-sm break-words">
                   {error}
                 </div>
               ) : items.length === 0 ? (
                 <div className="p-6 text-center rounded-card bg-well text-sm text-quiet">
-                  {debouncedQuery.trim() ? `未找到包含「${debouncedQuery.trim()}」的规则` : '该规则集当前没有条目'}
+                  {debouncedQuery.trim() ? `未匹配「${debouncedQuery.trim()}」` : '暂无条目'}
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="rounded-card border border-line divide-y divide-line overflow-hidden bg-card">
+                  <div className="rounded-card bg-well p-1.5 space-y-0.5">
                     {items.map((item) => {
                       const key = `row-${item.line}`;
                       return (
@@ -212,7 +212,7 @@ export function RuleProviderDrawer({
                           key={key}
                           type="button"
                           onClick={() => void handleCopy(item.value, key)}
-                          className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-shell transition-colors border-0 bg-transparent cursor-pointer group"
+                          className="w-full text-left px-2.5 py-1.5 rounded-md flex items-center gap-3 hover:bg-well-hover/70 transition-colors border-0 bg-transparent cursor-pointer group"
                         >
                           <span className="w-11 shrink-0 text-right mono text-2xs text-quiet tabular">{item.line}</span>
                           <span className="mono text-xs text-ink break-all flex-1">{item.value}</span>

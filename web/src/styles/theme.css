@@ -5,6 +5,8 @@
   --color-card: var(--card);
   --color-well: var(--well);
   --color-well-hover: var(--well-hover);
+  --color-input-bg: var(--input-bg);
+  --color-input-hover: var(--input-bg-hover);
   --color-scrim: var(--scrim);
   --color-switch-thumb: var(--switch-thumb);
 
@@ -22,6 +24,12 @@
   --color-brand-ink: var(--brand-ink);
   --color-brand-bd: var(--brand-bd);
   --color-brand-fg: var(--brand-fg);
+
+  /* Map & Radar surface colors */
+  --color-map-ocean: var(--map-ocean);
+  --color-map-strip: var(--map-strip);
+  --color-map-land: var(--map-land);
+  --color-map-coast: var(--map-coast);
 
   /* Semantic status colors */
   --color-st-ok-bg: var(--st-ok-bg);
@@ -90,4 +98,5 @@
   --shadow-drawer: var(--sh-drawer);
   --shadow-tooltip: var(--sh-tooltip);
   --shadow-thumb: var(--sh-thumb);
+  --shadow-input: var(--input-shadow);
 }
