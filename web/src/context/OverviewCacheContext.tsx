@@ -1,4 +1,13 @@
-import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
+import { useAppSession } from '@/context/AppSessionContext';
 import type { MemoryTick, TrafficTick } from '@/types/mihomo';
 import type { ConnectivityReport, EgressReport, PurityReport } from '@/types/network';
 
@@ -43,8 +52,24 @@ const EMPTY_PROBES: ProbesCacheEntry = {
 const OverviewCacheContext = createContext<OverviewCacheContextValue | null>(null);
 
 export function OverviewCacheProvider({ children }: { children: ReactNode }) {
+  const { overview } = useAppSession();
   const trafficMapRef = useRef<Map<string, TrafficCacheEntry>>(new Map());
   const probesMapRef = useRef<Map<string, ProbesCacheEntry>>(new Map());
+
+  useEffect(() => {
+    if (!overview) {
+      trafficMapRef.current.clear();
+      probesMapRef.current.clear();
+      return;
+    }
+    const validIds = new Set<string>(['local', ...overview.remoteBackends.map((b) => b.id)]);
+    for (const id of trafficMapRef.current.keys()) {
+      if (!validIds.has(id)) trafficMapRef.current.delete(id);
+    }
+    for (const id of probesMapRef.current.keys()) {
+      if (!validIds.has(id)) probesMapRef.current.delete(id);
+    }
+  }, [overview]);
 
   const getTraffic = useCallback((backendId: string): TrafficCacheEntry => {
     return trafficMapRef.current.get(backendId) ?? EMPTY_TRAFFIC;

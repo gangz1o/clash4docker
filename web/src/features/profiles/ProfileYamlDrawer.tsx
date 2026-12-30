@@ -4,7 +4,7 @@ import { glashApi } from '@/api/glash';
 import { Button } from '@/components/ui/Button';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { useToast } from '@/context/ToastContext';
-import { copyToClipboard } from '@/lib/theme';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import type { Profile } from '@/types/glash';
 
 interface ProfileYamlDrawerProps {
@@ -17,36 +17,41 @@ export function ProfileYamlDrawer({ profile, onClose }: ProfileYamlDrawerProps) 
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const { copied, copy, reset: resetCopy } = useCopyFeedback(1400);
 
   useEffect(() => {
-    if (!profile) return;
-    let cancelled = false;
+    if (!profile) {
+      setContent('');
+      setError('');
+      setLoading(false);
+      resetCopy();
+      return;
+    }
+    const ctrl = new AbortController();
     setLoading(true);
     setError('');
     setContent('');
     void glashApi
-      .getProfileContent(profile.id)
+      .getProfileContent(profile.id, ctrl.signal)
       .then((res) => {
-        if (!cancelled) setContent(res.content);
+        if (!ctrl.signal.aborted) setContent(res.content);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : '读取配置内容失败');
+        if (!ctrl.signal.aborted) {
+          setError(err instanceof Error ? err.message : '读取配置内容失败');
+        }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => {
-      cancelled = true;
+      ctrl.abort();
     };
-  }, [profile]);
+  }, [profile, resetCopy]);
 
   const handleCopy = async () => {
     if (!content) return;
-    const ok = await copyToClipboard(content);
-    if (ok) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
+    if (await copy(content)) {
       push('ok', '已复制 YAML 内容');
     } else {
       push('err', '复制失败');

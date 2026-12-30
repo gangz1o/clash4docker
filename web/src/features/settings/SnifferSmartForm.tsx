@@ -167,25 +167,25 @@ export function SnifferSmartForm({ settings, readOnly, onChange }: SnifferSmartF
         <CardHeader
           title="Smart 内核调优"
           actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="tag" size="xs" tone={isSmartCore ? 'ai' : 'mute'}>
-                <Cpu className="w-3 h-3" />
-                {isSmartCore ? 'Smart 内核' : 'Official 内核'}
-              </Badge>
-              <Badge tone={hasModel ? 'ok' : 'warn'} dot>
-                {hasModel ? 'Model.bin 就绪' : '缺少 Model.bin'}
-              </Badge>
-              {!readOnly ? (
-                <Button size="sm" disabled={busyModel} onClick={() => void handleUpdateModel()}>
-                  <Download className="w-3.5 h-3.5" />
-                  {busyModel ? '下载中...' : '更新 Model.bin'}
-                </Button>
-              ) : null}
-            </div>
+            !readOnly ? (
+              <Button size="sm" disabled={busyModel} onClick={() => void handleUpdateModel()} className="shrink-0">
+                <Download className="w-3.5 h-3.5" />
+                {busyModel ? '下载中...' : '更新 Model.bin'}
+              </Button>
+            ) : null
           }
         />
 
         <div className="space-y-3">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+            <Badge variant="tag" size="xs" tone={isSmartCore ? 'ai' : 'mute'} className="whitespace-nowrap shrink-0">
+              <Cpu className="w-3 h-3" />
+              {isSmartCore ? 'Smart 内核' : 'Official 内核'}
+            </Badge>
+            <Badge tone={hasModel ? 'ok' : 'warn'} dot className="whitespace-nowrap shrink-0">
+              {hasModel ? 'Model.bin 就绪' : '缺少 Model.bin'}
+            </Badge>
+          </div>
           <Switch
             disabled={readOnly}
             checked={smart.override}

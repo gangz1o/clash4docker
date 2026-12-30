@@ -6,12 +6,13 @@
   "author": "gangz1o",
   "authorUrl": "https://github.com/gangz1o",
   "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/ai-chain-proxy",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minGlashVersion": "3.2.0",
   "labels": ["AI", "分流", "链式代理"],
   "capabilities": ["compile"],
   "permissions": [],
   "history": {
+    "1.1.0": "校验前置中转组存在性与防自环保护（切换订阅或配合地区分组插件不再报错），自动剔除广告拦截/直连等非代理候选组",
     "1.0.0": "首发：支持 AI 全家桶规则前置注入与家宽落地节点 dialer-proxy 一键链式绑定"
   },
   "configSchema": [

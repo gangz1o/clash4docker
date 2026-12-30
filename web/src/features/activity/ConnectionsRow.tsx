@@ -1,4 +1,5 @@
 import { X } from 'lucide-react';
+import { memo } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import type { ConnectionSpeed } from '@/hooks/useMihomoConnections';
@@ -9,11 +10,11 @@ interface ConnectionsRowProps {
   conn: ConnectionItem;
   speed?: ConnectionSpeed;
   isActiveView: boolean;
-  onSelect: () => void;
-  onClose: () => void;
+  onSelect: (id: string) => void;
+  onClose: (id: string) => void;
 }
 
-export function ConnectionsRow({
+export const ConnectionsRow = memo(function ConnectionsRow({
   conn,
   speed,
   isActiveView,
@@ -22,7 +23,7 @@ export function ConnectionsRow({
 }: ConnectionsRowProps) {
   const hostDisplay = conn.metadata.sniffHost || conn.metadata.host || conn.metadata.destinationIP;
   return (
-    <tr className="cursor-pointer" onClick={onSelect}>
+    <tr className="cursor-pointer" onClick={() => onSelect(conn.id)}>
       <td className="max-w-[260px]">
         <div className="mono text-sm truncate text-ink">
           {hostDisplay}:{conn.metadata.destinationPort}
@@ -53,11 +54,11 @@ export function ConnectionsRow({
       <td className="mono text-right text-xs text-quiet">{formatDuration(conn.start)}</td>
       {isActiveView ? (
         <td className="text-right" onClick={(e) => e.stopPropagation()}>
-          <Button size="sm" variant="ghost" aria-label="断开连接" onClick={onClose}>
+          <Button size="sm" variant="ghost" aria-label="断开连接" onClick={() => onClose(conn.id)}>
             <X className="w-3.5 h-3.5" />
           </Button>
         </td>
       ) : null}
     </tr>
   );
-}
+});

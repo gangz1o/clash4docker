@@ -17,6 +17,7 @@ import {
   loadExpandedMap, loadGroupColumns, saveExpandedMap, saveGroupColumns, type GroupColumns,
 } from '@/features/proxies/proxyTestOpts';
 import { useProxiesData } from '@/features/proxies/useProxiesData';
+import { usePersistedSearch } from '@/hooks/usePersistedState';
 import type { ProxyChain } from '@/types/chains';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
 
@@ -32,7 +33,7 @@ const REMOTE_VIEW_OPTIONS: { value: ProxiesViewMode; label: string }[] = [
 export function ProxiesPage() {
   const { activeBackendId, overview, mihomoConfig } = useAppSession();
   const [view, setView] = useState<ProxiesViewMode>('groups');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = usePersistedSearch('glash-search-proxies');
   const deferredSearch = useDeferredValue(search);
   const [sortByDelay, setSortByDelay] = useState(false);
   const [hideTimeout, setHideTimeout] = useState(false);
@@ -141,35 +142,35 @@ export function ProxiesPage() {
         title="代理节点"
         subtitle={`${visibleNodeCount} 节点 · ${data.groups.length} 策略组${data.chains.length > 0 ? ` · ${data.chains.length} 链路` : ''}`}
         actions={
-          <>
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
             {canEdit ? (
               effectiveView === 'chains' ? (
-                <Button size="sm" variant="primary" onClick={() => openChainDrawer(null)}>
-                  <Link2 className="w-3.5 h-3.5" />
+                <Button size="sm" variant="primary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={() => openChainDrawer(null)}>
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
                   新增链路
                 </Button>
               ) : (
                 <>
-                  <Button size="sm" variant="primary" onClick={() => setNodeDrawer({ open: true, item: null })}>
-                    <Plus className="w-3.5 h-3.5" />
+                  <Button size="sm" variant="primary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={() => setNodeDrawer({ open: true, item: null })}>
+                    <Plus className="w-3.5 h-3.5 shrink-0" />
                     新增节点
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => openChainDrawer(null)}>
-                    <Link2 className="w-3.5 h-3.5" />
+                  <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={() => openChainDrawer(null)}>
+                    <Link2 className="w-3.5 h-3.5 shrink-0" />
                     链式代理
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => setGroupDrawer({ open: true, item: null })}>
-                    <FolderPlus className="w-3.5 h-3.5" />
+                  <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={() => setGroupDrawer({ open: true, item: null })}>
+                    <FolderPlus className="w-3.5 h-3.5 shrink-0" />
                     新增组
                   </Button>
                 </>
               )
             ) : null}
-            <Button size="sm" variant="secondary" onClick={() => void data.loadData()} disabled={data.loading}>
-              <RefreshCw className={`w-3.5 h-3.5 ${data.loading ? 'animate-spin' : ''}`} />
+            <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={() => void data.loadData()} disabled={data.loading}>
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${data.loading ? 'animate-spin' : ''}`} />
               刷新
             </Button>
-          </>
+          </div>
         }
       />
 
@@ -222,12 +223,12 @@ export function ProxiesPage() {
           />
 
           {canEdit && data.inventory.deletedGroups.length > 0 ? (
-            <Card className="p-4">
+            <Card className="p-3.5 sm:p-4">
               <div className="text-xs font-medium text-ink-2 mb-2.5">已删除的策略组</div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
                 {data.inventory.deletedGroups.map((name) => (
-                  <Button key={name} size="sm" variant="secondary" onClick={() => void data.restoreDeletedGroup(name)}>
-                    <RotateCcw className="w-3.5 h-3.5" />
+                  <Button key={name} size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={() => void data.restoreDeletedGroup(name)}>
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                     恢复 {name}
                   </Button>
                 ))}

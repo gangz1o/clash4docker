@@ -3,7 +3,7 @@
   .admin-shell {
     min-height: 100dvh;
     background: var(--shell);
-    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(92px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   }
 
   .icon-rail { display: none; }
@@ -26,7 +26,7 @@
   }
 
   .workspace-content {
-    padding-top: 14px;
+    padding-top: 8px;
     padding-bottom: 24px;
   }
 
@@ -167,62 +167,24 @@
     outline-offset: 2px;
   }
 
-  /* Frosted Borderless Sticky Header */
+  /* Opaque Borderless Sticky Header (Edge-to-Edge Safe Area Ready) */
   .workspace-topbar {
     position: sticky;
     top: 0;
-    z-index: 20;
-    min-height: 52px;
+    z-index: 30;
+    min-height: var(--topbar-h);
+    padding-top: var(--safe-top, env(safe-area-inset-top, 0px));
     display: flex;
     align-items: center;
-    background: color-mix(in srgb, var(--shell) 92%, transparent);
-    backdrop-filter: blur(6px);
+    background: var(--shell);
   }
 
   .mobile-quickbar {
-    background: var(--shell);
+    background: transparent;
     border-bottom: 0;
   }
 
-  .mobile-tabbar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 30;
-    background: var(--canvas);
-    border-top: 0;
-    box-shadow: var(--sh-rail);
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    gap: 2px;
-    padding: 5px 6px calc(5px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .mobile-tab-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    min-height: 46px;
-    padding: 4px 2px;
-    border-radius: var(--r-pill);
-    border: 0;
-    background: transparent;
-    color: var(--quiet);
-    cursor: pointer;
-    transition: background 0.14s var(--ease), color 0.14s var(--ease), transform 0.12s var(--ease);
-  }
-
-  .mobile-tab-btn:active { transform: scale(0.95); }
-  .mobile-tab-btn.is-active { background: var(--well); color: var(--ink); }
-  .mobile-tab-btn.is-active svg { color: var(--brand-ink); }
-  .mobile-tab-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-
   @media (min-width: 1024px) {
-    .mobile-tabbar,
     .mobile-quickbar { display: none; }
   }
 }
@@ -232,8 +194,7 @@
   .rail-brand-badge,
   .rail-btn,
   .rail-label,
-  .rail-brand-meta,
-  .mobile-tab-btn {
+  .rail-brand-meta {
     transition: none !important;
   }
 }

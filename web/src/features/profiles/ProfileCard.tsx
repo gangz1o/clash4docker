@@ -17,13 +17,13 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import {
   formatBytes,
   formatRelativeTime,
   formatRemainingDays,
   formatUnixDate,
 } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
 import type { Profile } from '@/types/glash';
 
 interface ProfileCardProps {
@@ -69,7 +69,7 @@ export function ProfileCard({
 }: ProfileCardProps) {
   const { push } = useToast();
   const [showUrl, setShowUrl] = useState(false);
-  const [copiedUrl, setCopiedUrl] = useState(false);
+  const { copied: copiedUrl, copy } = useCopyFeedback(1400);
 
   const ui = profile.userInfo;
   const used = ui ? ui.upload + ui.download : 0;
@@ -85,10 +85,7 @@ export function ProfileCard({
 
   const handleCopyUrl = async () => {
     if (!profile.url) return;
-    const ok = await copyToClipboard(profile.url);
-    if (ok) {
-      setCopiedUrl(true);
-      window.setTimeout(() => setCopiedUrl(false), 1400);
+    if (await copy(profile.url)) {
       push('ok', '已复制订阅链接');
     } else {
       push('err', '复制失败');
@@ -97,26 +94,36 @@ export function ProfileCard({
 
   return (
     <Card className={`p-4 sm:p-5 transition-shadow ${active ? 'ring-2 ring-brand/25' : ''}`}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 sm:gap-3">
         <div className="min-w-0 space-y-1.5 flex-1">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <h3 className="text-md font-semibold tracking-[-0.015em] text-ink m-0 truncate mr-0.5">
+          <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+            <h3 className="text-md font-semibold tracking-[-0.015em] text-ink m-0 truncate min-w-0">
               {profile.name}
             </h3>
-            <Badge variant="tag" size="xs" tone={meta.tone}>
+            {active || profile.lastStatus === 'error' ? (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {active ? (
+                  <Badge variant="pill" size="xs" tone="ok" className="shrink-0">
+                    <CheckCircle2 className="w-3 h-3" />
+                    使用中
+                  </Badge>
+                ) : null}
+                {profile.lastStatus === 'error' ? (
+                  <Badge variant="pill" size="xs" dot tone="err" className="shrink-0">更新失败</Badge>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+            <Badge variant="tag" size="xs" tone={meta.tone} className="shrink-0">
               {profile.type === 'composite' ? <Layers className="w-3 h-3" /> : null}
               {meta.label}
             </Badge>
             {profile.overrideMode === 'isolated' ? (
-              <Badge variant="tag" size="xs" tone="warn">独立覆写</Badge>
+              <Badge variant="tag" size="xs" tone="warn" className="shrink-0">独立覆写</Badge>
             ) : profile.overrideMode === 'merged' ? (
-              <Badge variant="tag" size="xs" tone="info">叠加覆写</Badge>
-            ) : null}
-            {active ? (
-              <Badge variant="pill" size="xs" tone="ok">
-                <CheckCircle2 className="w-3 h-3" />
-                使用中
-              </Badge>
+              <Badge variant="tag" size="xs" tone="info" className="shrink-0">叠加覆写</Badge>
             ) : null}
             {expireInfo && expireInfo.tone !== 'mute' ? (
               <Badge
@@ -125,19 +132,22 @@ export function ProfileCard({
                 dot={expireInfo.tone !== 'ok'}
                 tone={expireInfo.tone}
                 tooltip={`到期：${formatUnixDate(ui?.expire)}`}
+                className="shrink-0"
               >
                 {expireInfo.label}
               </Badge>
             ) : null}
-            {profile.lastStatus === 'error' ? (
-              <Badge variant="pill" size="xs" dot tone="err">更新失败</Badge>
+            {profile.type === 'composite' && profile.sourceIds?.length ? (
+              <Badge variant="tag" size="xs" tone="mute" className="shrink-0">
+                融合 {profile.sourceIds.length} 源
+              </Badge>
             ) : null}
           </div>
 
           {profile.url ? (
             <div className="flex items-center gap-1 max-w-xl min-w-0">
               <Tooltip content={showUrl ? profile.url : '显示完整链接'}>
-                <span className="text-xs mono text-quiet truncate min-w-0">
+                <span className="text-xs mono text-quiet truncate min-w-0 flex-1">
                   {showUrl ? profile.url : maskUrl(profile.url)}
                 </span>
               </Tooltip>
@@ -164,43 +174,37 @@ export function ProfileCard({
             </div>
           ) : null}
 
-          {profile.type === 'composite' && profile.sourceIds?.length ? (
-            <div className="text-xs text-ink-2">
-              融合 {profile.sourceIds.length} 个配置源
-            </div>
-          ) : null}
-
-          <div className="text-xs text-ink-2 flex flex-wrap gap-x-4 gap-y-1 tabular">
-            <span>更新 {formatRelativeTime(profile.updatedAt)}</span>
-            {profile.nodeCount ? <span>{profile.nodeCount} 节点</span> : null}
-            {profile.sizeBytes ? <span>{formatBytes(profile.sizeBytes)}</span> : null}
-            {profile.cron ? <span className="mono">{profile.cron}</span> : null}
+          <div className="text-xs text-ink-2 flex items-center gap-x-3 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap tabular">
+            <span className="shrink-0">更新 {formatRelativeTime(profile.updatedAt)}</span>
+            {profile.nodeCount ? <span className="shrink-0">{profile.nodeCount} 节点</span> : null}
+            {profile.sizeBytes ? <span className="shrink-0">{formatBytes(profile.sizeBytes)}</span> : null}
+            {profile.cron ? <span className="mono shrink-0">{profile.cron}</span> : null}
           </div>
         </div>
 
-        <div className="flex items-center justify-end sm:justify-start gap-1.5 flex-wrap w-full sm:w-auto pt-1 sm:pt-0 shrink-0">
+        <div className="flex items-center justify-end sm:justify-start gap-1.5 flex-nowrap overflow-x-auto no-scrollbar w-full sm:w-auto pt-1 sm:pt-0 shrink-0">
           {!active && !readOnly ? (
-            <Button size="sm" variant="primary" disabled={activating} onClick={onActivate}>
+            <Button size="sm" variant="primary" className="px-3 shrink-0" disabled={activating} onClick={onActivate}>
               {activating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
               {activating ? '切换中...' : '启用'}
             </Button>
           ) : null}
           {(profile.type === 'subscription' || profile.type === 'composite') && !readOnly ? (
-            <Button size="sm" disabled={refreshing || activating} onClick={onRefresh}>
+            <Button size="sm" className="px-3 shrink-0" disabled={refreshing || activating} onClick={onRefresh}>
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               {profile.type === 'composite' ? '同步' : '更新'}
             </Button>
           ) : null}
-          <Button size="icon-sm" variant="ghost" onClick={onViewYaml} tooltip="原始 YAML" aria-label="查看原始 YAML">
+          <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onViewYaml} tooltip="原始 YAML" aria-label="查看原始 YAML">
             <FileCode2 className="w-3.5 h-3.5" />
           </Button>
           {!readOnly ? (
-            <Button size="icon-sm" variant="ghost" onClick={onEdit} tooltip="编辑" aria-label="编辑配置源">
+            <Button size="icon-sm" variant="ghost" className="shrink-0" onClick={onEdit} tooltip="编辑" aria-label="编辑配置源">
               <Edit3 className="w-3.5 h-3.5" />
             </Button>
           ) : null}
           {!active && !readOnly ? (
-            <Button size="icon-sm" variant="danger" disabled={activating} onClick={onDelete} tooltip="删除" aria-label="删除配置源">
+            <Button size="icon-sm" variant="danger" className="shrink-0" disabled={activating} onClick={onDelete} tooltip="删除" aria-label="删除配置源">
               <Trash2 className="w-3.5 h-3.5" />
             </Button>
           ) : null}
@@ -209,21 +213,21 @@ export function ProfileCard({
 
       {ui && ui.total > 0 ? (
         <div className="mt-3.5 p-3 rounded-card bg-well space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 tabular">
-            <span>
+          <div className="flex items-center justify-between gap-2 text-xs text-ink-2 tabular whitespace-nowrap overflow-x-auto no-scrollbar">
+            <span className="shrink-0">
               已用 <strong className="text-ink">{formatBytes(used)}</strong> / {formatBytes(ui.total)} ({pct}%)
-              <span className="text-quiet ml-2">剩 {formatBytes(remaining)}</span>
             </span>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-quiet">
-              <span>↑ {formatBytes(ui.upload)} · ↓ {formatBytes(ui.download)}</span>
-              <span>到期 {formatUnixDate(ui.expire)}</span>
-            </div>
+            <span className="text-quiet shrink-0">剩 {formatBytes(remaining)}</span>
           </div>
           <div className="h-1.5 rounded-full bg-well-hover overflow-hidden">
             <div
               className="h-full rounded-full transition-[width]"
               style={{ width: `${pct}%`, background: barColor }}
             />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-2xs sm:text-xs text-quiet tabular whitespace-nowrap overflow-x-auto no-scrollbar">
+            <span className="shrink-0">↑ {formatBytes(ui.upload)} · ↓ {formatBytes(ui.download)}</span>
+            <span className="shrink-0">到期 {formatUnixDate(ui.expire)}</span>
           </div>
         </div>
       ) : null}

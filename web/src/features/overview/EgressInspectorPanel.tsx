@@ -1,12 +1,12 @@
 import { Check, Copy, Eye, EyeOff, RefreshCw } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useToast } from '@/context/ToastContext';
 import { FlagCircle, formatIpLocation } from '@/features/overview/EgressFlag';
 import { EgressPuritySection } from '@/features/overview/EgressPuritySection';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { maskIP } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
 import type { EgressReport, PurityReport } from '@/types/network';
 
 interface EgressInspectorPanelProps {
@@ -50,13 +50,11 @@ export const EgressInspectorPanel = memo(function EgressInspectorPanel({
   onCheckPurity,
 }: EgressInspectorPanelProps) {
   const { push } = useToast();
-  const [copied, setCopied] = useState('');
+  const { copiedKey: copied, copy } = useCopyFeedback(1200);
 
   const copyIP = async (ip: string) => {
-    if (await copyToClipboard(ip)) {
-      setCopied(ip);
+    if (await copy(ip, ip)) {
       push('ok', `已复制 ${ip}`);
-      window.setTimeout(() => setCopied(''), 1200);
     }
   };
 

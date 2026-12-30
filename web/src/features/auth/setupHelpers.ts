@@ -1,4 +1,6 @@
-export type SetupSourceMode = 'subscription' | 'local' | 'backup';
+import { hasValidTimestamp } from '@/lib/format';
+
+export type SetupSourceMode = 'subscription' | 'local' | 'backup' | 'webdav';
 export type SetupStep = 'welcome' | 'source' | 'finish';
 
 export interface ParsedBackup {
@@ -118,11 +120,8 @@ export async function parseBackupFile(file: File): Promise<ParsedBackup> {
   const settings = obj.settings as { secret?: string } | undefined;
   const exportedRaw = typeof obj.exportedAt === 'string' ? obj.exportedAt : '';
   let exportedAt = '';
-  if (exportedRaw) {
-    const dt = new Date(exportedRaw);
-    if (!Number.isNaN(dt.getTime())) {
-      exportedAt = dt.toLocaleString('zh-CN', { hour12: false });
-    }
+  if (hasValidTimestamp(exportedRaw)) {
+    exportedAt = new Date(exportedRaw).toLocaleString('zh-CN', { hour12: false });
   }
   return {
     fileName: file.name,

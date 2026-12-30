@@ -316,7 +316,7 @@ func listHostLANIPsFrom(ifaces []net.Interface) []string {
 }
 
 func isPort53Occupied(mihomoPID int) bool {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "android" {
 		return false
 	}
 	// Fast path: check /proc/net/{udp,udp6,tcp,tcp6} FIRST.

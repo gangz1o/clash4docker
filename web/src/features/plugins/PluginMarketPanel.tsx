@@ -81,7 +81,7 @@ export function PluginMarketPanel({
   return (
     <div className="space-y-4">
       <Card className="p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           <SearchInput
             compact
             value={query}
@@ -89,31 +89,33 @@ export function PluginMarketPanel({
             placeholder="搜索插件、作者或标签..."
             wrapperClassName="w-full sm:w-auto sm:flex-1 sm:min-w-[200px]"
           />
-          <Select
-            variant="compact"
-            value={repoFilter}
-            onChange={(e) => onRepoFilterChange(e.target.value)}
-            options={repoOptions}
-            aria-label="筛选插件源"
-            className="flex-1 min-w-[120px] sm:flex-none sm:w-[155px]"
-          />
-          <Select
-            variant="compact"
-            value={sortBy}
-            onChange={(e) => onSortChange(e.target.value as PluginSortBy)}
-            options={SORT_OPTIONS}
-            aria-label="排序方式"
-            className="flex-1 min-w-[110px] sm:flex-none sm:w-[125px]"
-          />
+          <div className="flex items-center gap-2 flex-nowrap w-full sm:w-auto">
+            <Select
+              variant="compact"
+              value={repoFilter}
+              onChange={(e) => onRepoFilterChange(e.target.value)}
+              options={repoOptions}
+              aria-label="筛选插件源"
+              className="flex-1 min-w-0 sm:flex-none sm:w-[155px]"
+            />
+            <Select
+              variant="compact"
+              value={sortBy}
+              onChange={(e) => onSortChange(e.target.value as PluginSortBy)}
+              options={SORT_OPTIONS}
+              aria-label="排序方式"
+              className="flex-1 min-w-0 sm:flex-none sm:w-[125px]"
+            />
+          </div>
         </div>
 
         {(market?.labels?.length ?? 0) > 0 ? (
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <PillChip active={label === 'all'} onClick={() => onLabelChange('all')}>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
+            <PillChip active={label === 'all'} className="shrink-0" onClick={() => onLabelChange('all')}>
               全部 ({market?.total ?? 0})
             </PillChip>
             {(market?.labels ?? []).map((lb) => (
-              <PillChip key={lb} active={label === lb} onClick={() => onLabelChange(lb)}>
+              <PillChip key={lb} active={label === lb} className="shrink-0" onClick={() => onLabelChange(lb)}>
                 {lb}
               </PillChip>
             ))}
@@ -162,12 +164,12 @@ export function PluginMarketPanel({
           title="无匹配插件"
           description="尝试调整筛选或刷新索引"
           action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button size="sm" variant="secondary" onClick={onRefresh}>
+            <div className="flex items-center justify-center gap-2 flex-nowrap">
+              <Button size="sm" variant="secondary" className="shrink-0" onClick={onRefresh}>
                 <RefreshCw className="w-3.5 h-3.5" />
                 刷新索引
               </Button>
-              <Button size="sm" variant="primary" onClick={onOpenRepos}>
+              <Button size="sm" variant="primary" className="shrink-0" onClick={onOpenRepos}>
                 <Store className="w-3.5 h-3.5" />
                 仓库管理
               </Button>

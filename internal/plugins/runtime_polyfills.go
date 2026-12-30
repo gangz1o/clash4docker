@@ -98,7 +98,7 @@ const compileHelpersJS = `
     },
     upsertRuleProvider: function (config, name, def) {
       if (!config || !name || !def) return;
-      if (!config['rule-providers'] || typeof config['rule-providers'] !== 'object') {
+      if (!config['rule-providers'] || typeof config['rule-providers'] !== 'object' || Array.isArray(config['rule-providers'])) {
         config['rule-providers'] = {};
       }
       config['rule-providers'][name] = def;

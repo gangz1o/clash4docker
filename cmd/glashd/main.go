@@ -21,12 +21,18 @@ import (
 	"github.com/gangz1o/clash4docker/internal/api"
 	"github.com/gangz1o/clash4docker/internal/app"
 	"github.com/gangz1o/clash4docker/internal/memguard"
+	"github.com/gangz1o/clash4docker/internal/relay"
 	"github.com/gangz1o/clash4docker/internal/selfupdate"
 )
 
-var version = "3.8.0"
+var version = "3.9.0"
 
 func main() {
+	// Fast-path relay-server subcommand for VPS deployments using the same binary/image.
+	if len(os.Args) > 1 && os.Args[1] == "relay-server" {
+		os.Exit(relay.RunServerCLI(os.Args[2:]))
+	}
+
 	// Fast-path healthcheck / version before initializing HTTP stack or extra runtime threads
 	// so every 30s Docker HEALTHCHECK or self-update probe uses minimal RSS on tight cgroup containers.
 	if isVersionInvocation(os.Args[1:]) {

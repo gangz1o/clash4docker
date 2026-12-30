@@ -16,8 +16,9 @@ import { useAppSession } from '@/context/AppSessionContext';
 import { useAppUpdate } from '@/context/AppUpdateContext';
 import { useToast } from '@/context/ToastContext';
 import { AutoUpdateSettingsSection } from '@/features/settings/AutoUpdateSettingsSection';
-import { formatBytes, formatRelativeTime } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
+import { resolveAppUpdateUiMeta } from '@/features/settings/appUpdateMeta';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
+import { formatBytes, formatRelativeTime, hasValidTimestamp } from '@/lib/format';
 import type { Settings } from '@/types/glash';
 
 interface AppMaintenanceCardProps {
@@ -46,23 +47,18 @@ export function AppMaintenanceCard({
   } = useAppUpdate();
   const { push } = useToast();
   const [confirmAction, setConfirmAction] = useState<'self' | 'watchtower' | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState(false);
+  const { copied: copiedCmd, copy } = useCopyFeedback(1800);
 
+  const meta = resolveAppUpdateUiMeta(info);
   const currentVersion =
     info?.currentVersion || (overview?.version ? `v${overview.version}` : '未检测到');
   const bundledVersion = info?.bundledVersion || currentVersion;
-  const sourceLabel =
-    info?.source === 'managed' ? '在线热更新' : info?.source === 'bundled' ? '镜像内置' : '--';
-  const imageTag = info?.imageTag || 'gangz1o/glash:latest';
   const dockerCmd = 'docker compose pull && docker compose up -d';
   const busy = checking || upgrading || restarting;
 
   const handleCopyCmd = async () => {
-    const ok = await copyToClipboard(dockerCmd);
-    if (ok) {
-      setCopiedCmd(true);
+    if (await copy(dockerCmd)) {
       push('ok', '升级命令已复制');
-      window.setTimeout(() => setCopiedCmd(false), 1800);
     } else {
       push('err', '复制失败');
     }
@@ -72,12 +68,13 @@ export function AppMaintenanceCard({
     <Card>
       <CardHeader
         title="glash 版本更新"
-        description={info?.checkedAt ? `上次检测：${formatRelativeTime(info.checkedAt)}` : undefined}
+        description={hasValidTimestamp(info?.checkedAt) ? `上次检测：${formatRelativeTime(info?.checkedAt)}` : undefined}
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
             <Button
               size="sm"
               variant="secondary"
+              className="shrink-0"
               disabled={busy}
               onClick={() => void checkUpdate({ force: true })}
             >
@@ -88,6 +85,7 @@ export function AppMaintenanceCard({
               <Button
                 size="sm"
                 variant="primary"
+                className="shrink-0"
                 disabled={busy}
                 onClick={() => setConfirmAction('self')}
               >
@@ -100,7 +98,7 @@ export function AppMaintenanceCard({
                   ? '重启中...'
                   : upgrading
                     ? '下载中...'
-                    : `更新到 ${info.latestVersion}`}
+                    : meta.upgradeButtonLabel}
               </Button>
             ) : null}
           </div>
@@ -117,10 +115,10 @@ export function AppMaintenanceCard({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
         <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
           <div className="text-xs text-quiet">当前版本</div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono font-semibold text-ink">{currentVersion}</span>
-            <Badge variant="tag" size="xs" tone={info?.source === 'managed' ? 'info' : 'mute'}>
-              {sourceLabel}
+          <div className="flex items-center gap-2 flex-nowrap min-w-0">
+            <span className="mono font-semibold text-ink truncate">{currentVersion}</span>
+            <Badge variant="tag" size="xs" tone={info?.source === 'managed' ? 'info' : 'mute'} className="whitespace-nowrap shrink-0">
+              {meta.sourceLabel}
             </Badge>
           </div>
           {info?.source === 'managed' && bundledVersion && bundledVersion !== currentVersion ? (
@@ -130,12 +128,12 @@ export function AppMaintenanceCard({
 
         <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
           <div className="text-xs text-quiet">最新版本</div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono font-semibold text-ink">
+          <div className="flex items-center gap-2 flex-nowrap min-w-0">
+            <span className="mono font-semibold text-ink truncate">
               {info?.latestVersion || (checking ? '检测中...' : '--')}
             </span>
             {info?.latestVersion ? (
-              <Badge tone={info.updateAvailable ? 'info' : 'ok'}>
+              <Badge tone={info.updateAvailable ? 'info' : 'ok'} className="whitespace-nowrap shrink-0">
                 {info.updateAvailable ? '可更新' : '最新'}
               </Badge>
             ) : null}
@@ -143,10 +141,10 @@ export function AppMaintenanceCard({
         </div>
 
         <div className="rounded-card bg-well px-3.5 py-3 space-y-1 min-w-0">
-          <div className="text-xs text-quiet">平台与镜像</div>
-          <div className="flex items-center gap-2 flex-wrap min-w-0">
-            <span className="mono font-medium text-ink shrink-0">{info?.platform || '--'}</span>
-            <span className="text-2xs mono text-ink-2 truncate min-w-0">{imageTag}</span>
+          <div className="text-xs text-quiet">{meta.platformCardTitle}</div>
+          <div className="flex items-center gap-2 flex-nowrap min-w-0">
+            <span className="mono font-medium text-ink whitespace-nowrap shrink-0">{info?.platform || '--'}</span>
+            <span className="text-2xs mono text-ink-2 truncate min-w-0">{meta.platformSubtitle}</span>
           </div>
         </div>
       </div>
@@ -156,7 +154,7 @@ export function AppMaintenanceCard({
           <span className="mono min-w-0 break-all sm:break-normal">
             {info.assetName || ''}
             {info.assetSize ? ` (${formatBytes(info.assetSize)})` : ''}
-            {info.publishedAt ? ` · ${formatRelativeTime(info.publishedAt)}` : ''}
+            {hasValidTimestamp(info.publishedAt) ? ` · ${formatRelativeTime(info.publishedAt)}` : ''}
           </span>
           {info.releaseUrl ? (
             <a
@@ -188,13 +186,27 @@ export function AppMaintenanceCard({
       {info?.updateAvailable && !info.canUpgrade && info.upgradeBlocked ? (
         <div className="mt-3 rounded-card px-3.5 py-2.5 text-xs bg-st-warn-bg text-st-warn-tx space-y-2">
           <div>{info.upgradeBlocked}</div>
-          <div className="flex items-center justify-between gap-2 rounded-md bg-card/85 px-3 py-1.5 min-w-0">
-            <code className="mono text-xs text-ink truncate min-w-0 flex-1">{dockerCmd}</code>
-            <Button size="xs" variant="ghost" className="shrink-0" onClick={() => void handleCopyCmd()}>
-              {copiedCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedCmd ? '已复制' : '复制'}
-            </Button>
-          </div>
+          {meta.showDockerCmd ? (
+            <div className="flex items-center justify-between gap-2 rounded-md bg-card/85 px-3 py-1.5 min-w-0">
+              <code className="mono text-xs text-ink truncate min-w-0 flex-1">{dockerCmd}</code>
+              <Button size="xs" variant="ghost" className="shrink-0" onClick={() => void handleCopyCmd()}>
+                {copiedCmd ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedCmd ? '已复制' : '复制'}
+              </Button>
+            </div>
+          ) : info.releaseUrl ? (
+            <div>
+              <a
+                href={info.releaseUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-brand-ink hover:underline no-underline font-medium"
+              >
+                前往 GitHub Release 下载安装包
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -203,6 +215,7 @@ export function AppMaintenanceCard({
         readOnly={readOnly}
         watchtowerSaved={Boolean(savedWatchtowerUrl.trim() || info?.watchtowerConfigured)}
         busy={busy}
+        clientMode={meta.clientMode}
         onChange={onChange}
         onTriggerWatchtower={() => setConfirmAction('watchtower')}
       />
@@ -212,14 +225,14 @@ export function AppMaintenanceCard({
         title={
           confirmAction === 'watchtower'
             ? '触发 Watchtower 重建镜像？'
-            : `更新 glash 到 ${info?.latestVersion ?? ''}？`
+            : meta.confirmTitle
         }
         description={
           confirmAction === 'watchtower'
             ? '将拉取最新镜像并重建容器，服务短暂中断。'
-            : '下载校验后平滑重启（约 2–5 秒），失败自动回滚。'
+            : meta.confirmDescription
         }
-        confirmText={confirmAction === 'watchtower' ? '触发重建' : '立即更新'}
+        confirmText={confirmAction === 'watchtower' ? '触发重建' : meta.confirmButtonLabel}
         tone="warn"
         busy={upgrading}
         onCancel={() => setConfirmAction(null)}

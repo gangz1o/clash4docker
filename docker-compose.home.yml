@@ -1,0 +1,69 @@
+# glash v3 回家网关开箱模板（A 回家入站 + B1 Tailscale/Headscale 零公网穿透 + B2 反向中继）
+# 启动命令：docker compose -f docker-compose.home.yml up -d
+#
+# ==================== 使用说明 ====================
+# 1. 启动后打开 http://<宿主机IP>:9090 →「设置 → 回家网关」：
+#    - A 区：一键创建 Snell / Shadowsocks / VLESS-Reality / Hysteria2 回家入口并扫码导入手机；
+#    - B1 区：自动识别下方 Tailscale Sidecar 状态，点击链接完成登录授权，并一键开启「Mihomo 共存防冲突」；
+#    - B2 区：若希望 iOS 手机仅开 Surge/小火箭单 App 无感回家（不抢 VPN 槽位），可对接轻量公网 VPS 的 glash-relay。
+# 2. 若仅需使用「A 回家入站（IPv4/IPv6 DDNS）」或「B2 反向中继」，可删除下方 tailscale 服务或使用 docker-compose.yml。
+# 3. 如需同时作为透明旁路由，建议开启宿主机 IP 转发：
+#      sudo sysctl -w net.ipv4.ip_forward=1
+#      sudo sysctl -w net.ipv6.conf.all.forwarding=1
+
+services:
+  glash:
+    image: gangz1o/glash:latest
+    # image: ghcr.io/gangz1o/glash:latest
+    container_name: glash
+    restart: unless-stopped
+    stop_grace_period: 15s
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./config:/root/.config/mihomo
+      # 共享 Tailscale Unix Socket，让 glash 控制面零侵入实时展示 Tailnet 状态与授权链接
+      - tailscale-run:/var/run/tailscale:ro
+    environment:
+      - TZ=Asia/Shanghai
+      - GLASH_TAILSCALE_SOCK=/var/run/tailscale/tailscaled.sock
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  tailscale:
+    image: tailscale/tailscale:stable
+    container_name: glash-tailscale
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./tailscale-state:/var/lib/tailscale
+      - tailscale-run:/var/run/tailscale
+    environment:
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_SOCKET=/var/run/tailscale/tailscaled.sock
+      - TS_HOSTNAME=glash-home
+      # 建议保持关闭 Tailscale 接管 DNS，避免与 Mihomo DNS 冲突：
+      - TS_EXTRA_ARGS=--accept-dns=false --advertise-routes=192.168.1.0/24
+      # 可选：若使用一次性预授权 Key 免交互登录，取消下方注释：
+      # - TS_AUTHKEY=tskey-auth-xxxxxxxxxxxx
+      # 可选：若接入自建 Headscale，追加 --login-server=https://headscale.example.com 到 TS_EXTRA_ARGS
+    logging:
+      driver: 'json-file'
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+volumes:
+  tailscale-run:

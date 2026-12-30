@@ -84,9 +84,30 @@ func newUIHandler() http.Handler {
 			}
 		}
 
-		// 3. Fallback to index.html for SPA routes.
+		// 3. Return real HTTP 404 for missing static assets instead of SPA index.html fallback.
+		if isStaticAssetPath(clean) {
+			http.NotFound(w, r)
+			return
+		}
+
+		// 4. Fallback to index.html for SPA routes.
 		serveIndex(w, r, indexGzip, indexRaw, indexETag)
 	})
+}
+
+func isStaticAssetPath(clean string) bool {
+	if clean == "flags" || strings.HasPrefix(clean, "flags/") ||
+		clean == "flags-rect" || strings.HasPrefix(clean, "flags-rect/") ||
+		clean == "assets" || strings.HasPrefix(clean, "assets/") {
+		return true
+	}
+	switch strings.ToLower(path.Ext(clean)) {
+	case ".svg", ".js", ".mjs", ".css", ".png", ".ico", ".woff2", ".woff", ".webp",
+		".jpg", ".jpeg", ".gif", ".map", ".json", ".webmanifest":
+		return true
+	default:
+		return false
+	}
 }
 
 func servePrecompressedAsset(w http.ResponseWriter, r *http.Request, clean string, gzFile fs.File, gzSize int64, buildTag string) {

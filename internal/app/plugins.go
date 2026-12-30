@@ -140,7 +140,11 @@ func (s *Service) GetPluginRepos() (plugins.PluginState, error) {
 }
 
 func (s *Service) UpdatePluginRepos(repos []plugins.RepoConfig, statsURL string, telemetryEnabled *bool) (plugins.PluginState, error) {
-	return s.plugins.SaveReposConfig(repos, statsURL, telemetryEnabled)
+	st, err := s.plugins.SaveReposConfig(repos, statsURL, telemetryEnabled)
+	if err == nil {
+		s.notifyWebDAVConfigChanged("plugin-repos")
+	}
+	return st, err
 }
 
 func (s *Service) ListInstalledPlugins(ctx context.Context, checkUpdates bool) ([]plugins.InstalledPlugin, error) {
@@ -153,6 +157,7 @@ func (s *Service) InstallPlugin(ctx context.Context, repoID, pluginID string, gr
 		return plugins.InstalledPlugin{}, err
 	}
 	s.syncScheduler()
+	s.notifyWebDAVConfigChanged("plugin-install")
 	return inst, nil
 }
 
@@ -170,6 +175,7 @@ func (s *Service) UpgradePlugin(ctx context.Context, pluginID string, approvedNe
 			return inst, fmt.Errorf("插件已升级至 v%s，但重新编译配置失败: %w", inst.Manifest.Version, applyErr)
 		}
 	}
+	s.notifyWebDAVConfigChanged("plugin-upgrade")
 	return inst, nil
 }
 
@@ -187,6 +193,7 @@ func (s *Service) UninstallPlugin(ctx context.Context, pluginID string) error {
 			return fmt.Errorf("插件已卸载，但重新编译配置失败: %w", applyErr)
 		}
 	}
+	s.notifyWebDAVConfigChanged("plugin-uninstall")
 	return nil
 }
 
@@ -265,6 +272,7 @@ func (s *Service) UpdatePluginConfig(ctx context.Context, pluginID string, enabl
 		}
 	}
 	s.syncScheduler()
+	s.notifyWebDAVConfigChanged("plugin-config")
 	return inst, nil
 }
 
@@ -283,6 +291,7 @@ func (s *Service) ReorderPlugins(ctx context.Context, ids []string) error {
 			return applyErr
 		}
 	}
+	s.notifyWebDAVConfigChanged("plugin-reorder")
 	return nil
 }
 

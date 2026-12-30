@@ -6,12 +6,13 @@
   "author": "gangz1o",
   "authorUrl": "https://github.com/gangz1o",
   "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/region-auto-routing",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minGlashVersion": "3.2.0",
   "labels": ["分流", "分组", "新手必备"],
   "capabilities": ["compile"],
   "permissions": [],
   "history": {
+    "1.1.0": "兼容与其他编译插件串联：重建规则时自动保留前置去广告/REJECT 规则，避免插件顺序导致规则被覆盖",
     "1.0.0": "首发：支持全地区正则动态建组、排除无效节点、UDP 开关与主流服务分流"
   },
   "configSchema": [

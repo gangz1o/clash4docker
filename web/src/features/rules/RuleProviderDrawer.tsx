@@ -1,5 +1,5 @@
 import { Check, Copy, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -8,12 +8,13 @@ import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { formatRelativeTime } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
 import type { RuleProvider } from '@/types/mihomo';
 import type { RuleProviderEntryItem, RuleProviderInspectResult } from '@/types/rulesets';
 
 const PAGE_SIZE = 100;
+const MAX_LOADED_ITEMS = 500;
 const SOURCE_LABELS: Record<string, string> = {
   cache: '本地缓存',
   file: '本地文件',
@@ -32,13 +33,7 @@ interface RuleProviderDrawerProps {
 }
 
 export function RuleProviderDrawer({
-  provider,
-  policies,
-  initialQuery = '',
-  isLocalBackend,
-  updating,
-  onClose,
-  onRefreshProvider,
+  provider, policies, initialQuery = '', isLocalBackend, updating, onClose, onRefreshProvider,
 }: RuleProviderDrawerProps) {
   const { push } = useToast();
   const [query, setQuery] = useState(initialQuery);
@@ -48,41 +43,67 @@ export function RuleProviderDrawer({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
-  const [copiedKey, setCopiedKey] = useState('');
+  const { copiedKey, copy, reset: resetCopy } = useCopyFeedback(1200);
+  const fetchCtrlRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!provider) return;
+    fetchCtrlRef.current?.abort();
+    fetchCtrlRef.current = null;
+    if (!provider) {
+      setQuery('');
+      setDebouncedQuery('');
+      setMeta(null);
+      setItems([]);
+      setError('');
+      setLoading(false);
+      setLoadingMore(false);
+      resetCopy();
+      return;
+    }
     setQuery(initialQuery);
     setDebouncedQuery(initialQuery);
     setMeta(null);
     setItems([]);
     setError('');
-  }, [provider?.name, initialQuery]);
+  }, [provider?.name, initialQuery, resetCopy]);
 
   useEffect(() => {
+    if (!provider) return;
     const timer = window.setTimeout(() => setDebouncedQuery(query), 180);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [provider, query]);
 
   const fetchEntries = useCallback(async (offset: number, append: boolean, q: string) => {
     if (!provider || !isLocalBackend) return;
+    fetchCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    fetchCtrlRef.current = ctrl;
     if (append) setLoadingMore(true);
     else setLoading(true);
     setError('');
     try {
-      const res = await glashApi.inspectRuleProvider(provider.name, q, offset, PAGE_SIZE);
+      const limit = append ? Math.min(PAGE_SIZE, Math.max(0, MAX_LOADED_ITEMS - offset)) : PAGE_SIZE;
+      if (limit <= 0) return;
+      const res = await glashApi.inspectRuleProvider(provider.name, q, offset, limit, ctrl.signal);
+      if (ctrl.signal.aborted) return;
       setMeta(res);
-      setItems((prev) => (append ? [...prev, ...(res.items ?? [])] : res.items ?? []));
+      setItems((prev) => {
+        const next = append ? [...prev, ...(res.items ?? [])] : (res.items ?? []);
+        return next.length > MAX_LOADED_ITEMS ? next.slice(0, MAX_LOADED_ITEMS) : next;
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载规则集内容失败');
+      if (!ctrl.signal.aborted) setError(err instanceof Error ? err.message : '加载规则集内容失败');
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (!ctrl.signal.aborted) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, [provider, isLocalBackend]);
 
   useEffect(() => {
     if (provider && isLocalBackend) void fetchEntries(0, false, debouncedQuery);
+    return () => { fetchCtrlRef.current?.abort(); };
   }, [provider, isLocalBackend, debouncedQuery, fetchEntries]);
 
   const handleRefresh = async () => {
@@ -92,17 +113,12 @@ export function RuleProviderDrawer({
   };
 
   const handleCopy = async (text: string, key: string) => {
-    const ok = await copyToClipboard(text);
-    if (ok) {
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1200);
-      push('ok', `已复制：${text}`);
-    } else {
-      push('err', '复制失败');
-    }
+    if (await copy(text, key)) push('ok', `已复制：${text}`);
+    else push('err', '复制失败');
   };
 
   const remaining = meta ? Math.max(0, meta.matched - items.length) : 0;
+  const reachedCap = items.length >= MAX_LOADED_ITEMS && remaining > 0;
   const fmt = (meta?.format || provider?.format || '').toUpperCase();
 
   return (
@@ -130,19 +146,17 @@ export function RuleProviderDrawer({
       {provider ? (
         <div className="space-y-4">
           <div className="p-3.5 rounded-card bg-well space-y-2.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="tag" size="xs" tone="info">{provider.behavior}</Badge>
-              {fmt ? <Badge variant="tag" size="xs" tone="mute">{fmt}</Badge> : null}
-              <Badge variant="tag" size="xs" tone="mute">{provider.vehicleType}</Badge>
-              {meta?.source ? <Badge tone="ok">{SOURCE_LABELS[meta.source] ?? meta.source}</Badge> : null}
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+              <Badge variant="tag" size="xs" tone="info" className="shrink-0">{provider.behavior}</Badge>
+              {fmt ? <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{fmt}</Badge> : null}
+              <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{provider.vehicleType}</Badge>
+              {meta?.source ? <Badge size="xs" tone="ok" className="shrink-0">{SOURCE_LABELS[meta.source] ?? meta.source}</Badge> : null}
             </div>
             {policies.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="text-quiet">绑定策略：</span>
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar text-xs">
+                <span className="text-quiet shrink-0 whitespace-nowrap">绑定策略：</span>
                 {policies.map((pol) => (
-                  <Badge key={pol} tone={policyTone(pol)}>
-                    {pol}
-                  </Badge>
+                  <Badge key={pol} size="xs" tone={policyTone(pol)} className="shrink-0">{pol}</Badge>
                 ))}
               </div>
             ) : null}
@@ -172,12 +186,7 @@ export function RuleProviderDrawer({
           ) : (
             <>
               <div className="space-y-2">
-                <SearchInput
-                  value={query}
-                  onValueChange={setQuery}
-                  placeholder="搜索域名、IP 或关键词..."
-                  aria-label="搜索规则集内容"
-                />
+                <SearchInput value={query} onValueChange={setQuery} placeholder="搜索域名、IP 或关键词..." aria-label="搜索规则集内容" />
                 {meta ? (
                   <div className="flex items-center justify-between text-xs text-quiet tabular">
                     <span>
@@ -191,13 +200,9 @@ export function RuleProviderDrawer({
               </div>
 
               {loading ? (
-                <div className="p-6 text-center rounded-card bg-well text-sm text-quiet">
-                  加载中...
-                </div>
+                <div className="p-6 text-center rounded-card bg-well text-sm text-quiet">加载中...</div>
               ) : error ? (
-                <div className="p-3.5 rounded-card bg-st-err-bg text-st-err-tx text-sm break-words">
-                  {error}
-                </div>
+                <div className="p-3.5 rounded-card bg-st-err-bg text-st-err-tx text-sm break-words">{error}</div>
               ) : items.length === 0 ? (
                 <div className="p-6 text-center rounded-card bg-well text-sm text-quiet">
                   {debouncedQuery.trim() ? `未匹配「${debouncedQuery.trim()}」` : '暂无条目'}
@@ -223,7 +228,11 @@ export function RuleProviderDrawer({
                       );
                     })}
                   </div>
-                  {remaining > 0 ? (
+                  {reachedCap ? (
+                    <div className="text-center text-xs text-quiet py-1">
+                      已达预览上限 {MAX_LOADED_ITEMS} 条（剩余 {remaining.toLocaleString()} 条请通过上方搜索定位）
+                    </div>
+                  ) : remaining > 0 ? (
                     <Button
                       size="sm"
                       variant="secondary"

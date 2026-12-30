@@ -163,20 +163,20 @@ export function SelfBuiltNodesFields({
         label={editing ? '节点 YAML' : '节点链接 / WireGuard'}
         hint="支持分享链接、WireGuard 或 ip:port:user:pass，每行一条"
         actions={
-          <div className="flex flex-wrap items-center justify-end gap-1">
+          <div className="flex items-center gap-1 flex-nowrap shrink-0">
             {editing && !parsedExisting.hasOtherTopLevelKeys ? (
-              <Button size="sm" variant="ghost" onClick={() => setViewMode('visual')}>
+              <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setViewMode('visual')}>
                 <List className="w-3.5 h-3.5" />
                 节点视图
               </Button>
             ) : null}
             {!editing ? (
-              <Button size="sm" variant="ghost" onClick={() => setShowQuickAdd((v) => !v)}>
+              <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setShowQuickAdd((v) => !v)}>
                 <Plus className="w-3.5 h-3.5" />
                 住宅节点
               </Button>
             ) : null}
-            <FilePickerInput accept=".conf,.txt,.yaml,.yml" onSelectFile={(file) => onUploadFile(file)}>
+            <FilePickerInput accept=".conf,.txt,.yaml,.yml" className="shrink-0" onSelectFile={(file) => onUploadFile(file)}>
               <Upload className="w-3.5 h-3.5" />
               导入
             </FilePickerInput>

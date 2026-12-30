@@ -10,12 +10,14 @@ import { Field, Input, PasswordInput } from '@/components/ui/Field';
 import { Switch } from '@/components/ui/Switch';
 import type { Settings } from '@/types/glash';
 import type { AutoUpdateSettings } from '@/types/ops';
+import type { AppUpdateClientMode } from '@/features/settings/appUpdateMeta';
 
 interface AutoUpdateSettingsSectionProps {
   settings: Settings;
   readOnly: boolean;
   watchtowerSaved: boolean;
   busy: boolean;
+  clientMode?: AppUpdateClientMode;
   onChange: (next: Settings) => void;
   onTriggerWatchtower: () => void;
 }
@@ -33,11 +35,18 @@ export function AutoUpdateSettingsSection({
   readOnly,
   watchtowerSaved,
   busy,
+  clientMode = 'server',
   onChange,
   onTriggerWatchtower,
 }: AutoUpdateSettingsSectionProps) {
   const au: AutoUpdateSettings = { ...DEFAULT_AUTO_UPDATE, ...settings.autoUpdate };
   const [wtOpen, setWtOpen] = useState(() => Boolean(au.watchtowerUrl));
+
+  if (clientMode === 'android') {
+    return null;
+  }
+
+  const isDesktop = clientMode === 'desktop';
 
   const patch = (nextPart: Partial<AutoUpdateSettings>) => {
     onChange({ ...settings, autoUpdate: { ...au, ...nextPart } });
@@ -48,13 +57,15 @@ export function AutoUpdateSettingsSection({
       <div className="text-sm font-medium text-ink">定时自动更新</div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <Switch
-          disabled={readOnly}
-          checked={au.autoUpdateApp}
-          onChange={(checked) => patch({ autoUpdateApp: checked })}
-          label="自动更新 glash"
-          className="rounded-card bg-well px-3.5 py-2.5"
-        />
+        {!isDesktop ? (
+          <Switch
+            disabled={readOnly}
+            checked={au.autoUpdateApp}
+            onChange={(checked) => patch({ autoUpdateApp: checked })}
+            label="自动更新 glash"
+            className="rounded-card bg-well px-3.5 py-2.5"
+          />
+        ) : null}
         <Switch
           disabled={readOnly}
           checked={au.autoUpdateCore}
@@ -76,7 +87,8 @@ export function AutoUpdateSettingsSection({
         </Field>
       </div>
 
-      <Collapsible open={wtOpen} onOpenChange={setWtOpen}>
+      {!isDesktop ? (
+        <Collapsible open={wtOpen} onOpenChange={setWtOpen}>
         <CollapsibleTrigger className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover text-xs font-medium text-ink cursor-pointer transition-colors">
           <span className="inline-flex items-center gap-1.5">
             <Container className="w-3.5 h-3.5 text-quiet" />
@@ -122,6 +134,7 @@ export function AutoUpdateSettingsSection({
           </div>
         </CollapsiblePanel>
       </Collapsible>
+      ) : null}
     </div>
   );
 }

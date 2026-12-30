@@ -9,11 +9,13 @@ import {
   protocolLabel,
   stripLeadingDecorEmoji,
 } from '@/lib/proxyMatcher';
+import type { ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
 
 const NON_TESTABLE = new Set(['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE']);
 
 interface ProxyNodeTileProps {
+  groupName: string;
   name: string;
   node?: ProxyNode;
   selected: boolean;
@@ -21,15 +23,16 @@ interface ProxyNodeTileProps {
   delay?: number;
   testing: boolean;
   groupTesting?: boolean;
-  customized?: boolean;
+  editableItem?: ProxyItemSummary;
   resolvedLeaf?: string;
   highlighted?: boolean;
-  onSelect: () => void;
-  onTestDelay: () => void;
-  onEdit?: () => void;
+  onSelect: (groupName: string, nodeName: string) => void;
+  onTestDelay: (nodeName: string) => void;
+  onEdit?: (item: ProxyItemSummary) => void;
 }
 
 export const ProxyNodeTile = memo(function ProxyNodeTile({
+  groupName,
   name,
   node,
   selected,
@@ -37,7 +40,7 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
   delay,
   testing,
   groupTesting,
-  customized,
+  editableItem,
   resolvedLeaf,
   highlighted,
   onSelect,
@@ -49,11 +52,12 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
   const isTesting = testing || Boolean(groupTesting && !NON_TESTABLE.has(name));
   const displayName = stripLeadingDecorEmoji(name);
   const leafLabel = resolvedLeaf && resolvedLeaf !== name ? stripLeadingDecorEmoji(resolvedLeaf) : '';
+  const customized = editableItem?.customized;
 
   return (
     <div
       data-node-name={name}
-      onClick={selectable ? onSelect : undefined}
+      onClick={selectable ? () => onSelect(groupName, name) : undefined}
       role={selectable ? 'button' : undefined}
       tabIndex={selectable ? 0 : undefined}
       onKeyDown={
@@ -61,7 +65,7 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
           ? (e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                onSelect();
+                onSelect(groupName, name);
               }
             }
           : undefined
@@ -73,11 +77,11 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
       }`}
     >
       <div className="flex items-start gap-2 min-w-0">
-        <div className="mt-0.5">
+        <div className="mt-0.5 shrink-0">
           <ProxyAvatar name={name} nodeType={node?.type} size="sm" interactive showTooltip={false} />
         </div>
         <div className="min-w-0 flex-1">
-          <span className="text-sm font-medium text-ink break-words leading-snug line-clamp-2">
+          <span className="block text-sm font-medium text-ink break-words leading-snug line-clamp-2">
             {displayName}
           </span>
           {leafLabel ? (
@@ -85,14 +89,14 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
           ) : null}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          {onEdit ? (
+          {editableItem && onEdit ? (
             <Button
               size="icon-xs"
               variant="ghost"
               aria-label={`编辑节点 ${name}`}
               onClick={(e) => {
                 e.stopPropagation();
-                onEdit();
+                onEdit(editableItem);
               }}
               className="h-6 w-6 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
             >
@@ -102,7 +106,7 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
           {selected ? (
             <span
               aria-label="当前使用中"
-              className="w-[18px] h-[18px] rounded-full bg-brand text-brand-fg grid place-items-center shadow-thumb"
+              className="w-[18px] h-[18px] rounded-full bg-brand text-brand-fg grid place-items-center shadow-thumb shrink-0"
             >
               <Check className="w-2.5 h-2.5" strokeWidth={3} />
             </span>
@@ -110,12 +114,12 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
         </div>
       </div>
 
-      <div className="flex items-center justify-between gap-1.5 pt-0.5">
-        <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-          <Badge variant="tag" size="xs" tone={protocolBadgeTone(node?.type)}>
+      <div className="flex items-center justify-between gap-1.5 pt-0.5 flex-nowrap">
+        <div className="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
+          <Badge variant="tag" size="xs" tone={protocolBadgeTone(node?.type)} className="shrink-0 whitespace-nowrap">
             {protocolLabel(node?.type)}
           </Badge>
-          {node?.udp ? <Badge variant="tag" size="xs" tone="mute">UDP</Badge> : null}
+          {node?.udp ? <Badge variant="tag" size="xs" tone="mute" className="shrink-0 whitespace-nowrap">UDP</Badge> : null}
           {customized ? (
             <span
               aria-label="已自定义覆写"
@@ -127,9 +131,10 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
           delay={effectiveDelay}
           testing={isTesting}
           tooltip={false}
+          className="shrink-0"
           onClick={(e) => {
             e.stopPropagation();
-            onTestDelay();
+            onTestDelay(name);
           }}
         />
       </div>

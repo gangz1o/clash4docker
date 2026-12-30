@@ -78,11 +78,12 @@ export const UtilityBarPanel = memo(function UtilityBarPanel({
       <DnsDiagnosticRow backendId={backendId} canQuery={canQuery} />
 
       <Collapsible open={healthOpen} onOpenChange={setHealthOpen}>
-        <div className="p-2 rounded-card bg-well flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1">
+        <div className="p-2 rounded-card bg-well flex items-center justify-between gap-2 flex-nowrap">
+          <div className="flex items-center gap-1 flex-nowrap overflow-x-auto no-scrollbar min-w-0 flex-1">
             <Button
               size="xs"
               variant="ghost"
+              className="shrink-0"
               disabled={busy !== null || !canQuery}
               onClick={() => void runOp('fakeip', () => mihomoApi.flushFakeIP(backendId), 'Fake-IP 已清空')}
             >
@@ -92,6 +93,7 @@ export const UtilityBarPanel = memo(function UtilityBarPanel({
             <Button
               size="xs"
               variant="ghost"
+              className="shrink-0"
               disabled={busy !== null || !canQuery}
               onClick={() => void runOp('dns', () => mihomoApi.flushDNS(backendId), 'DNS 缓存已刷新')}
             >
@@ -101,6 +103,7 @@ export const UtilityBarPanel = memo(function UtilityBarPanel({
             <Button
               size="xs"
               variant="ghost"
+              className="shrink-0"
               disabled={busy !== null || !canQuery}
               onClick={() => setConfirmOp('closeAll')}
             >
@@ -110,6 +113,7 @@ export const UtilityBarPanel = memo(function UtilityBarPanel({
             <Button
               size="xs"
               variant="ghost"
+              className="shrink-0"
               disabled={busy !== null || !isLocal || readOnly}
               onClick={() =>
                 void runOp(
@@ -129,6 +133,7 @@ export const UtilityBarPanel = memo(function UtilityBarPanel({
               <Button
                 size="xs"
                 variant="ghost"
+                className="shrink-0"
                 disabled={busy !== null || !proxyRunning}
                 onClick={() => setConfirmOp('restart')}
               >
@@ -138,7 +143,7 @@ export const UtilityBarPanel = memo(function UtilityBarPanel({
             ) : null}
           </div>
 
-          <Button size="xs" variant="ghost" onClick={() => setHealthOpen((v) => !v)}>
+          <Button size="xs" variant="ghost" className="shrink-0" onClick={() => setHealthOpen((v) => !v)}>
             <span className={`status-dot ${allHealthy ? 'is-ok' : 'is-warn'}`} />
             <span>{allHealthy ? '环境就绪' : '环境检查'}</span>
             {healthOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}

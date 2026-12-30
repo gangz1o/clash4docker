@@ -1,5 +1,7 @@
 package config
 
+import "github.com/gangz1o/clash4docker/internal/memguard"
+
 func BoolPtr(v bool) *bool {
 	return &v
 }
@@ -58,7 +60,7 @@ func DefaultDNSSettings() DNSSettings {
 	return DNSSettings{
 		Override:       false,
 		Listen:         ":1053",
-		PreferH3:       true,
+		PreferH3:       !memguard.IsTightMemory() && !memguard.IsMobile(),
 		UseHosts:       true,
 		UseSystemHosts: true,
 		RespectRules:   false,
@@ -145,6 +147,7 @@ func DefaultNotifySettings() NotifySettings {
 			CoreCrash:      true,
 			SubFail:        true,
 			AutoSwitch:     false,
+			WebDAVFail:     true,
 			SubExpireDays:  3,
 			TrafficPercent: 85,
 		},

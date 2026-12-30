@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -41,7 +42,96 @@ func (s *Service) ParseShareLinks(rawText string) (ShareLinkParseResult, error) 
 	}, nil
 }
 
-func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML string, activate bool) (config.Profile, error) {
+// ReadProfileContent returns the stored raw YAML for a profile.
+// Composite profiles have an optional template YAML, so a missing file returns empty bytes instead of ErrNotExist.
+func (s *Service) ReadProfileContent(id string) ([]byte, error) {
+	raw, err := s.store.ReadProfileContent(id)
+	if err == nil {
+		return raw, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		if state, loadErr := s.store.LoadProfiles(); loadErr == nil {
+			if idx := findProfileIdx(state.Items, id); idx >= 0 && state.Items[idx].Type == config.ProfileTypeComposite {
+				return []byte{}, nil
+			}
+		}
+	}
+	return nil, err
+}
+
+func (s *Service) prepareProfileContent(p *config.Profile, rawYAML *string) (content []byte, nodeCount int, hasNew bool, err error) {
+	rawYAMLProvided := rawYAML != nil
+	rawYAMLStr := ""
+	if rawYAML != nil {
+		rawYAMLStr = *rawYAML
+	}
+
+	switch p.Type {
+	case config.ProfileTypeLocal:
+		if strings.TrimSpace(rawYAMLStr) == "" {
+			if p.SourceFormat == "nodes" {
+				if rawYAMLProvided {
+					return nil, 0, false, errors.New("自建节点订阅至少需要包含 1 个有效节点")
+				}
+				if existing, readErr := s.store.ReadProfileContent(p.ID); readErr != nil || len(strings.TrimSpace(string(existing))) == 0 {
+					return nil, 0, false, errors.New("自建节点订阅至少需要包含 1 个有效节点")
+				}
+			} else if _, readErr := s.store.ReadProfileContent(p.ID); readErr != nil {
+				return nil, 0, false, errors.New("本地配置内容不能为空")
+			}
+			return nil, 0, false, nil
+		}
+
+		raw := []byte(rawYAMLStr)
+		if p.SourceFormat == "nodes" {
+			parsed, parseErr := subparser.ParseDetailed(raw)
+			if parseErr != nil {
+				return nil, 0, false, parseErr
+			}
+			if parsed.Count == 0 {
+				return nil, 0, false, errors.New("自建节点订阅至少需要包含 1 个有效节点")
+			}
+			return parsed.YAML, parsed.Count, true, nil
+		}
+		if err := compiler.ValidateSource(raw); err != nil {
+			if parsed, parseErr := subparser.ParseDetailed(raw); parseErr == nil && parsed.Converted {
+				return parsed.YAML, parsed.Count, true, nil
+			}
+			return nil, 0, false, err
+		}
+		return raw, len(subparser.ExtractProxySummaries(raw)), true, nil
+
+	case config.ProfileTypeComposite:
+		cleanedIDs := make([]string, 0, len(p.SourceIDs))
+		seen := map[string]bool{}
+		for _, sid := range p.SourceIDs {
+			sid = strings.TrimSpace(sid)
+			if sid == "" || sid == p.ID || seen[sid] {
+				continue
+			}
+			seen[sid] = true
+			cleanedIDs = append(cleanedIDs, sid)
+		}
+		if len(cleanedIDs) == 0 {
+			return nil, 0, false, errors.New("多源融合配置至少需要选择 1 个上游配置源")
+		}
+		p.SourceIDs = cleanedIDs
+		if !rawYAMLProvided {
+			return nil, 0, false, nil
+		}
+		if strings.TrimSpace(rawYAMLStr) == "" {
+			return []byte{}, 0, true, nil
+		}
+		tpl := []byte(rawYAMLStr)
+		if err := compiler.ValidateCompositeTemplate(tpl); err != nil {
+			return nil, 0, false, err
+		}
+		return tpl, 0, true, nil
+	}
+	return nil, 0, false, nil
+}
+
+func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML *string, activate bool) (config.Profile, error) {
 	if s.store.IsReadOnly() {
 		return config.Profile{}, errors.New("只读模式下无法管理配置源")
 	}
@@ -75,62 +165,9 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 	}
 
 	// Prepare local/composite content validation before taking applyMu.
-	var preparedContent []byte
-	var preparedNodeCount int
-	hasNewContent := false
-	switch p.Type {
-	case config.ProfileTypeLocal:
-		if strings.TrimSpace(rawYAML) == "" {
-			if p.SourceFormat == "nodes" {
-				return config.Profile{}, errors.New("自建节点订阅至少需要包含 1 个有效节点")
-			}
-			if _, readErr := s.store.ReadProfileContent(p.ID); readErr != nil {
-				return config.Profile{}, errors.New("本地配置内容不能为空")
-			}
-		} else {
-			content := []byte(rawYAML)
-			if p.SourceFormat == "nodes" {
-				parsed, parseErr := subparser.ParseDetailed(content)
-				if parseErr != nil {
-					return config.Profile{}, parseErr
-				}
-				if parsed.Count == 0 {
-					return config.Profile{}, errors.New("自建节点订阅至少需要包含 1 个有效节点")
-				}
-				content = parsed.YAML
-				preparedNodeCount = parsed.Count
-			} else if err := compiler.ValidateSource(content); err != nil {
-				if parsed, parseErr := subparser.ParseDetailed(content); parseErr == nil && parsed.Converted {
-					content = parsed.YAML
-					preparedNodeCount = parsed.Count
-				} else {
-					return config.Profile{}, err
-				}
-			} else {
-				preparedNodeCount = len(subparser.ExtractProxySummaries(content))
-			}
-			preparedContent = content
-			hasNewContent = true
-		}
-	case config.ProfileTypeComposite:
-		cleanedIDs := make([]string, 0, len(p.SourceIDs))
-		seen := map[string]bool{}
-		for _, sid := range p.SourceIDs {
-			sid = strings.TrimSpace(sid)
-			if sid == "" || sid == p.ID || seen[sid] {
-				continue
-			}
-			seen[sid] = true
-			cleanedIDs = append(cleanedIDs, sid)
-		}
-		if len(cleanedIDs) == 0 {
-			return config.Profile{}, errors.New("多源融合配置至少需要选择 1 个上游配置源")
-		}
-		p.SourceIDs = cleanedIDs
-		if strings.TrimSpace(rawYAML) != "" {
-			preparedContent = []byte(rawYAML)
-			hasNewContent = true
-		}
+	preparedContent, preparedNodeCount, hasNewContent, err := s.prepareProfileContent(&p, rawYAML)
+	if err != nil {
+		return config.Profile{}, err
 	}
 
 	// For new subscriptions without cached content, fetch & validate BEFORE committing to profiles.yaml
@@ -181,7 +218,16 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 		}
 	}
 
+	var prevContent []byte
+	var prevHadContent bool
+	needRollbackSnapshot := hasNewContent && (p.Type == config.ProfileTypeComposite || activate || state.ActiveID == "" || state.ActiveID == p.ID)
 	if hasNewContent {
+		if needRollbackSnapshot {
+			if existing, readErr := s.store.ReadProfileContent(p.ID); readErr == nil {
+				prevContent = existing
+				prevHadContent = true
+			}
+		}
 		if err := s.store.WriteProfileContent(p.ID, preparedContent); err != nil {
 			s.applyMu.Unlock()
 			return config.Profile{}, err
@@ -191,6 +237,16 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 		p.LastError = ""
 		p.SizeBytes = int64(len(preparedContent))
 		p.NodeCount = preparedNodeCount
+	}
+	rollbackContent := func() {
+		if !hasNewContent || !needRollbackSnapshot {
+			return
+		}
+		if prevHadContent {
+			_ = s.store.WriteProfileContent(p.ID, prevContent)
+		} else {
+			_ = s.store.RemoveProfileYAML(p.ID)
+		}
 	}
 
 	found := false
@@ -227,6 +283,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 	if p.Type == config.ProfileTypeComposite {
 		merged, err := s.buildCompositeYAML(state, p)
 		if err != nil {
+			rollbackContent()
 			s.applyMu.Unlock()
 			return config.Profile{}, err
 		}
@@ -244,6 +301,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 	}
 
 	if err := s.store.SaveProfiles(state); err != nil {
+		rollbackContent()
 		s.applyMu.Unlock()
 		return config.Profile{}, err
 	}
@@ -263,6 +321,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 		}
 		if applyErr != nil {
 			_ = s.store.SaveProfiles(prevState)
+			rollbackContent()
 			s.applyMu.Unlock()
 			return config.Profile{}, applyErr
 		}
@@ -275,6 +334,7 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML str
 	s.applyMu.Unlock()
 
 	s.syncScheduler()
+	s.notifyWebDAVConfigChanged("profile-save")
 	s.audit.Info("profile", fmt.Sprintf("配置源「%s」已保存", p.Name))
 	return p, nil
 }
@@ -305,6 +365,7 @@ func (s *Service) DeleteProfile(id string) error {
 	}
 	_ = s.store.DeleteProfileContent(id)
 	s.syncScheduler()
+	s.notifyWebDAVConfigChanged("profile-delete")
 	s.audit.Info("profile", "已删除配置源 "+id)
 	return nil
 }
@@ -338,6 +399,7 @@ func (s *Service) ActivateProfile(ctx context.Context, id string) error {
 		return err
 	}
 	s.audit.Info("profile", "已切换激活配置源: "+id)
+	s.notifyWebDAVConfigChanged("profile-activate")
 	return nil
 }
 

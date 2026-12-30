@@ -13,6 +13,7 @@ import (
 
 	"github.com/gangz1o/clash4docker/internal/app"
 	"github.com/gangz1o/clash4docker/internal/config"
+	"gopkg.in/yaml.v3"
 )
 
 func TestHealthzPACRateLimitSetupTokenAndV2Backup(t *testing.T) {
@@ -518,5 +519,293 @@ func TestSelfBuiltNodeProfileAndProxyChainsAPI(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/glash/profiles/"+selfProf.ID, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected profile delete after chain removal, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCompositeProfileTemplateClearAndContentAPI(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+	t.Setenv("GLASH_SETUP_TOKEN", "")
+
+	reloadCount := 0
+	mockCtl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"v1.19.33","meta":true}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/configs":
+			reloadCount++
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer mockCtl.Close()
+
+	cfgDir := t.TempDir()
+	fakeBin := filepath.Join(cfgDir, "fake-mihomo.sh")
+	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"-t\" ]; then exit 0; fi\nexec sleep 30\n"
+	if err := os.WriteFile(fakeBin, []byte(fakeScript), 0o755); err != nil {
+		t.Fatalf("write fake mihomo: %v", err)
+	}
+
+	svc, err := app.NewService(app.Options{
+		ConfigDir:   cfgDir,
+		MihomoBin:   fakeBin,
+		InternalCtl: strings.TrimPrefix(mockCtl.URL, "http://"),
+	}, "3.8.0-test")
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap failed: %v", err)
+	}
+	defer svc.Shutdown()
+
+	settings := config.DefaultSettings()
+	settings.Initialized = true
+	_ = svc.Store().SaveSettings(settings)
+
+	srv := NewServer(svc)
+	h := srv.Handler()
+
+	// 1. Create two upstream profiles.
+	srcAYAML := "proxies:\n  - name: HK-A\n    type: ss\n    server: a.example.com\n    port: 8388\n    cipher: aes-256-gcm\n    password: p\nrules:\n  - MATCH,DIRECT\n"
+	srcBYAML := "proxies:\n  - name: US-B\n    type: ss\n    server: b.example.com\n    port: 8388\n    cipher: aes-256-gcm\n    password: p\nrules:\n  - MATCH,DIRECT\n"
+
+	createSrc := func(name, yml string) config.Profile {
+		body, _ := json.Marshal(map[string]any{
+			"profile":  map[string]any{"name": name, "type": "local"},
+			"rawYaml":  yml,
+			"activate": false,
+		})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles", bytes.NewReader(body)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("create source %s failed: %d %s", name, rec.Code, rec.Body.String())
+		}
+		var p config.Profile
+		_ = json.Unmarshal(rec.Body.Bytes(), &p)
+		return p
+	}
+	srcA := createSrc("源A", srcAYAML)
+	srcB := createSrc("源B", srcBYAML)
+
+	// 2. Create composite profile WITHOUT rawYaml field (simulating legacy/empty composite with no template file).
+	createCompBody, _ := json.Marshal(map[string]any{
+		"profile": map[string]any{
+			"name":         "融合配置",
+			"type":         "composite",
+			"sourceIds":    []string{srcA.ID, srcB.ID},
+			"overrideMode": "isolated",
+		},
+		"activate": true,
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles", bytes.NewReader(createCompBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create composite failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var comp config.Profile
+	_ = json.Unmarshal(rec.Body.Bytes(), &comp)
+
+	// GET /content must return 200 {"content":""} instead of 404 even when no template file exists on disk.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/"+comp.ID+"/content", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for composite without template file, got %d %s", rec.Code, rec.Body.String())
+	}
+	var contentResp struct {
+		Content string `json:"content"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
+	if contentResp.Content != "" {
+		t.Fatalf("expected empty content for composite without template, got %q", contentResp.Content)
+	}
+
+	// Non-existent profile content still returns 404.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/prof-does-not-exist/content", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown profile content, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Save a per-profile override to verify clearing template does NOT delete <id>.overrides.yaml.
+	profOv := config.DefaultOverrides()
+	profOv.PrependRules = []config.CustomRule{{ID: "r-keep", Enabled: true, Type: "DOMAIN", Payload: "keep-override.example", Target: "DIRECT"}}
+	if err := svc.Store().SaveProfileOverrides(comp.ID, profOv); err != nil {
+		t.Fatalf("SaveProfileOverrides failed: %v", err)
+	}
+
+	// 3. Save a custom template YAML on the composite profile.
+	customTpl := "rules:\n  - \"DOMAIN,custom-tpl.example,DIRECT\"\n  - \"MATCH,🚀 节点选择\"\n"
+	setTplBody, _ := json.Marshal(map[string]any{
+		"profile": map[string]any{
+			"name":         "融合配置",
+			"type":         "composite",
+			"sourceIds":    []string{srcA.ID, srcB.ID},
+			"overrideMode": "isolated",
+		},
+		"rawYaml":  customTpl,
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+comp.ID, bytes.NewReader(setTplBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save composite template failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/"+comp.ID+"/content", nil))
+	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
+	if contentResp.Content != customTpl {
+		t.Fatalf("expected saved custom template, got %q", contentResp.Content)
+	}
+	rtBytes, _ := svc.Store().ReadRuntimeConfig()
+	if !strings.Contains(string(rtBytes), "custom-tpl.example") || strings.Contains(string(rtBytes), "GEOSITE,cn,DIRECT") {
+		t.Fatalf("runtime config should reflect custom template rules:\n%s", string(rtBytes))
+	}
+
+	// 4. Metadata-only update omitting rawYaml must preserve the saved template.
+	renameBody, _ := json.Marshal(map[string]any{
+		"profile": map[string]any{
+			"name":         "融合配置-改名",
+			"type":         "composite",
+			"sourceIds":    []string{srcA.ID, srcB.ID},
+			"overrideMode": "isolated",
+		},
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+comp.ID, bytes.NewReader(renameBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("metadata-only composite update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/"+comp.ID+"/content", nil))
+	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
+	if contentResp.Content != customTpl {
+		t.Fatalf("omitting rawYaml must keep existing template, got %q", contentResp.Content)
+	}
+
+	// 5. Invalid template YAML must fail AND roll back the previous template on disk.
+	invalidTplBody, _ := json.Marshal(map[string]any{
+		"profile": map[string]any{
+			"name":         "融合配置-改名",
+			"type":         "composite",
+			"sourceIds":    []string{srcA.ID, srcB.ID},
+			"overrideMode": "isolated",
+		},
+		"rawYaml":  "rules: [unclosed",
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+comp.ID, bytes.NewReader(invalidTplBody)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid composite template YAML, got %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/"+comp.ID+"/content", nil))
+	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
+	if contentResp.Content != customTpl {
+		t.Fatalf("failed template update must roll back old template, got %q", contentResp.Content)
+	}
+
+	// 6. Explicitly clearing template via rawYaml: "" must clear template, trigger hot reload,
+	// regenerate default rules/groups, and keep per-profile overrides intact.
+	reloadsBeforeClear := reloadCount
+	clearBody, _ := json.Marshal(map[string]any{
+		"profile": map[string]any{
+			"name":         "融合配置-改名",
+			"type":         "composite",
+			"sourceIds":    []string{srcA.ID, srcB.ID},
+			"overrideMode": "isolated",
+		},
+		"rawYaml":  "",
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+comp.ID, bytes.NewReader(clearBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear composite template failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/"+comp.ID+"/content", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 reading cleared composite template, got %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
+	if contentResp.Content != "" {
+		t.Fatalf("expected cleared template content to be empty, got %q", contentResp.Content)
+	}
+	if reloadCount <= reloadsBeforeClear {
+		t.Fatalf("expected Mihomo hot reload after clearing active composite template (before=%d, after=%d)", reloadsBeforeClear, reloadCount)
+	}
+	rtBytes, _ = svc.Store().ReadRuntimeConfig()
+	var parsedRT struct {
+		ProxyGroups []struct {
+			Name string `yaml:"name"`
+		} `yaml:"proxy-groups"`
+		Rules []string `yaml:"rules"`
+	}
+	if err := yaml.Unmarshal(rtBytes, &parsedRT); err != nil {
+		t.Fatalf("unmarshal runtime config failed: %v\n%s", err, string(rtBytes))
+	}
+	groupNames := map[string]bool{}
+	for _, g := range parsedRT.ProxyGroups {
+		groupNames[g.Name] = true
+	}
+	for _, wantGroup := range []string{"🚀 节点选择", "📦 源A", "📦 源B"} {
+		if !groupNames[wantGroup] {
+			t.Fatalf("expected auto-generated group %q after clearing template, got %+v", wantGroup, parsedRT.ProxyGroups)
+		}
+	}
+	hasDefaultCNRule := false
+	hasOverrideRule := false
+	for _, rule := range parsedRT.Rules {
+		if strings.Contains(rule, "custom-tpl.example") {
+			t.Fatalf("cleared template rule still present in runtime config: %q", rule)
+		}
+		if rule == "GEOSITE,cn,DIRECT" {
+			hasDefaultCNRule = true
+		}
+		if rule == "DOMAIN,keep-override.example,DIRECT" {
+			hasOverrideRule = true
+		}
+	}
+	if !hasDefaultCNRule {
+		t.Fatalf("expected default GEOSITE,cn,DIRECT rule after clearing template, got %+v", parsedRT.Rules)
+	}
+	if !hasOverrideRule {
+		t.Fatalf("per-profile isolated overrides were unexpectedly lost after clearing template, got %+v", parsedRT.Rules)
+	}
+
+	// 7. Re-set template then clear via whitespace-only rawYaml should also normalize to empty.
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+comp.ID, bytes.NewReader(setTplBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-set composite template failed: %d %s", rec.Code, rec.Body.String())
+	}
+	wsClearBody, _ := json.Marshal(map[string]any{
+		"profile": map[string]any{
+			"name":         "融合配置-改名",
+			"type":         "composite",
+			"sourceIds":    []string{srcA.ID, srcB.ID},
+			"overrideMode": "isolated",
+		},
+		"rawYaml":  "   \n\t  ",
+		"activate": false,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/profiles/"+comp.ID, bytes.NewReader(wsClearBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("whitespace clear composite template failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/profiles/"+comp.ID+"/content", nil))
+	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
+	if contentResp.Content != "" {
+		t.Fatalf("expected whitespace-cleared template to be empty, got %q", contentResp.Content)
 	}
 }

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useCoreUpdate } from '@/context/CoreUpdateContext';
-import { formatBytes, formatRelativeTime } from '@/lib/format';
+import { formatBytes, formatRelativeTime, hasValidTimestamp } from '@/lib/format';
 
 interface CoreMaintenanceCardProps {
   readOnly: boolean;
@@ -25,12 +25,13 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
     <Card>
       <CardHeader
         title={isSmart ? 'Mihomo Smart 内核' : 'Mihomo 内核'}
-        description={info?.checkedAt ? `上次检测：${formatRelativeTime(info.checkedAt)}` : undefined}
+        description={hasValidTimestamp(info?.checkedAt) ? `上次检测：${formatRelativeTime(info?.checkedAt)}` : undefined}
         actions={
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
             <Button
               size="sm"
               variant="secondary"
+              className="shrink-0"
               disabled={checking || upgrading}
               onClick={() => void checkUpdate({ force: true })}
             >
@@ -41,6 +42,7 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
               <Button
                 size="sm"
                 variant="primary"
+                className="shrink-0"
                 disabled={upgrading || checking}
                 onClick={() => void upgradeCore()}
               >
@@ -59,21 +61,21 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
         <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
           <div className="text-xs text-quiet">当前版本</div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono font-semibold text-ink">{currentVersion}</span>
-            {isSmart ? <Badge variant="tag" size="xs" tone="ai">Smart</Badge> : null}
-            <Badge tone={running ? 'ok' : 'err'} dot>{running ? '运行中' : '未运行'}</Badge>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+            <span className="mono font-semibold text-ink whitespace-nowrap shrink-0">{currentVersion}</span>
+            {isSmart ? <Badge variant="tag" size="xs" tone="ai" className="whitespace-nowrap shrink-0">Smart</Badge> : null}
+            <Badge tone={running ? 'ok' : 'err'} dot className="whitespace-nowrap shrink-0">{running ? '运行中' : '未运行'}</Badge>
           </div>
         </div>
 
         <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
           <div className="text-xs text-quiet">最新版本</div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono font-semibold text-ink">
+          <div className="flex items-center gap-2 flex-nowrap min-w-0">
+            <span className="mono font-semibold text-ink truncate">
               {info?.latestVersion || (checking ? '检测中...' : '--')}
             </span>
             {info?.latestVersion ? (
-              <Badge tone={info.updateAvailable ? 'info' : 'ok'}>
+              <Badge tone={info.updateAvailable ? 'info' : 'ok'} className="whitespace-nowrap shrink-0">
                 {info.updateAvailable ? '可更新' : '最新'}
               </Badge>
             ) : null}
@@ -82,11 +84,11 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
 
         <div className="rounded-card bg-well px-3.5 py-3 space-y-1">
           <div className="text-xs text-quiet">平台与来源</div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="mono font-medium text-ink">{info?.platform || '--'}</span>
-            <span className="text-xs text-ink-2">{sourceLabel}</span>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+            <span className="mono font-medium text-ink whitespace-nowrap shrink-0">{info?.platform || '--'}</span>
+            <span className="text-xs text-ink-2 whitespace-nowrap shrink-0">{sourceLabel}</span>
             {isSmart ? (
-              <Badge tone={modelReady ? 'ok' : 'warn'} size="xs">
+              <Badge tone={modelReady ? 'ok' : 'warn'} size="xs" className="whitespace-nowrap shrink-0">
                 {modelReady ? 'Model.bin 就绪' : '缺少 Model.bin'}
               </Badge>
             ) : null}
@@ -99,7 +101,7 @@ export function CoreMaintenanceCard({ readOnly }: CoreMaintenanceCardProps) {
           <span className="mono min-w-0 break-all sm:break-normal">
             {info.assetName || ''}
             {info.assetSize ? ` (${formatBytes(info.assetSize)})` : ''}
-            {info.publishedAt ? ` · ${formatRelativeTime(info.publishedAt)}` : ''}
+            {hasValidTimestamp(info.publishedAt) ? ` · ${formatRelativeTime(info.publishedAt)}` : ''}
           </span>
           {info.releaseUrl ? (
             <a

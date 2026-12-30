@@ -53,7 +53,7 @@ export const glashApi = {
       body: JSON.stringify({ bundle, setupToken: setupToken?.trim() || undefined }),
     }),
 
-  overview: () => apiRequest<Overview>(u('api/glash/overview')),
+  overview: (signal?: AbortSignal) => apiRequest<Overview>(u('api/glash/overview'), { signal }),
   getProxyIcons: () => apiRequest<{ icons: Record<string, string> }>(u('api/glash/ui-icons')),
   setProxyIcon: (name: string, icon: string) =>
     apiRequest<{ icons: Record<string, string> }>(u('api/glash/ui-icons'), {
@@ -70,7 +70,7 @@ export const glashApi = {
       body: JSON.stringify(settings),
     }),
 
-  getOverrides: () => apiRequest<Overrides>(u('api/glash/overrides')),
+  getOverrides: (signal?: AbortSignal) => apiRequest<Overrides>(u('api/glash/overrides'), { signal }),
   saveOverrides: (overrides: Overrides) =>
     apiRequest<Overrides>(u('api/glash/overrides'), {
       method: 'PUT',
@@ -86,7 +86,7 @@ export const glashApi = {
     ),
   getRuntimeConfig: () => apiRequest<{ yaml: string }>(u('api/glash/runtime-config')),
 
-  getInventory: () => apiRequest<Inventory>(u('api/glash/inventory')),
+  getInventory: (signal?: AbortSignal) => apiRequest<Inventory>(u('api/glash/inventory'), { signal }),
   saveProxy: (originalName: string, yaml: string, addToGroups: string[] = []) =>
     apiRequest<Inventory>(u('api/glash/inventory/proxies'), {
       method: 'PUT',
@@ -120,17 +120,19 @@ export const glashApi = {
 
   getRuleSetSources: () =>
     apiRequest<{ sources: RuleSetSource[] }>(u('api/glash/rulesets/sources')),
-  browseRuleSets: (source: string, query: string, refresh = false, limit = 80) =>
+  browseRuleSets: (source: string, query: string, refresh = false, limit = 80, signal?: AbortSignal) =>
     apiRequest<RuleSetBrowseResult>(
       u(`api/glash/rulesets/browse?source=${encodeURIComponent(source)}&q=${encodeURIComponent(query)}&refresh=${refresh}&limit=${limit}`),
+      { signal },
     ),
   previewRuleSet: (url: string) =>
     apiRequest<{ content: string; totalLines: number }>(
       u(`api/glash/rulesets/preview?url=${encodeURIComponent(url)}`),
     ),
-  inspectRuleProvider: (name: string, query = '', offset = 0, limit = 100) =>
+  inspectRuleProvider: (name: string, query = '', offset = 0, limit = 100, signal?: AbortSignal) =>
     apiRequest<RuleProviderInspectResult>(
       u(`api/glash/rulesets/provider?name=${encodeURIComponent(name)}&q=${encodeURIComponent(query)}&offset=${offset}&limit=${limit}`),
+      { signal },
     ),
   searchRuleProviders: (query: string, samples = 5) =>
     apiRequest<RuleProviderSearchResult>(
@@ -152,8 +154,8 @@ export const glashApi = {
     apiRequest<{ ok: boolean }>(u(`api/glash/profiles/${encodeURIComponent(id)}`), {
       method: 'DELETE',
     }),
-  getProfileContent: (id: string) =>
-    apiRequest<{ content: string }>(u(`api/glash/profiles/${encodeURIComponent(id)}/content`)),
+  getProfileContent: (id: string, signal?: AbortSignal) =>
+    apiRequest<{ content: string }>(u(`api/glash/profiles/${encodeURIComponent(id)}/content`), { signal }),
   activateProfile: (id: string) =>
     apiRequest<{ ok: boolean }>(u(`api/glash/profiles/${encodeURIComponent(id)}/activate`), {
       method: 'POST',
@@ -182,33 +184,36 @@ export const glashApi = {
     apiRequest<Overview>(u('api/glash/maintenance/restart'), { method: 'POST' }),
   updateGeodata: () =>
     apiRequest<Overview>(u('api/glash/maintenance/geodata'), { method: 'POST' }),
-  checkCoreUpdate: (force = false) =>
+  checkCoreUpdate: (force = false, signal?: AbortSignal) =>
     apiRequest<CoreUpdateInfo>(
       u(`api/glash/maintenance/core/check${force ? '?force=1' : ''}`),
+      { signal },
     ),
   upgradeCore: () =>
     apiRequest<CoreUpgradeResult>(u('api/glash/maintenance/core/update'), {
       method: 'POST',
     }),
-  networkEgress: (refresh = false) =>
-    apiRequest<EgressReport>(u(`api/glash/network/egress${refresh ? '?refresh=1' : ''}`)),
-  networkConnectivity: (refresh = false) =>
+  networkEgress: (refresh = false, signal?: AbortSignal) =>
+    apiRequest<EgressReport>(u(`api/glash/network/egress${refresh ? '?refresh=1' : ''}`), { signal }),
+  networkConnectivity: (refresh = false, signal?: AbortSignal) =>
     apiRequest<ConnectivityReport>(
       u(`api/glash/network/connectivity${refresh ? '?refresh=1' : ''}`),
+      { signal },
     ),
-  networkPurity: (ip?: string, refresh = false) => {
+  networkPurity: (ip?: string, refresh = false, signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (ip) params.set('ip', ip);
     if (refresh) params.set('refresh', '1');
     const qs = params.toString();
-    return apiRequest<PurityReport>(u(`api/glash/network/purity${qs ? `?${qs}` : ''}`));
+    return apiRequest<PurityReport>(u(`api/glash/network/purity${qs ? `?${qs}` : ''}`), { signal });
   },
-  lookupGeoIP: (ips: string[]) =>
+  lookupGeoIP: (ips: string[], signal?: AbortSignal) =>
     apiRequest<GeoLookupResponse>(u('api/glash/network/geoip'), {
       method: 'POST',
       body: JSON.stringify({ ips }),
+      signal,
     }),
-  getAutoSwitch: () => apiRequest<AutoSwitchStatus>(u('api/glash/autoswitch')),
+  getAutoSwitch: (signal?: AbortSignal) => apiRequest<AutoSwitchStatus>(u('api/glash/autoswitch'), { signal }),
   saveAutoSwitchPolicy: (policy: Partial<AutoSwitchPolicy>) =>
     apiRequest<{ policy: AutoSwitchPolicy; status: AutoSwitchStatus }>(
       u('api/glash/autoswitch/policies'),

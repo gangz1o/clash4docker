@@ -71,7 +71,7 @@ func (b *Browser) getGithubMirror() string {
 type BrowseResult struct {
 	Source    string    `json:"source"`
 	Synced    bool      `json:"synced"`
-	FetchedAt time.Time `json:"fetchedAt,omitempty"`
+	FetchedAt time.Time `json:"fetchedAt,omitzero"`
 	Total     int       `json:"total"`
 	Items     []Entry   `json:"items"`
 }

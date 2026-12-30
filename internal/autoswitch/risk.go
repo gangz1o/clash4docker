@@ -182,11 +182,11 @@ func fetchPing0Risk(ctx context.Context, proxyURL string) (RiskResult, error) {
 		score = 100
 	}
 
-	ipType := classifyPing0Type(anyToString(raw["type"]), anyToString(raw["iptype"]))
+	ipType := classifyPing0Type(anyToString(raw["type"]), anyToString(raw["iptype"]), raw["isidc"])
 	riskLevel := "low"
 	if score >= 70 {
 		riskLevel = "high"
-	} else if score >= 30 {
+	} else if score >= 30 || ipType == "datacenter" {
 		riskLevel = "medium"
 	}
 
@@ -195,7 +195,7 @@ func fetchPing0Risk(ctx context.Context, proxyURL string) (RiskResult, error) {
 		anyToString(raw["code"]),
 	)))
 	if len(cc) != 2 {
-		cc = ""
+		cc = inferPing0CountryCode(anyToString(raw["province"]), anyToString(raw["country"]))
 	}
 
 	return RiskResult{
@@ -213,24 +213,30 @@ func parsePurityScore(report netprobe.PurityReport) int {
 		if m := firstDigitsRe.FindString(s); m != "" {
 			if n, err := strconv.Atoi(m); err == nil {
 				if n < 0 {
-					return 0
+					n = 0
 				}
 				if n > 100 {
-					return 100
+					n = 100
 				}
-				return n
+				if n > 0 || (!report.IsTor && !report.IsProxy && !report.IsVPN && !report.IsDatacenter) {
+					return n
+				}
 			}
 		}
 	}
-	// Fallback mapping when source (e.g. ip-api.com) does not return a numeric 0..100 score.
+	// Fallback mapping when source (e.g. ip-api.com) does not return a numeric 0..100 score,
+	// or reports 0 alongside explicit datacenter/proxy/VPN/Tor flags.
 	if report.IsTor {
 		return 90
+	}
+	if report.IsProxy && report.IsDatacenter {
+		return 65
 	}
 	if report.IsProxy || report.IsVPN {
 		return 55
 	}
 	if report.IsDatacenter {
-		return 45
+		return 40
 	}
 	switch report.RiskLevel {
 	case "high":
@@ -265,7 +271,7 @@ func parseFlexibleInt(v any) (int, bool) {
 	}
 }
 
-func classifyPing0Type(rawType, rawIPType string) string {
+func classifyPing0Type(rawType, rawIPType string, rawIsIDC any) string {
 	combined := strings.ToLower(rawType + " " + rawIPType)
 	if strings.Contains(combined, "住宅") || strings.Contains(combined, "家庭") || strings.Contains(combined, "isp") || strings.Contains(combined, "residential") {
 		return "residential"
@@ -273,7 +279,72 @@ func classifyPing0Type(rawType, rawIPType string) string {
 	if strings.Contains(combined, "机房") || strings.Contains(combined, "idc") || strings.Contains(combined, "datacenter") || strings.Contains(combined, "hosting") {
 		return "datacenter"
 	}
+	if isIDC, ok := parseFlexibleBool(rawIsIDC); ok {
+		if isIDC {
+			return "datacenter"
+		}
+		return "residential"
+	}
 	return "unknown"
+}
+
+func parseFlexibleBool(v any) (bool, bool) {
+	switch val := v.(type) {
+	case bool:
+		return val, true
+	case float64:
+		return val != 0, true
+	case int:
+		return val != 0, true
+	case string:
+		s := strings.ToLower(strings.TrimSpace(val))
+		if s == "true" || s == "1" || s == "yes" {
+			return true, true
+		}
+		if s == "false" || s == "0" || s == "no" {
+			return false, true
+		}
+	}
+	return false, false
+}
+
+func inferPing0CountryCode(province, country string) string {
+	for _, raw := range []string{province, country} {
+		s := strings.TrimSpace(raw)
+		switch s {
+		case "香港", "中国香港", "Hong Kong":
+			return "HK"
+		case "台湾", "中国台湾", "Taiwan":
+			return "TW"
+		case "澳门", "中国澳门", "Macao":
+			return "MO"
+		case "日本", "Japan":
+			return "JP"
+		case "新加坡", "Singapore":
+			return "SG"
+		case "美国", "United States":
+			return "US"
+		case "韩国", "South Korea":
+			return "KR"
+		case "英国", "United Kingdom":
+			return "GB"
+		case "德国", "Germany":
+			return "DE"
+		case "法国", "France":
+			return "FR"
+		case "荷兰", "Netherlands":
+			return "NL"
+		case "加拿大", "Canada":
+			return "CA"
+		case "澳大利亚", "Australia":
+			return "AU"
+		case "印度", "India":
+			return "IN"
+		case "中国", "中国大陆", "China":
+			return "CN"
+		}
+	}
+	return ""
 }
 
 func anyToString(v any) string {

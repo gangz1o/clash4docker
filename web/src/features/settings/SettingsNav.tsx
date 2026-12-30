@@ -2,7 +2,9 @@ import { Tabs } from '@base-ui/react/tabs';
 import {
   Bell,
   Bot,
+  Cloud,
   Globe,
+  Home,
   KeyRound,
   Shield,
   SlidersHorizontal,
@@ -16,10 +18,12 @@ const TAB_ICONS: Record<SettingsTab, typeof SlidersHorizontal> = {
   general: SlidersHorizontal,
   dns: Globe,
   tun: Shield,
+  home: Home,
   sniffer: Sparkles,
   notify: Bell,
   mcp: Bot,
   security: KeyRound,
+  webdav: Cloud,
   maintenance: Wrench,
 };
 
@@ -40,7 +44,7 @@ export function SettingsNav({ value, onChange }: SettingsNavProps) {
     >
       <Tabs.List
         aria-label="设置分类"
-        className="flex xl:flex-col items-center xl:items-stretch gap-1 overflow-x-auto xl:overflow-visible no-scrollbar py-0.5 xl:py-0"
+        className="flex flex-nowrap xl:flex-col items-center xl:items-stretch gap-1 overflow-x-auto xl:overflow-visible no-scrollbar py-0.5 xl:py-0"
       >
         {SETTINGS_TABS.map((opt) => {
           const Icon = TAB_ICONS[opt.value];

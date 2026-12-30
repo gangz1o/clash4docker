@@ -43,7 +43,7 @@ const (
 	MaxLogLineBytes   = 2048
 	MaxHTTPRespBytes  = 1024 * 1024
 	MaxHTTPRequests   = 30
-	MaxProxyHTTPReqs  = 60
+	MaxProxyHTTPReqs  = 120
 	MaxNotifyPerRun   = 5
 	MaxConcurrentRuns = 2
 )
@@ -204,9 +204,9 @@ type InstalledPlugin struct {
 	Cron               string         `yaml:"cron,omitempty" json:"cron,omitempty"`
 	GrantedPermissions []string       `yaml:"granted_permissions,omitempty" json:"grantedPermissions,omitempty"`
 	SHA256             string         `yaml:"sha256,omitempty" json:"sha256,omitempty"`
-	InstalledAt        time.Time      `yaml:"installed_at" json:"installedAt"`
-	UpdatedAt          time.Time      `yaml:"updated_at" json:"updatedAt"`
-	LastRunAt          time.Time      `yaml:"last_run_at,omitempty" json:"lastRunAt,omitempty"`
+	InstalledAt        time.Time      `yaml:"installed_at" json:"installedAt,omitzero"`
+	UpdatedAt          time.Time      `yaml:"updated_at" json:"updatedAt,omitzero"`
+	LastRunAt          time.Time      `yaml:"last_run_at,omitempty" json:"lastRunAt,omitzero"`
 	LastRunStatus      string         `yaml:"last_run_status,omitempty" json:"lastRunStatus,omitempty"` // ok | error
 	LastRunError       string         `yaml:"last_run_error,omitempty" json:"lastRunError,omitempty"`
 	LastRunDurationMs  int64          `yaml:"last_run_duration_ms,omitempty" json:"lastRunDurationMs,omitempty"`
@@ -269,7 +269,7 @@ type MarketBrowseResult struct {
 	Repos        []RepoConfig       `json:"repos"`
 	RepoErrors   map[string]string  `json:"repoErrors,omitempty"`
 	StatsEnabled bool               `json:"statsEnabled"`
-	FetchedAt    time.Time          `json:"fetchedAt"`
+	FetchedAt    time.Time          `json:"fetchedAt,omitzero"`
 }
 
 type MarketDetailResult struct {

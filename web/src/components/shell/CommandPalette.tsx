@@ -1,7 +1,7 @@
 import { Dialog } from '@base-ui/react/dialog';
 import { Command } from 'cmdk';
 import {
-  Activity, ArrowUpRight, Blocks, FileCode2, FolderSync, Globe, LayoutDashboard, Moon,
+  Activity, ArrowUpRight, Blocks, Cloud, FileCode2, FolderSync, Globe, Home, LayoutDashboard, Moon,
   Network, PanelLeft, RefreshCw, Search, Server, Settings, Shield, Sun, Wrench,
 } from 'lucide-react';
 import { mihomoApi } from '@/api/mihomo';
@@ -19,6 +19,8 @@ export interface CommandPaletteProps {
   activeSection: NavSection;
   onNavigate: (section: NavSection) => void;
   onOpenTunSettings?: () => void;
+  onOpenHomeGateway?: () => void;
+  onOpenWebDAV?: () => void;
   onOpenMaintenance?: () => void;
   onToggleRail?: () => void;
 }
@@ -45,6 +47,8 @@ export function CommandPalette({
   activeSection,
   onNavigate,
   onOpenTunSettings,
+  onOpenHomeGateway,
+  onOpenWebDAV,
   onOpenMaintenance,
   onToggleRail,
 }: CommandPaletteProps) {
@@ -125,6 +129,21 @@ export function CommandPalette({
                         <Shield className="w-4 h-4 text-ink-2 shrink-0" />
                         <span>TUN 设置</span>
                       </span>
+                      <span className="text-2xs text-quiet">设置</span>
+                    </Command.Item>
+                  ) : null}
+                  {onOpenHomeGateway ? (
+                    <Command.Item value="回家网关 ponte tailscale relay 中继 内网穿透 snell" onSelect={() => run(onOpenHomeGateway)} className="cmdk-item">
+                      <span className="inline-flex items-center gap-2.5">
+                        <Home className="w-4 h-4 text-ink-2 shrink-0" />
+                        <span>回家网关 (Ponte / 中继 / Tailscale)</span>
+                      </span>
+                      <span className="text-2xs text-quiet">设置</span>
+                    </Command.Item>
+                  ) : null}
+                  {onOpenWebDAV ? (
+                    <Command.Item value="云端同步 webdav 备份 坚果云 nextcloud backup sync" onSelect={() => run(onOpenWebDAV)} className="cmdk-item">
+                      <span className="inline-flex items-center gap-2.5"><Cloud className="w-4 h-4 text-ink-2 shrink-0" /><span>WebDAV 云端同步与备份</span></span>
                       <span className="text-2xs text-quiet">设置</span>
                     </Command.Item>
                   ) : null}

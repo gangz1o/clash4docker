@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Field';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
-import { copyToClipboard } from '@/lib/theme';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import type { DnsQueryResponse } from '@/types/network';
 
 const DNS_PRESETS = ['google.com', 'openai.com', 'github.com', 'baidu.com'];
@@ -36,7 +36,7 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
   const [latency, setLatency] = useState<number | null>(null);
   const [res, setRes] = useState<DnsQueryResponse | null>(null);
   const [errMsg, setErrMsg] = useState('');
-  const [copiedIp, setCopiedIp] = useState('');
+  const { copiedKey: copiedIp, copy } = useCopyFeedback(1200);
 
   useEffect(() => {
     setRes(null);
@@ -69,20 +69,20 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5">
       <form
-        className="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto"
+        className="flex flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0 w-full sm:w-auto"
         onSubmit={(e) => {
           e.preventDefault();
           void queryDns();
         }}
       >
-        <span className="text-xs font-semibold text-ink shrink-0">DNS</span>
+        <span className="text-xs font-semibold text-ink whitespace-nowrap shrink-0">DNS</span>
         <Input
           value={domain}
           onChange={(e) => setDomain(e.target.value)}
           disabled={!canQuery}
           placeholder="域名..."
           aria-label="DNS 诊断域名"
-          className="h-7 flex-1 min-w-[120px] sm:flex-none sm:w-40 px-2.5 text-xs mono"
+          className="h-7 flex-1 min-w-0 sm:flex-none sm:w-40 px-2.5 text-xs mono"
         />
         <Badge
           variant="tag"
@@ -90,7 +90,7 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
           tooltip="切换 A / AAAA"
           disabled={!canQuery}
           onClick={() => setRecordType((t) => (t === 'A' ? 'AAAA' : 'A'))}
-          className="h-7 px-2"
+          className="h-7 px-2 whitespace-nowrap shrink-0"
         >
           {recordType}
         </Badge>
@@ -98,6 +98,7 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
           type="submit"
           size="xs"
           variant="primary"
+          className="shrink-0"
           disabled={!canQuery || loading || !domain.trim()}
         >
           {loading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Search className="w-3 h-3" />}
@@ -122,29 +123,27 @@ export function DnsDiagnosticRow({ backendId, canQuery }: DnsDiagnosticRowProps)
         </div>
       </form>
 
-      <div className="flex flex-wrap items-center gap-2 text-xs min-w-0">
+      <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap text-xs min-w-0 max-w-full">
         {errMsg ? (
-          <span className="text-st-err-tx">{errMsg}</span>
+          <span className="text-st-err-tx whitespace-nowrap">{errMsg}</span>
         ) : res ? (
           <>
-            <Badge variant="tag" size="xs" tone={res.Status === 0 ? 'ok' : 'err'}>
+            <Badge variant="tag" size="xs" tone={res.Status === 0 ? 'ok' : 'err'} className="whitespace-nowrap shrink-0">
               {DNS_RCODE[res.Status] ?? `RCODE ${res.Status}`}
             </Badge>
-            {latency !== null ? <span className="mono text-xs text-quiet">{latency}ms</span> : null}
-            {hasFake ? <Badge variant="tag" size="xs" tone="ai">Fake-IP</Badge> : null}
+            {latency !== null ? <span className="mono text-xs text-quiet whitespace-nowrap shrink-0">{latency}ms</span> : null}
+            {hasFake ? <Badge variant="tag" size="xs" tone="ai" className="whitespace-nowrap shrink-0">Fake-IP</Badge> : null}
             {answers.slice(0, 3).map((a, idx) => (
               <Tooltip key={`${a.data}-${idx}`} content="复制 IP">
                 <Button
                   size="xs"
                   variant="ghost"
                   onClick={async () => {
-                    if (await copyToClipboard(a.data)) {
-                      setCopiedIp(a.data);
+                    if (await copy(a.data, a.data)) {
                       push('ok', `已复制 ${a.data}`);
-                      window.setTimeout(() => setCopiedIp(''), 1200);
                     }
                   }}
-                  className="h-6 px-1.5 mono text-xs text-ink"
+                  className="h-6 px-1.5 mono text-xs text-ink shrink-0"
                 >
                   <span>{a.data}</span>
                   {copiedIp === a.data ? (

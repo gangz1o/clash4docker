@@ -124,6 +124,187 @@ func TestProbePurityAndCache(t *testing.T) {
 	}
 }
 
+func TestProbePurityCascadeAndZeroScoreGuard(t *testing.T) {
+	t.Run("ippure primary via proxy", func(t *testing.T) {
+		proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ip":             "103.42.183.106",
+				"asn":            62468,
+				"asOrganization": "HK UNITE TELECOMMUNICATIONS",
+				"country":        "Hong Kong SAR China",
+				"countryCode":    "HK",
+				"fraudScore":     21,
+				"isResidential":  false,
+				"isBroadcast":    true,
+			})
+		}))
+		defer proxySrv.Close()
+
+		p := NewProber()
+		p.puritySelfURL = "http://ippure.invalid/v1/info"
+		p.purityProxyCheckTpl = ""
+		p.purityURLTemplate = ""
+		p.purityFallbackTpl = ""
+
+		rep := p.ProbePurity(context.Background(), "103.42.183.106", proxySrv.URL, true, true)
+		if rep.Error != "" || rep.Source != "ippure.com" || rep.RiskScore != "21/100" || rep.IPType != "datacenter" || rep.RiskLevel != "medium" || rep.ASN != "AS62468" || rep.CountryCode != "HK" {
+			t.Fatalf("unexpected ippure report: %+v", rep)
+		}
+	})
+
+	t.Run("ippure ip mismatch falls back to proxycheck", func(t *testing.T) {
+		selfHits := 0
+		pcHits := 0
+		proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host == "ippure.invalid" {
+				selfHits++
+				// Simulate dual-stack IPv6 egress when querying IPv4 target.
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"ip":            "2400:cb00::1",
+					"asn":           "AS62468",
+					"fraudScore":    10,
+					"isResidential": false,
+				})
+				return
+			}
+			pcHits++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"103.42.183.106": map[string]any{
+					"asn":          "AS62468",
+					"organisation": "VpsQuan L.L.C.",
+					"country":      "Hong Kong",
+					"isocode":      "HK",
+					"proxy":        "yes",
+					"type":         "VPN",
+					"risk":         66,
+				},
+			})
+		}))
+		defer proxySrv.Close()
+
+		p := NewProber()
+		p.puritySelfURL = "http://ippure.invalid/v1/info"
+		p.purityProxyCheckTpl = "http://proxycheck.invalid/v2/%s"
+		p.purityURLTemplate = ""
+		p.purityFallbackTpl = ""
+
+		rep := p.ProbePurity(context.Background(), "103.42.183.106", proxySrv.URL, true, true)
+		if selfHits != 1 || pcHits != 1 {
+			t.Fatalf("expected Tier 1 -> Tier 2 cascade (selfHits=%d, pcHits=%d)", selfHits, pcHits)
+		}
+		if rep.Error != "" || rep.Source != "proxycheck.io" || rep.RiskScore != "66/100" || !rep.IsVPN || !rep.IsProxy || rep.RiskLevel != "medium" {
+			t.Fatalf("unexpected proxycheck fallback report: %+v", rep)
+		}
+	})
+
+	t.Run("ippure dubious zero datacenter score upgrades via proxycheck and handles string asn", func(t *testing.T) {
+		selfHits := 0
+		pcHits := 0
+		proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Host == "ippure.invalid" {
+				selfHits++
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"ip":            "45.33.32.156",
+					"asn":           "AS63949",
+					"fraudScore":    0,
+					"isResidential": false,
+				})
+				return
+			}
+			pcHits++
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "ok",
+				"45.33.32.156": map[string]any{
+					"asn":          "AS63949",
+					"organisation": "Linode",
+					"country":      "United States",
+					"isocode":      "US",
+					"proxy":        "no",
+					"type":         "Hosting",
+					"risk":         33,
+				},
+			})
+		}))
+		defer proxySrv.Close()
+
+		p := NewProber()
+		p.puritySelfURL = "http://ippure.invalid/v1/info"
+		p.purityProxyCheckTpl = "http://proxycheck.invalid/v2/%s"
+		p.purityURLTemplate = ""
+		p.purityFallbackTpl = ""
+
+		rep := p.ProbePurity(context.Background(), "45.33.32.156", proxySrv.URL, true, true)
+		if selfHits != 1 || pcHits != 1 || rep.Source != "proxycheck.io" || rep.RiskScore != "33/100" {
+			t.Fatalf("expected dubious DC 0/100 upgraded by proxycheck (selfHits=%d pcHits=%d): %+v", selfHits, pcHits, rep)
+		}
+	})
+
+	t.Run("ipquery datacenter zero score derives non-zero fallback", func(t *testing.T) {
+		iqSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ip": "149.28.128.1",
+				"isp": map[string]any{
+					"asn": "AS20473",
+					"org": "The Constant Company, LLC",
+				},
+				"location": map[string]any{
+					"country":      "Singapore",
+					"country_code": "SG",
+				},
+				"risk": map[string]any{
+					"is_datacenter": true,
+					"risk_score":    0,
+				},
+			})
+		}))
+		defer iqSrv.Close()
+
+		p := NewProber()
+		p.puritySelfURL = ""
+		p.purityProxyCheckTpl = ""
+		p.purityURLTemplate = iqSrv.URL + "/%s"
+		p.purityFallbackTpl = ""
+
+		rep := p.ProbePurity(context.Background(), "149.28.128.1", "", false, true)
+		if rep.Error != "" || rep.Source != "ipquery.io" || rep.RiskScore != "40/100" || rep.RiskLevel != "medium" || rep.IPType != "datacenter" {
+			t.Fatalf("expected ipquery DC zero-score derived to 40/100, got: %+v", rep)
+		}
+	})
+
+	t.Run("ipquery clean residential preserves 0/100", func(t *testing.T) {
+		iqSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ip": "73.15.20.1",
+				"isp": map[string]any{
+					"asn": "AS7922",
+					"org": "Comcast Cable Communications, LLC",
+				},
+				"location": map[string]any{
+					"country":      "United States",
+					"country_code": "US",
+				},
+				"risk": map[string]any{
+					"is_datacenter": false,
+					"risk_score":    0,
+				},
+			})
+		}))
+		defer iqSrv.Close()
+
+		p := NewProber()
+		p.puritySelfURL = ""
+		p.purityProxyCheckTpl = ""
+		p.purityURLTemplate = iqSrv.URL + "/%s"
+		p.purityFallbackTpl = ""
+
+		rep := p.ProbePurity(context.Background(), "73.15.20.1", "", false, true)
+		if rep.Error != "" || rep.RiskScore != "0/100" || rep.RiskLevel != "low" || rep.IPType != "residential" {
+			t.Fatalf("expected clean residential preserved at 0/100, got: %+v", rep)
+		}
+	})
+}
+
 func TestProbeConnectivityStoppedAndLive(t *testing.T) {
 	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/openai" {

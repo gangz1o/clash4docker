@@ -123,17 +123,19 @@ export function DiagnosticsLabPanel() {
 
         {matchRes ? (
           <div className="mt-4 p-3.5 rounded-card bg-well space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <Badge variant="pill" size="xs" dot tone={matchRes.matched ? 'ok' : 'warn'}>
+            <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar min-w-0">
+                <Badge variant="pill" size="xs" dot tone={matchRes.matched ? 'ok' : 'warn'} className="shrink-0">
                   {matchRes.matched ? `命中 #${matchRes.ruleIndex}` : '未命中显式规则'}
                 </Badge>
                 {matchRes.ruleType ? (
-                  <Badge variant="tag" size="xs" tone="mute">{matchRes.ruleType}</Badge>
+                  <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{matchRes.ruleType}</Badge>
                 ) : null}
               </div>
               {matchRes.target ? (
-                <Badge variant="pill" size="xs" tone="info">{matchRes.target}</Badge>
+                <Badge variant="pill" size="xs" tone="info" className="shrink-0 max-w-[45%]">
+                  <span className="truncate">{matchRes.target}</span>
+                </Badge>
               ) : null}
             </div>
             {matchRes.rule ? (
@@ -180,13 +182,13 @@ export function DiagnosticsLabPanel() {
 
         {dnsRes ? (
           <div className="mt-4 p-3.5 rounded-card bg-well space-y-2 text-xs">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <Globe className="w-3.5 h-3.5 text-brand-ink" />
-              <Badge variant="tag" size="xs" tone="info">{dnsType}</Badge>
-              <Badge variant="pill" size="xs" dot tone={dnsRes.Status === 0 ? 'ok' : 'warn'}>
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap">
+              <Globe className="w-3.5 h-3.5 text-brand-ink shrink-0" />
+              <Badge variant="tag" size="xs" tone="info" className="shrink-0">{dnsType}</Badge>
+              <Badge variant="pill" size="xs" dot tone={dnsRes.Status === 0 ? 'ok' : 'warn'} className="shrink-0">
                 Status: {dnsRes.Status}
               </Badge>
-              <span className="text-quiet">({dnsRes.Answer?.length ?? 0} 条)</span>
+              <span className="text-quiet shrink-0">({dnsRes.Answer?.length ?? 0} 条)</span>
             </div>
             {dnsRes.Answer && dnsRes.Answer.length > 0 ? (
               <div className="space-y-1.5">

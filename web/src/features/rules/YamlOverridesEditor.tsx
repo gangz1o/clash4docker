@@ -99,26 +99,26 @@ export function YamlOverridesEditor({
           title="YAML 覆写"
           actions={
             !readOnly ? (
-              <>
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
                 {isDirty ? (
-                  <Button size="sm" variant="ghost" disabled={saving} onClick={onDiscard}>
+                  <Button size="sm" variant="ghost" className="px-2.5 sm:px-3.5 shrink-0" disabled={saving} onClick={onDiscard}>
                     <RotateCcw className="w-3.5 h-3.5" />
                     放弃
                   </Button>
                 ) : null}
-                <Button size="sm" disabled={checking} onClick={() => void handlePreview(false)}>
+                <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={checking} onClick={() => void handlePreview(false)}>
                   <Eye className="w-3.5 h-3.5" />
                   预览
                 </Button>
-                <Button size="sm" disabled={checking} onClick={() => void handlePreview(true)}>
+                <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={checking} onClick={() => void handlePreview(true)}>
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   校验 (-t)
                 </Button>
-                <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>
+                <Button size="sm" variant="primary" className="px-2.5 sm:px-3.5 shrink-0" disabled={saving} onClick={onSave}>
                   <Save className="w-3.5 h-3.5" />
                   {saving ? '保存中...' : '保存'}
                 </Button>
-              </>
+              </div>
             ) : null
           }
         />
@@ -133,10 +133,10 @@ export function YamlOverridesEditor({
         ) : null}
 
         {!readOnly ? (
-          <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-            <span className="text-xs text-quiet">片段：</span>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar mb-2.5">
+            <span className="text-xs text-quiet shrink-0 whitespace-nowrap">片段：</span>
             {YAML_SNIPPETS.map((s) => (
-              <PillChip key={s.id} tone="brand" onClick={() => insertSnippet(s.content)}>
+              <PillChip key={s.id} tone="brand" className="shrink-0" onClick={() => insertSnippet(s.content)}>
                 {s.label}
               </PillChip>
             ))}

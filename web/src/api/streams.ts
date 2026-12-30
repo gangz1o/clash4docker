@@ -1,4 +1,5 @@
 import { wsUrl } from '@/api/http';
+import { isAppVisible, subscribeAndroidVisibility } from '@/lib/appVisibility';
 
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 30000;
@@ -46,8 +47,17 @@ export function openMihomoStream<T>(
     ws = null;
   };
 
+  const closeImmediately = () => {
+    clearTimer();
+    clearHideTimer();
+    if (ws) {
+      detachAndClose();
+      onStatus?.(false);
+    }
+  };
+
   const scheduleReconnect = () => {
-    if (closed || document.visibilityState === 'hidden') return;
+    if (closed || !isAppVisible()) return;
     clearTimer();
     const exp = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** attempt);
     const jitter = Math.round(exp * (0.15 * Math.random()));
@@ -56,7 +66,7 @@ export function openMihomoStream<T>(
   };
 
   const connect = () => {
-    if (closed || document.visibilityState === 'hidden') return;
+    if (closed || !isAppVisible()) return;
     clearTimer();
     detachAndClose();
     try {
@@ -93,22 +103,8 @@ export function openMihomoStream<T>(
     };
   };
 
-  const handleVisibility = () => {
-    if (closed) return;
-    if (document.visibilityState === 'hidden') {
-      clearTimer();
-      clearHideTimer();
-      // Gracefully disconnect idle background-tab WebSockets after 5s so hidden tabs
-      // stop driving per-second JSON serialization on Mihomo and glashd.
-      hideTimer = window.setTimeout(() => {
-        hideTimer = null;
-        if (!closed && document.visibilityState === 'hidden') {
-          detachAndClose();
-          onStatus?.(false);
-        }
-      }, HIDDEN_PAUSE_GRACE_MS);
-      return;
-    }
+  const reconnectIfVisible = () => {
+    if (closed || !isAppVisible()) return;
     clearHideTimer();
     if (!ws || ws.readyState === WebSocket.CLOSED) {
       attempt = 0;
@@ -116,22 +112,59 @@ export function openMihomoStream<T>(
     }
   };
 
-  const handleOnline = () => {
-    if (closed || document.visibilityState === 'hidden') return;
-    if (!ws || ws.readyState === WebSocket.CLOSED) {
-      attempt = 0;
-      connect();
+  // Always use a 5s grace period on visibilitychange so Android onPause()
+  // (e.g. VpnService.prepare dialogs or split-screen focus shifts) does not kill WS.
+  // True backgrounding (MainActivity.onStop -> __glashOnAndroidVisibility(false)) and
+  // pagehide/freeze close synchronously at 0ms before pauseTimers().
+  const handleVisibility = () => {
+    if (closed) return;
+    if (!isAppVisible()) {
+      clearTimer();
+      clearHideTimer();
+      hideTimer = window.setTimeout(() => {
+        hideTimer = null;
+        if (!closed && !isAppVisible()) {
+          detachAndClose();
+          onStatus?.(false);
+        }
+      }, HIDDEN_PAUSE_GRACE_MS);
+      return;
     }
+    reconnectIfVisible();
+  };
+
+  const handleImmediateHide = () => {
+    if (closed) return;
+    closeImmediately();
+  };
+
+  const handleOnline = () => {
+    reconnectIfVisible();
   };
 
   document.addEventListener('visibilitychange', handleVisibility);
+  document.addEventListener('freeze', handleImmediateHide);
+  document.addEventListener('resume', reconnectIfVisible);
+  window.addEventListener('pagehide', handleImmediateHide);
+  window.addEventListener('pageshow', reconnectIfVisible);
   window.addEventListener('online', handleOnline);
+  const unsubAndroidVis = subscribeAndroidVisibility((visible) => {
+    if (closed) return;
+    if (!visible) closeImmediately();
+    else reconnectIfVisible();
+  });
+
   connect();
 
   return () => {
     closed = true;
     document.removeEventListener('visibilitychange', handleVisibility);
+    document.removeEventListener('freeze', handleImmediateHide);
+    document.removeEventListener('resume', reconnectIfVisible);
+    window.removeEventListener('pagehide', handleImmediateHide);
+    window.removeEventListener('pageshow', reconnectIfVisible);
     window.removeEventListener('online', handleOnline);
+    unsubAndroidVis();
     clearTimer();
     clearHideTimer();
     detachAndClose();

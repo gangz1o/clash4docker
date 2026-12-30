@@ -19,10 +19,13 @@ import (
 )
 
 const (
-	registryDiskTTL = 24 * time.Hour
-	registryMemTTL  = 2 * time.Minute
-	statsMemTTL     = 5 * time.Minute
-	iconDiskTTL     = 7 * 24 * time.Hour
+	registryDiskTTL     = 24 * time.Hour
+	registryMemTTL      = 2 * time.Minute
+	statsMemTTL         = 5 * time.Minute
+	iconDiskTTL         = 7 * 24 * time.Hour
+	maxRegCacheEntries  = 8
+	maxDiskCacheEntries = 64
+	diskPruneInterval   = 30 * time.Minute
 )
 
 type cachedRegistry struct {
@@ -49,6 +52,7 @@ type MarketClient struct {
 	statsURLKey          string
 	allianceCache        []AllianceRepoEntry
 	allianceAt           time.Time
+	lastDiskPrune        time.Time
 	allowPrivateTestURLs bool
 }
 
@@ -324,6 +328,7 @@ func (m *MarketClient) FetchIcon(ctx context.Context, repoURL, branch, iconPath 
 		diskPath := filepath.Join(m.cacheDir, "icon-"+key)
 		_ = config.WriteFileAtomic(diskPath, raw, 0o600)
 		_ = config.WriteFileAtomic(diskPath+".ct", []byte(ct), 0o600)
+		m.pruneDiskCacheIfDue()
 	}
 	return raw, ct, nil
 }
@@ -371,19 +376,103 @@ func (m *MarketClient) loadRegistryCache(key string) (cachedRegistry, bool) {
 		return cachedRegistry{}, false
 	}
 	m.mu.Lock()
-	m.regCache[key] = memRegistry{data: cached, loadedAt: now}
+	m.putRegCacheLocked(key, memRegistry{data: cached, loadedAt: now})
 	m.mu.Unlock()
 	return cached, true
 }
 
 func (m *MarketClient) saveRegistryCache(key string, cached cachedRegistry) {
 	m.mu.Lock()
-	m.regCache[key] = memRegistry{data: cached, loadedAt: time.Now()}
+	m.putRegCacheLocked(key, memRegistry{data: cached, loadedAt: time.Now()})
 	m.mu.Unlock()
 	if m.cacheDir == "" {
 		return
 	}
 	if raw, err := json.Marshal(cached); err == nil {
 		_ = config.WriteFileAtomic(filepath.Join(m.cacheDir, "registry-"+key+".json"), raw, 0o600)
+		m.pruneDiskCacheIfDue()
+	}
+}
+
+func (m *MarketClient) putRegCacheLocked(key string, entry memRegistry) {
+	if _, exists := m.regCache[key]; !exists && len(m.regCache) >= maxRegCacheEntries {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, v := range m.regCache {
+			if oldestKey == "" || v.loadedAt.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.loadedAt
+			}
+		}
+		if oldestKey != "" {
+			delete(m.regCache, oldestKey)
+		}
+	}
+	m.regCache[key] = entry
+}
+
+func (m *MarketClient) pruneDiskCacheIfDue() {
+	if m.cacheDir == "" {
+		return
+	}
+	now := time.Now()
+	m.mu.Lock()
+	if !m.lastDiskPrune.IsZero() && now.Sub(m.lastDiskPrune) < diskPruneInterval {
+		m.mu.Unlock()
+		return
+	}
+	m.lastDiskPrune = now
+	m.mu.Unlock()
+
+	entries, err := os.ReadDir(m.cacheDir)
+	if err != nil {
+		return
+	}
+	type diskItem struct {
+		path    string
+		modTime time.Time
+	}
+	var kept []diskItem
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		isReg := strings.HasPrefix(name, "registry-") && strings.HasSuffix(name, ".json")
+		isIcon := strings.HasPrefix(name, "icon-") && !strings.HasSuffix(name, ".ct")
+		if !isReg && !isIcon {
+			continue
+		}
+		fullPath := filepath.Join(m.cacheDir, name)
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		ttl := iconDiskTTL
+		if isReg {
+			ttl = registryDiskTTL
+		}
+		if now.Sub(info.ModTime()) >= ttl {
+			_ = os.Remove(fullPath)
+			if isIcon {
+				_ = os.Remove(fullPath + ".ct")
+			}
+			continue
+		}
+		kept = append(kept, diskItem{path: fullPath, modTime: info.ModTime()})
+	}
+	for len(kept) > maxDiskCacheEntries {
+		oldestIdx := 0
+		for i := 1; i < len(kept); i++ {
+			if kept[i].modTime.Before(kept[oldestIdx].modTime) {
+				oldestIdx = i
+			}
+		}
+		victim := kept[oldestIdx].path
+		_ = os.Remove(victim)
+		if strings.HasPrefix(filepath.Base(victim), "icon-") {
+			_ = os.Remove(victim + ".ct")
+		}
+		kept = append(kept[:oldestIdx], kept[oldestIdx+1:]...)
 	}
 }

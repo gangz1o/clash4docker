@@ -9,9 +9,11 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+	"sync"
 
 	"github.com/gangz1o/clash4docker/internal/app"
 	"github.com/gangz1o/clash4docker/internal/mcp"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 )
 
 type Server struct {
@@ -23,14 +25,24 @@ type Server struct {
 	localTarget      *url.URL
 	localProxy       *httputil.ReverseProxy
 	localStreamProxy *httputil.ReverseProxy
+
+	remoteProxyMu    sync.Mutex
+	remoteProxyCache map[string]*cachedRemoteProxy
+	wsSem            chan struct{}
 }
 
 func NewServer(svc *app.Service) *Server {
+	wsLimit := maxConcurrentWSStreams
+	if memguard.IsTightMemory() {
+		wsLimit = tightMaxConcurrentWSStreams
+	}
 	s := &Server{
-		svc:  svc,
-		auth: newAuthManager(svc.Store().LoadOrCreateSessionKey(), svc.ActiveSecret),
-		mcp:  mcp.NewServer(svc),
-		ui:   newUIHandler(),
+		svc:              svc,
+		auth:             newAuthManager(svc.Store().LoadOrCreateSessionKey(), svc.ActiveSecret),
+		mcp:              mcp.NewServer(svc),
+		ui:               newUIHandler(),
+		remoteProxyCache: map[string]*cachedRemoteProxy{},
+		wsSem:            make(chan struct{}, wsLimit),
 	}
 	s.initLocalReverseProxies()
 	s.root = s.buildRouter()
@@ -121,6 +133,21 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/mcp/info", s.handleMCPInfo)
 	protected.HandleFunc("/api/glash/mcp/rotate-token", s.handleMCPRotateToken)
 
+	// Home Gateway (A: Mihomo Listeners + B1: Tailscale + B2: Pure-Go Relay)
+	protected.HandleFunc("/api/glash/home", s.handleHomeGateway)
+	protected.HandleFunc("/api/glash/home/endpoints", s.handleHomeEndpoints)
+	protected.HandleFunc("/api/glash/home/endpoints/toggle", s.handleHomeEndpointToggle)
+	protected.HandleFunc("/api/glash/home/endpoints/rotate", s.handleHomeEndpointRotate)
+	protected.HandleFunc("/api/glash/home/export", s.handleHomeExport)
+	protected.HandleFunc("/api/glash/home/relay/rotate-token", s.handleHomeRelayRotateToken)
+
+	// WebDAV Cloud Sync & Backup
+	protected.HandleFunc("/api/glash/webdav", s.handleWebDAV)
+	protected.HandleFunc("/api/glash/webdav/test", s.handleWebDAVTest)
+	protected.HandleFunc("/api/glash/webdav/sync", s.handleWebDAVSync)
+	protected.HandleFunc("/api/glash/webdav/backups", s.handleWebDAVBackups)
+	protected.HandleFunc("/api/glash/webdav/backups/restore", s.handleWebDAVRestore)
+
 	// Catch-all JSON 404 inside /api/glash/
 	protected.HandleFunc("/api/glash/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "endpoint not found")
@@ -136,6 +163,8 @@ func (s *Server) buildRouter() http.Handler {
 	rootMux.HandleFunc("/api/glash/auth/logout", s.handleLogout)
 	rootMux.HandleFunc("/api/glash/setup", s.handleSetup)
 	rootMux.HandleFunc("/api/glash/setup/restore", s.handleSetupRestore)
+	rootMux.HandleFunc("/api/glash/setup/webdav/list", s.handleSetupWebDAVList)
+	rootMux.HandleFunc("/api/glash/setup/webdav/restore", s.handleSetupWebDAVRestore)
 
 	// Authenticated Mihomo proxy & control-plane APIs
 	rootMux.HandleFunc("/api/glash/mihomo/", s.proxyMihomoHandler)

@@ -35,13 +35,13 @@ export function ConnectionsMobileList({
   onClose,
 }: ConnectionsMobileListProps) {
   return (
-    <div className="md:hidden px-3.5 pb-3.5 space-y-2.5">
-      <div className="px-2.5 py-2 rounded-card bg-well flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        <span className="text-2xs text-quiet shrink-0 mr-0.5">排序</span>
+    <div className="px-3.5 pb-3.5 space-y-2.5">
+      <div className="px-2.5 py-2 rounded-card bg-well flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+        <span className="text-2xs text-quiet shrink-0 whitespace-nowrap mr-0.5">排序</span>
         {SORT_ITEMS.map((item) => {
           const active = sortKey === item.key;
           return (
-            <PillChip key={item.key} active={active} tone="ink" onClick={() => onToggleSort(item.key)}>
+            <PillChip key={item.key} active={active} tone="ink" className="shrink-0" onClick={() => onToggleSort(item.key)}>
               <span>{item.label}</span>
               {active ? (
                 sortDir === 'desc' ? (
@@ -74,7 +74,7 @@ export function ConnectionsMobileList({
                   onSelect(conn.id);
                 }
               }}
-              className="px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 active:bg-well-hover space-y-1.5 cursor-pointer transition-colors"
+              className="mobile-list-card px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 active:bg-well-hover space-y-1.5 cursor-pointer transition-colors"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
@@ -82,7 +82,7 @@ export function ConnectionsMobileList({
                     {hostDisplay}:{conn.metadata.destinationPort}
                   </div>
                   <div className="text-2xs text-quiet mono truncate mt-0.5">
-                    {conn.metadata.network.toUpperCase()} · {conn.metadata.sourceIP}
+                    {conn.metadata.sourceIP}
                     {conn.metadata.processPath
                       ? ` · ${conn.metadata.processPath.split('/').pop()}`
                       : ''}
@@ -105,23 +105,24 @@ export function ConnectionsMobileList({
               </div>
 
               <div className="flex items-center gap-1.5 flex-wrap">
-                <Badge variant="tag" size="xs" tone="ok" className="max-w-[160px]">
-                  <span className="truncate">{conn.chains[0] || '-'}</span>
+                <Badge variant="tag" size="xs" tone="info" className="shrink-0">
+                  {conn.metadata.network.toUpperCase()}
                 </Badge>
-                <Badge variant="tag" size="xs" tone="mute" className="max-w-[200px]">
-                  <span className="truncate">
-                    {conn.rulePayload ? `${conn.rule}:${conn.rulePayload}` : conn.rule}
-                  </span>
+                <Badge variant="tag" size="xs" tone="ok" className="shrink-0 max-w-[140px] truncate">
+                  {conn.chains[0] || '-'}
+                </Badge>
+                <Badge variant="tag" size="xs" tone="mute" className="min-w-0 max-w-full truncate">
+                  {conn.rulePayload ? `${conn.rule}:${conn.rulePayload}` : conn.rule}
                 </Badge>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-2xs mono tabular">
-                <span className={hasSpeed ? 'text-brand-ink font-medium' : 'text-quiet'}>
+              <div className="flex items-center justify-between gap-x-2 gap-y-0.5 flex-wrap text-2xs mono tabular">
+                <span className={`whitespace-nowrap ${hasSpeed ? 'text-brand-ink font-medium' : 'text-quiet'}`}>
                   {hasSpeed
                     ? `↓${formatSpeed(speed.downSpeed)} / ↑${formatSpeed(speed.upSpeed)}`
                     : '--'}
                 </span>
-                <span className="text-ink-2">
+                <span className="text-ink-2 whitespace-nowrap">
                   ↓{formatBytes(conn.download)} · ↑{formatBytes(conn.upload)} ·{' '}
                   <span className="text-quiet">{formatDuration(conn.start)}</span>
                 </span>

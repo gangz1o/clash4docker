@@ -30,6 +30,8 @@ type Event struct {
 	FromPlugin string // Optional originating plugin ID to avoid recursive broadcast loops
 }
 
+const maxDedupEntries = 512
+
 // Dispatcher delivers notifications to configured webhook / Telegram / Bark / WeCom / Feishu channels
 // as well as optional enabled notification plugins with per-event cooldown deduplication.
 type Dispatcher struct {
@@ -40,6 +42,7 @@ type Dispatcher struct {
 	hasPluginChannels func() bool
 
 	mu             sync.Mutex
+	baseCtx        context.Context
 	lastSent       map[string]time.Time
 	lastSentExpiry map[string]time.Time
 }
@@ -56,6 +59,16 @@ func NewDispatcher(
 		lastSent:       map[string]time.Time{},
 		lastSentExpiry: map[string]time.Time{},
 	}
+}
+
+// SetBaseContext attaches a parent context (e.g. cancelled on Service.Shutdown) to async deliveries.
+func (d *Dispatcher) SetBaseContext(ctx context.Context) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.baseCtx = ctx
+	d.mu.Unlock()
 }
 
 // SetPluginBroadcaster registers a callback that fans out events to enabled notification plugins.
@@ -78,7 +91,14 @@ func (d *Dispatcher) Emit(evt Event) {
 	d.mu.Lock()
 	broadcaster := d.pluginBroadcaster
 	hasPluginsFn := d.hasPluginChannels
+	parentCtx := d.baseCtx
 	d.mu.Unlock()
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	if parentCtx.Err() != nil {
+		return
+	}
 
 	hasPlugins := broadcaster != nil && hasPluginsFn != nil && hasPluginsFn()
 	if !cfg.Enabled && evt.Category != "plugin" {
@@ -105,15 +125,15 @@ func (d *Dispatcher) Emit(evt Event) {
 		}
 		channel := ch
 		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
 			defer cancel()
-			if err := SendToChannel(ctx, channel, evt, proxyURL); err != nil && d.onError != nil {
+			if err := SendToChannel(ctx, channel, evt, proxyURL); err != nil && d.onError != nil && parentCtx.Err() == nil {
 				d.onError(fmt.Sprintf("通知通道「%s」发送失败: %v", channel.Name, err))
 			}
 		}()
 	}
 	if hasPlugins {
-		broadcaster(context.Background(), evt.FromPlugin, evt)
+		broadcaster(parentCtx, evt.FromPlugin, evt)
 	}
 }
 
@@ -149,6 +169,25 @@ func (d *Dispatcher) allowSend(key string, cooldown time.Duration) bool {
 	if last, ok := d.lastSent[key]; ok && now.Sub(last) < cooldown {
 		return false
 	}
+	if _, exists := d.lastSent[key]; !exists && len(d.lastSent) >= maxDedupEntries {
+		// Enforce hard upper bound by evicting the entry with the earliest expiry.
+		var (
+			evictKey string
+			oldest   time.Time
+			found    bool
+		)
+		for k, exp := range d.lastSentExpiry {
+			if !found || exp.Before(oldest) {
+				evictKey = k
+				oldest = exp
+				found = true
+			}
+		}
+		if found {
+			delete(d.lastSent, evictKey)
+			delete(d.lastSentExpiry, evictKey)
+		}
+	}
 	d.lastSent[key] = now
 	d.lastSentExpiry[key] = now.Add(cooldown)
 	return true
@@ -162,6 +201,8 @@ func eventEnabled(ev config.NotifyEventConfig, category string) bool {
 		return ev.SubFail
 	case "auto_switch":
 		return ev.AutoSwitch
+	case "webdav_fail":
+		return ev.WebDAVFail
 	case "sub_expire":
 		return ev.SubExpireDays > 0
 	case "sub_traffic":

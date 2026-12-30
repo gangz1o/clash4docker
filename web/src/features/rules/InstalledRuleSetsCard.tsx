@@ -50,9 +50,10 @@ export function InstalledRuleSetsCard({
       <div className="space-y-2">
         {items.map((item, idx) => (
           <div key={item.id} className="rounded-card bg-well px-3.5 py-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0 space-y-0.5 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+              <div className="min-w-0 space-y-1 flex-1">
+                <div className="flex items-center justify-between sm:justify-start gap-2 min-w-0">
+                  <span className="text-sm font-medium text-ink truncate min-w-0">{item.comment || item.name}</span>
                   <Badge
                     variant="pill"
                     size="xs"
@@ -60,27 +61,31 @@ export function InstalledRuleSetsCard({
                     tone={item.enabled ? 'ok' : 'mute'}
                     disabled={readOnly || saving}
                     onClick={() => onToggle(item.id)}
+                    className="shrink-0"
                   >
                     {item.enabled ? '已启用' : '已停用'}
                   </Badge>
-                  <span className="text-sm font-medium text-ink mr-0.5">{item.comment || item.name}</span>
-                  <span className="mono text-xs text-quiet">{item.name}</span>
-                  <Badge variant="tag" size="xs" tone="info">{item.format}</Badge>
-                  <Badge variant="tag" size="xs" tone="mute">{item.behavior}</Badge>
+                </div>
+                <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+                  <Badge variant="tag" size="xs" tone="info" className="shrink-0">{item.format}</Badge>
+                  <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{item.behavior}</Badge>
                   {item.noResolve ? (
-                    <Badge variant="tag" size="xs" tone="warn">no-resolve</Badge>
+                    <Badge variant="tag" size="xs" tone="warn" className="shrink-0">no-resolve</Badge>
+                  ) : null}
+                  {item.comment && item.comment !== item.name ? (
+                    <span className="mono text-xs text-quiet whitespace-nowrap shrink-0">{item.name}</span>
                   ) : null}
                 </div>
                 <div className="mono text-2xs text-quiet truncate max-w-xl">{item.url}</div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1 w-full sm:w-auto shrink-0">
+              <div className="flex items-center justify-between sm:justify-end gap-1.5 flex-nowrap w-full sm:w-auto shrink-0">
                 <Select
                   variant="compact"
                   disabled={readOnly || saving}
                   value={item.target}
                   onChange={(e) => onChangeTarget(item.id, e.target.value)}
-                  className="flex-1 sm:flex-none sm:w-36 mr-1 min-w-[120px]"
+                  className="flex-1 min-w-0 sm:flex-none sm:w-36"
                 >
                   {!targetOptions.includes(item.target) ? (
                     <option value={item.target}>{item.target}</option>

@@ -1,5 +1,5 @@
 import { HardDrive, Plus, RefreshCw, RotateCcw, Save, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { opsApi } from '@/api/ops';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -23,20 +23,23 @@ export function LanDevicesPanel() {
   const [confirmReset, setConfirmReset] = useState(false);
 
   const readOnly = Boolean(overview?.readOnly);
+  const loadCtrlRef = useRef<AbortController | null>(null);
 
   const loadAll = useCallback(async () => {
+    loadCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    loadCtrlRef.current = ctrl;
     try {
-      const [tel, dev] = await Promise.all([opsApi.getTelemetry(), opsApi.listDevices()]);
+      const [tel, dev] = await Promise.all([opsApi.getTelemetry(ctrl.signal), opsApi.listDevices(ctrl.signal)]);
+      if (ctrl.signal.aborted) return;
       setTelemetry(tel);
       setDevices(dev.items ?? []);
     } catch (err) {
-      push('err', err instanceof Error ? err.message : '加载设备与流量统计失败');
+      if (!ctrl.signal.aborted) push('err', err instanceof Error ? err.message : '加载设备与流量统计失败');
     }
   }, [push]);
 
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+  useEffect(() => { void loadAll(); return () => { loadCtrlRef.current?.abort(); }; }, [loadAll]);
 
   const aliasMap = new Map(devices.map((d) => [d.ip, d]));
 
@@ -95,25 +98,25 @@ export function LanDevicesPanel() {
     <div className="space-y-4">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 sm:gap-4">
         <Card className="p-3.5 sm:p-4">
-          <div className="text-xs text-quiet">历史累计下载</div>
-          <div className="text-lg font-semibold tabular text-ink mt-1">
+          <div className="text-xs text-quiet whitespace-nowrap truncate">历史累计下载</div>
+          <div className="text-lg font-semibold tabular text-ink mt-1 whitespace-nowrap">
             {formatBytes(telemetry?.totalDownload ?? 0)}
           </div>
         </Card>
         <Card className="p-3.5 sm:p-4">
-          <div className="text-xs text-quiet">历史累计上传</div>
-          <div className="text-lg font-semibold tabular text-ink mt-1">
+          <div className="text-xs text-quiet whitespace-nowrap truncate">历史累计上传</div>
+          <div className="text-lg font-semibold tabular text-ink mt-1 whitespace-nowrap">
             {formatBytes(telemetry?.totalUpload ?? 0)}
           </div>
         </Card>
         <Card className="col-span-2 md:col-span-1 p-3.5 sm:p-4 flex items-center justify-between gap-2">
-          <div>
-            <div className="text-xs text-quiet">已识别局域网终端</div>
-            <div className="text-lg font-semibold tabular text-ink mt-1">
+          <div className="min-w-0">
+            <div className="text-xs text-quiet whitespace-nowrap truncate">已识别局域网终端</div>
+            <div className="text-lg font-semibold tabular text-ink mt-1 whitespace-nowrap">
               {telemetry?.topClients.length ?? 0} 台
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <Button
               size="icon-sm"
               variant="ghost"
@@ -178,18 +181,18 @@ export function LanDevicesPanel() {
                     }}
                     className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 cursor-pointer text-xs transition-colors"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <HardDrive className="w-3.5 h-3.5 text-quiet shrink-0" />
-                        <span className="font-medium text-ink">{dev?.name || item.key}</span>
-                        {dev ? <span className="mono text-quiet">{item.key}</span> : null}
-                        {dev?.target ? <Badge variant="tag" size="xs" tone="brand">{dev.target}</Badge> : null}
+                        <span className="font-medium text-ink truncate min-w-0">{dev?.name || item.key}</span>
+                        {dev?.target ? <Badge variant="tag" size="xs" tone="brand" className="shrink-0">{dev.target}</Badge> : null}
                       </div>
-                      <div className="text-2xs text-quiet mt-0.5 tabular">
-                        {item.connections} 连接 · {formatRelativeTime(item.lastSeen)}
+                      <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap text-2xs text-quiet mt-0.5 tabular">
+                        {dev ? <span className="mono shrink-0">{item.key} ·</span> : null}
+                        <span className="shrink-0">{item.connections} 连接 · {formatRelativeTime(item.lastSeen)}</span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0 tabular">
+                    <div className="flex items-center gap-1.5 shrink-0 tabular whitespace-nowrap">
                       <span className="font-medium text-ink">{formatBytes(item.upload + item.download)}</span>
                       {dev && !readOnly ? (
                         <Button

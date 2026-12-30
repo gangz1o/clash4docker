@@ -25,11 +25,14 @@ type AppUpdateInfo struct {
 	LatestVersion        string    `json:"latestVersion"`
 	UpdateAvailable      bool      `json:"updateAvailable"`
 	ReleaseURL           string    `json:"releaseUrl,omitempty"`
+	DownloadURL          string    `json:"downloadUrl,omitempty"`
 	ReleaseNotes         string    `json:"releaseNotes,omitempty"`
-	PublishedAt          time.Time `json:"publishedAt,omitempty"`
+	PublishedAt          time.Time `json:"publishedAt,omitzero"`
 	AssetName            string    `json:"assetName,omitempty"`
 	AssetSize            int64     `json:"assetSize,omitempty"`
 	Platform             string    `json:"platform"`
+	ManagedBy            string    `json:"managedBy,omitempty"`   // "desktop-app" | "android-apk" | "openwrt-pkg" | "merlin-pkg" | ""
+	UpgradeMode          string    `json:"upgradeMode,omitempty"` // "self-update" | "installer" | "android-apk" | "external"
 	BinaryPath           string    `json:"binaryPath"`
 	Source               string    `json:"source"` // "bundled" | "managed"
 	CanUpgrade           bool      `json:"canUpgrade"`
@@ -37,16 +40,17 @@ type AppUpdateInfo struct {
 	RequiresImageRebuild bool      `json:"requiresImageRebuild,omitempty"`
 	WatchtowerConfigured bool      `json:"watchtowerConfigured"`
 	ImageTag             string    `json:"imageTag"`
-	CheckedAt            time.Time `json:"checkedAt"`
+	CheckedAt            time.Time `json:"checkedAt,omitzero"`
 	CheckSource          string    `json:"checkSource,omitempty"`
 }
 
 type AppUpgradeResult struct {
 	Upgraded        bool          `json:"upgraded"`
 	Restarting      bool          `json:"restarting"`
-	Method          string        `json:"method"` // "self-update" | "watchtower" | "noop"
+	Method          string        `json:"method"` // "self-update" | "desktop-installer" | "android-apk" | "watchtower" | "noop"
 	PreviousVersion string        `json:"previousVersion"`
 	TargetVersion   string        `json:"targetVersion"`
+	DownloadedPath  string        `json:"downloadedPath,omitempty"`
 	Message         string        `json:"message,omitempty"`
 	AppUpdate       AppUpdateInfo `json:"appUpdate"`
 }
@@ -129,20 +133,30 @@ func (s *Service) buildAppUpdateInfo(rel selfupdate.ReleaseInfo, checkedAt time.
 
 	canUpgrade := true
 	blocked := ""
-	platformSupported := selfupdate.ArchSuffix(runtime.GOOS, runtime.GOARCH) != ""
-	switch {
-	case externalPkgManagedReason() != "":
-		canUpgrade = false
-		blocked = externalPkgManagedReason()
-	case s.store.IsReadOnly():
-		canUpgrade = false
-		blocked = "只读挂载模式下无法原地更新控制面，请使用 Watchtower 或 Docker 镜像更新"
-	case !platformSupported:
-		canUpgrade = false
-		blocked = fmt.Sprintf("暂不支持当前平台 (%s/%s) 原地自更新", runtime.GOOS, runtime.GOARCH)
-	case rel.DownloadURL == "":
-		canUpgrade = false
-		blocked = "该 Release 未附带独立 glashd 二进制包，请使用 Watchtower 或 Docker 镜像更新"
+	managedBy := currentManagedBy()
+	upgradeMode := "self-update"
+	platformStr := runtime.GOOS + "/" + runtime.GOARCH
+	imageTag := s.currentImageTag()
+
+	if cMode, cPlat, cBlocked, cCan, ok := resolveClientUpgradePolicy(managedBy, rel.DownloadURL); ok {
+		upgradeMode, platformStr, blocked, canUpgrade, imageTag = cMode, cPlat, cBlocked, cCan, ""
+	} else {
+		platformSupported := selfupdate.ArchSuffix(runtime.GOOS, runtime.GOARCH) != ""
+		switch {
+		case externalPkgManagedReason() != "":
+			upgradeMode = "external"
+			canUpgrade = false
+			blocked = externalPkgManagedReason()
+		case s.store.IsReadOnly():
+			canUpgrade = false
+			blocked = "只读挂载模式下无法原地更新控制面，请使用 Watchtower 或 Docker 镜像更新"
+		case !platformSupported:
+			canUpgrade = false
+			blocked = fmt.Sprintf("暂不支持当前平台 (%s/%s) 原地自更新", runtime.GOOS, runtime.GOARCH)
+		case rel.DownloadURL == "":
+			canUpgrade = false
+			blocked = "该 Release 未附带独立 glashd 二进制包，请使用 Watchtower 或 Docker 镜像更新"
+		}
 	}
 
 	return AppUpdateInfo{
@@ -151,18 +165,21 @@ func (s *Service) buildAppUpdateInfo(rel selfupdate.ReleaseInfo, checkedAt time.
 		LatestVersion:        latestVer,
 		UpdateAvailable:      updateAvailable,
 		ReleaseURL:           rel.HTMLURL,
+		DownloadURL:          rel.DownloadURL,
 		ReleaseNotes:         rel.Body,
 		PublishedAt:          rel.PublishedAt,
 		AssetName:            rel.AssetName,
 		AssetSize:            rel.AssetSize,
-		Platform:             runtime.GOOS + "/" + runtime.GOARCH,
+		Platform:             platformStr,
+		ManagedBy:            managedBy,
+		UpgradeMode:          upgradeMode,
 		BinaryPath:           binPath,
 		Source:               source,
 		CanUpgrade:           canUpgrade,
 		UpgradeBlocked:       blocked,
-		RequiresImageRebuild: rel.RequiresImageRebuild,
-		WatchtowerConfigured: wtConfigured,
-		ImageTag:             s.currentImageTag(),
+		RequiresImageRebuild: rel.RequiresImageRebuild && upgradeMode == "self-update",
+		WatchtowerConfigured: wtConfigured && upgradeMode == "self-update",
+		ImageTag:             imageTag,
 		CheckedAt:            checkedAt,
 		CheckSource:          rel.CheckSource,
 	}
@@ -215,11 +232,15 @@ func isExternalPkgManaged() bool {
 // UpgradeApp downloads and verifies the latest glashd binary, stages it atomically with a crash-guard
 // rollback marker, and triggers an in-place graceful restart after returning to the caller.
 func (s *Service) UpgradeApp(ctx context.Context) (AppUpgradeResult, error) {
-	if reason := externalPkgManagedReason(); reason != "" {
-		return AppUpgradeResult{}, errors.New(reason)
-	}
-	if s.store.IsReadOnly() {
-		return AppUpgradeResult{}, errors.New("只读挂载模式下无法在线自更新 glashd")
+	managedBy := currentManagedBy()
+	isClientApp := managedBy == managedByDesktop || managedBy == managedByAndroid
+	if !isClientApp {
+		if reason := externalPkgManagedReason(); reason != "" {
+			return AppUpgradeResult{}, errors.New(reason)
+		}
+		if s.store.IsReadOnly() {
+			return AppUpgradeResult{}, errors.New("只读挂载模式下无法在线自更新 glashd")
+		}
 	}
 	if !s.acquireTask("app-upgrade") {
 		return AppUpgradeResult{}, errors.New("glash 更新正在进行中，请稍候")
@@ -258,6 +279,10 @@ func (s *Service) UpgradeApp(ctx context.Context) (AppUpgradeResult, error) {
 				AppUpdate:       info,
 			}, nil
 		}
+	}
+
+	if isClientApp {
+		return s.upgradeClientPackage(ctx, managedBy, rel, now, currentVer, latestVer)
 	}
 
 	if rel.DownloadURL == "" {
@@ -439,7 +464,7 @@ func (s *Service) runScheduledAutoUpdate() {
 		return
 	}
 
-	if au.AutoUpdateCore {
+	if au.AutoUpdateCore && currentManagedBy() != managedByAndroid {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		res, coreErr := s.UpgradeCore(ctx)
 		cancel()
@@ -457,7 +482,7 @@ func (s *Service) runScheduledAutoUpdate() {
 		}
 	}
 
-	if au.AutoUpdateApp {
+	if au.AutoUpdateApp && !isClientManagedApp() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 
@@ -500,18 +525,19 @@ func (s *Service) fetchLatestAppRelease(ctx context.Context, timeout time.Durati
 	settings, _ := s.store.LoadSettings()
 	mirror := settings.Geodata.GithubMirror
 	repo := selfupdate.EffectiveRepo()
+	target := s.appUpdateTargetKind()
 
 	if s.supervisor.Status().Running {
 		if proxyURL := s.localHTTPProxyURL(); proxyURL != "" {
 			if client, err := netutil.NewHTTPClient(proxyURL, timeout); err == nil {
-				if rel, err := selfupdate.CheckLatestRelease(ctx, client, repo, runtime.GOOS, runtime.GOARCH, mirror); err == nil {
+				if rel, err := selfupdate.CheckLatestReleaseForTarget(ctx, client, repo, target, runtime.GOOS, runtime.GOARCH, mirror); err == nil {
 					return rel, nil
 				}
 			}
 		}
 	}
 	directClient, _ := netutil.NewHTTPClient("", timeout)
-	return selfupdate.CheckLatestRelease(ctx, directClient, repo, runtime.GOOS, runtime.GOARCH, mirror)
+	return selfupdate.CheckLatestReleaseForTarget(ctx, directClient, repo, target, runtime.GOOS, runtime.GOARCH, mirror)
 }
 
 func (s *Service) fetchAppChecksumWithFallback(ctx context.Context, checksumsURL, assetName string) (string, error) {

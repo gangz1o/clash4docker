@@ -41,7 +41,7 @@ export function AllNodesMobileList({
   onEditChain,
 }: AllNodesMobileListProps) {
   return (
-    <div className="md:hidden space-y-2">
+    <div className="space-y-2">
       <div className="px-1 text-xs font-medium text-quiet tabular">
         {totalCount} 个节点
       </div>
@@ -51,10 +51,10 @@ export function AllNodesMobileList({
         const isTesting = Boolean(testingNodes[item.name]);
 
         return (
-          <div key={item.name} className="p-3 rounded-card bg-well space-y-2">
-            <div className="flex items-start justify-between gap-2">
+          <div key={item.name} className="mobile-list-card p-3 rounded-card bg-well space-y-2">
+            <div className="flex items-start justify-between gap-2 flex-nowrap">
               <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <div className="mt-0.5">
+                <div className="mt-0.5 shrink-0">
                   <ProxyAvatar name={item.name} nodeType={item.type} size="sm" interactive showTooltip={false} />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -77,43 +77,43 @@ export function AllNodesMobileList({
               />
             </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                <Badge variant="tag" size="xs" tone={protocolBadgeTone(item.type)}>
+            <div className="flex items-center justify-between gap-2 flex-nowrap">
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar min-w-0">
+                <Badge variant="tag" size="xs" tone={protocolBadgeTone(item.type)} className="shrink-0 whitespace-nowrap">
                   {protocolLabel(item.type)}
                 </Badge>
                 {item.udp ? (
-                  <Badge variant="tag" size="xs" tone="mute">
+                  <Badge variant="tag" size="xs" tone="mute" className="shrink-0 whitespace-nowrap">
                     UDP
                   </Badge>
                 ) : null}
                 {item.source === 'chain' ? (
-                  <Badge variant="tag" size="xs" tone="brand">
+                  <Badge variant="tag" size="xs" tone="brand" className="shrink-0 whitespace-nowrap">
                     链式
                   </Badge>
                 ) : item.source === 'custom' ? (
-                  <Badge variant="tag" size="xs" tone="ai">
+                  <Badge variant="tag" size="xs" tone="ai" className="shrink-0 whitespace-nowrap">
                     自定义
                   </Badge>
                 ) : item.source === 'runtime' ? (
-                  <Badge variant="tag" size="xs" tone="info">
+                  <Badge variant="tag" size="xs" tone="info" className="shrink-0 whitespace-nowrap">
                     外部
                   </Badge>
                 ) : (
-                  <Badge variant="tag" size="xs" tone="ok">
+                  <Badge variant="tag" size="xs" tone="ok" className="shrink-0 whitespace-nowrap">
                     订阅
                   </Badge>
                 )}
               </div>
 
               {canEdit && item.chainId && onEditChain ? (
-                <Button size="sm" variant="ghost" onClick={() => onEditChain(item.chainId!)}>
-                  <Pencil className="w-3.5 h-3.5" />
+                <Button size="sm" variant="ghost" className="h-7 px-2.5 shrink-0 whitespace-nowrap" onClick={() => onEditChain(item.chainId!)}>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
                   编辑链路
                 </Button>
               ) : canEdit && item.editable ? (
-                <Button size="sm" variant="ghost" onClick={() => onEdit(item.editable!)}>
-                  <Pencil className="w-3.5 h-3.5" />
+                <Button size="sm" variant="ghost" className="h-7 px-2.5 shrink-0 whitespace-nowrap" onClick={() => onEdit(item.editable!)}>
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
                   编辑
                 </Button>
               ) : null}

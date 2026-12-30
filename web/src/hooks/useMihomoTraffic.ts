@@ -14,7 +14,20 @@ export interface TrafficState {
   connected: boolean;
 }
 
-export function useMihomoTraffic(backendId: string, enabled: boolean): TrafficState {
+export interface UseMihomoTrafficOptions {
+  /** Reuse memory bytes from `/connections` to avoid opening a redundant `/memory` WS. */
+  externalMemory?: number;
+  enableMemoryStream?: boolean;
+}
+
+export function useMihomoTraffic(
+  backendId: string,
+  enabled: boolean,
+  options?: UseMihomoTrafficOptions,
+): TrafficState {
+  const enableMemoryStream = options?.enableMemoryStream ?? true;
+  const externalMemory = options?.externalMemory ?? 0;
+
   const { getTraffic, setTraffic } = useOverviewCache();
   const initial = getTraffic(backendId);
 
@@ -26,6 +39,8 @@ export function useMihomoTraffic(backendId: string, enabled: boolean): TrafficSt
   const memRef = useRef<MemoryTick>(initial.memory);
   const currentRef = useRef<TrafficTick>(initial.current);
   const historyRef = useRef<TelemetryPoint[]>(initial.history);
+  const externalMemRef = useRef(externalMemory);
+  externalMemRef.current = externalMemory;
 
   useEffect(() => {
     const cached = getTraffic(backendId);
@@ -51,6 +66,13 @@ export function useMihomoTraffic(backendId: string, enabled: boolean): TrafficSt
       (tick) => {
         const nextCurrent: TrafficTick = { up: tick.up ?? 0, down: tick.down ?? 0 };
         currentRef.current = nextCurrent;
+        if (!enableMemoryStream) {
+          const inuse = externalMemRef.current;
+          if (inuse !== memRef.current.inuse) {
+            memRef.current = { inuse, oslimit: 0 };
+            setMemory(memRef.current);
+          }
+        }
         setCurrent(nextCurrent);
         const point: TelemetryPoint = {
           ts: Date.now(),
@@ -74,21 +96,23 @@ export function useMihomoTraffic(backendId: string, enabled: boolean): TrafficSt
       setConnected,
     );
 
-    const closeMemory = openMihomoStream<MemoryTick>(backendId, '/memory', (tick) => {
-      memRef.current = { inuse: tick.inuse ?? 0, oslimit: tick.oslimit ?? 0 };
-      setMemory(memRef.current);
-      setTraffic(backendId, {
-        current: currentRef.current,
-        history: historyRef.current,
-        memory: memRef.current,
-      });
-    });
+    const closeMemory = enableMemoryStream
+      ? openMihomoStream<MemoryTick>(backendId, '/memory', (tick) => {
+          memRef.current = { inuse: tick.inuse ?? 0, oslimit: tick.oslimit ?? 0 };
+          setMemory(memRef.current);
+          setTraffic(backendId, {
+            current: currentRef.current,
+            history: historyRef.current,
+            memory: memRef.current,
+          });
+        })
+      : null;
 
     return () => {
       closeTraffic();
-      closeMemory();
+      closeMemory?.();
     };
-  }, [backendId, enabled, getTraffic, setTraffic]);
+  }, [backendId, enabled, enableMemoryStream, getTraffic, setTraffic]);
 
   return { current, history, memory, connected };
 }

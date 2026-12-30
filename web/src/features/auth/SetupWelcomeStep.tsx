@@ -1,4 +1,4 @@
-import { ArchiveRestore, ArrowRight, ChevronRight, FileCode2, Link2, Loader2 } from 'lucide-react';
+import { ArchiveRestore, ArrowRight, ChevronRight, CloudDownload, FileCode2, Link2, Loader2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Field, PasswordInput } from '@/components/ui/Field';
@@ -28,9 +28,15 @@ const CHOICES: { mode: SetupSourceMode; title: string; desc: string; icon: React
   },
   {
     mode: 'backup',
-    title: '从备份恢复',
+    title: '从本地备份恢复',
     desc: '导入 glash-backup.json 一键迁移',
     icon: <ArchiveRestore className="w-4 h-4" />,
+  },
+  {
+    mode: 'webdav',
+    title: '从 WebDAV 云端恢复',
+    desc: '直连坚果云 / Nextcloud / NAS 拉取配置或快照',
+    icon: <CloudDownload className="w-4 h-4" />,
   },
 ];
 

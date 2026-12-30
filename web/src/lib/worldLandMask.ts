@@ -81,6 +81,11 @@ export interface FlatDot {
 let cachedSphereDots: SphereDot[] | null = null;
 let cachedFlatDots: FlatDot[] | null = null;
 
+export function releaseLandDotsCache(): void {
+  cachedSphereDots = null;
+  cachedFlatDots = null;
+}
+
 export function getSphereLandDots(): SphereDot[] {
   if (cachedSphereDots) return cachedSphereDots;
   const total = 12800;

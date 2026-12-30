@@ -1,10 +1,10 @@
 /// <reference path="../../types/glash-plugin.d.ts" />
 
 const RULE_URLS = {
-  adguardDns: 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/adguard.mrs',
-  awavenue: 'https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Clash.yaml',
+  adguardDns: 'https://raw.githubusercontent.com/217heidai/adblockfilters/main/rules/adblockmihomolite.mrs',
+  awavenue: 'https://raw.githubusercontent.com/TG-Twilight/AWAvenue-Ads-Rule/main/Filters/AWAvenue-Ads-Rule-Clash.mrs',
   adsAll: 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-ads-all.mrs',
-  privacy: 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Privacy/Privacy.yaml',
+  privacy: 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Privacy/Privacy_Domain.yaml',
   hijacking: 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/Hijacking/Hijacking.yaml',
 };
 
@@ -45,9 +45,9 @@ function onCompile(config, ctx) {
     providers.push({
       name: 'glash_adguard_awavenue',
       behavior: 'domain',
-      format: 'yaml',
+      format: 'mrs',
       url: applyMirror(RULE_URLS.awavenue, mirror),
-      path: './ruleset/glash_adguard_awavenue.yaml',
+      path: './ruleset/glash_adguard_awavenue.mrs',
       interval: 86400,
     });
   }
@@ -66,7 +66,7 @@ function onCompile(config, ctx) {
   if (blockPrivacy) {
     providers.push({
       name: 'glash_adguard_privacy',
-      behavior: 'classical',
+      behavior: 'domain',
       format: 'yaml',
       url: applyMirror(RULE_URLS.privacy, mirror),
       path: './ruleset/glash_adguard_privacy.yaml',
@@ -124,8 +124,15 @@ function onCompile(config, ctx) {
 
   var aghDns = String(s.adguardHomeDns || '').trim();
   if (aghDns) {
-    if (!config.dns || typeof config.dns !== 'object') {
-      config.dns = { enable: true };
+    if (!config.dns || typeof config.dns !== 'object' || Array.isArray(config.dns)) {
+      config.dns = {
+        enable: true,
+        'default-nameserver': ['223.5.5.5', '119.29.29.29'],
+        nameserver: [],
+      };
+    }
+    if (!Array.isArray(config.dns['default-nameserver']) || config.dns['default-nameserver'].length === 0) {
+      config.dns['default-nameserver'] = ['223.5.5.5', '119.29.29.29'];
     }
     var nsList = Array.isArray(config.dns.nameserver) ? config.dns.nameserver : [];
     if (nsList.indexOf(aghDns) === -1) {
@@ -137,7 +144,8 @@ function onCompile(config, ctx) {
   // Safe DNS-layer 0ms ad blocking (rcode://success):
   // 1) Never force-enable DNS if the config does not already have an active Mihomo DNS with valid upstream nameservers.
   // 2) Only attach domain-behavior rule-sets (Mihomo rejects classical rule-sets in nameserver-policy).
-  // 3) Explicitly bind user whitelist domains to real upstream nameservers so whitelisted sites always resolve.
+  // 3) Prepend whitelist -> blacklist -> adguard rule-sets BEFORE existing broad policies (e.g. rule-set:gfw / geosite:cn)
+  //    because Mihomo evaluates nameserver-policy top-to-bottom as an OrderedMap.
   var dnsInjected = 0;
   if (dnsBlock) {
     var hasActiveDns =
@@ -150,29 +158,42 @@ function onCompile(config, ctx) {
     if (!hasActiveDns) {
       ctx.log('当前配置未启用 Mihomo DNS，已自动保持仅规则层 ' + action + ' 拦截（确保不影响正常上网）');
     } else {
-      if (!config.dns['nameserver-policy'] || typeof config.dns['nameserver-policy'] !== 'object') {
-        config.dns['nameserver-policy'] = {};
-      }
-      var policy = config.dns['nameserver-policy'];
+      var prevPolicy =
+        config.dns['nameserver-policy'] &&
+        typeof config.dns['nameserver-policy'] === 'object' &&
+        !Array.isArray(config.dns['nameserver-policy'])
+          ? config.dns['nameserver-policy']
+          : {};
+      var orderedPolicy = {};
       var normalUpstreams = config.dns.nameserver.slice(0, 3);
 
-      for (var dp = 0; dp < providers.length; dp++) {
-        if (providers[dp].behavior !== 'domain') continue;
-        var rsKey = 'rule-set:' + providers[dp].name;
-        if (!Object.hasOwn(policy, rsKey)) {
-          policy[rsKey] = 'rcode://success';
-          dnsInjected++;
-        }
+      for (var dw = 0; dw < whitelist.length; dw++) {
+        orderedPolicy['+.' + whitelist[dw]] = normalUpstreams;
       }
       for (var dj = 0; dj < blacklist.length; dj++) {
         var blkKey = '+.' + blacklist[dj];
-        if (!Object.hasOwn(policy, blkKey)) {
-          policy[blkKey] = 'rcode://success';
+        if (!Object.hasOwn(orderedPolicy, blkKey)) {
+          orderedPolicy[blkKey] = 'rcode://success';
         }
       }
-      for (var dw = 0; dw < whitelist.length; dw++) {
-        policy['+.' + whitelist[dw]] = normalUpstreams;
+      for (var dp = 0; dp < providers.length; dp++) {
+        if (providers[dp].behavior !== 'domain') continue;
+        var rsKey = 'rule-set:' + providers[dp].name;
+        if (!Object.hasOwn(orderedPolicy, rsKey)) {
+          orderedPolicy[rsKey] = 'rcode://success';
+          dnsInjected++;
+        }
       }
+
+      var prevKeys = Object.keys(prevPolicy);
+      for (var pk = 0; pk < prevKeys.length; pk++) {
+        var key = prevKeys[pk];
+        if (Object.hasOwn(orderedPolicy, key)) continue;
+        // Skip any stale glash_adguard_* policy keys from prior compilations
+        if (key.indexOf('rule-set:glash_adguard_') === 0) continue;
+        orderedPolicy[key] = prevPolicy[key];
+      }
+      config.dns['nameserver-policy'] = orderedPolicy;
     }
   }
 

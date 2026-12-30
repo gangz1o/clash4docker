@@ -13,7 +13,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from '@/components/
 import { Field, Input, PasswordInput } from '@/components/ui/Field';
 import { Switch } from '@/components/ui/Switch';
 import { generateSecret, type SetupSourceMode } from '@/features/auth/setupHelpers';
-import { copyToClipboard } from '@/lib/theme';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 
 interface SetupFinishStepProps {
   sourceMode: SetupSourceMode;
@@ -51,7 +51,7 @@ export function SetupFinishStep({
   onSubmit,
 }: SetupFinishStepProps) {
   const [networkOpen, setNetworkOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy, reset: resetCopy } = useCopyFeedback(1600);
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -60,15 +60,12 @@ export function SetupFinishStep({
 
   const handleGenerate = () => {
     onSecretChange(generateSecret());
-    setCopied(false);
+    resetCopy();
   };
 
   const handleCopy = async () => {
     if (!secret.trim()) return;
-    if (await copyToClipboard(secret.trim())) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
-    }
+    await copy(secret.trim());
   };
 
   const portList = [httpPort.trim(), socksPort.trim(), mixedPort.trim()].filter(Boolean);

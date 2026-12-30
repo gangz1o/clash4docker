@@ -67,13 +67,13 @@ export function RemoteBackendRow({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 transition-colors">
+    <div className="flex flex-nowrap items-center justify-between gap-2.5 sm:gap-3 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 transition-colors">
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-ink">{backend.name}</div>
+        <div className="text-sm font-medium text-ink truncate">{backend.name}</div>
         <div className="text-xs mono text-quiet truncate">{backend.url}</div>
       </div>
-      <div className="flex items-center gap-1 shrink-0">
-        <Button size="sm" variant="secondary" disabled={testing} onClick={onTest}>
+      <div className="flex items-center gap-1 shrink-0 flex-nowrap">
+        <Button size="sm" variant="secondary" disabled={testing} onClick={onTest} className="shrink-0">
           {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5" />}
           测试
         </Button>

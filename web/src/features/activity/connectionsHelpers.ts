@@ -15,6 +15,14 @@ export const FILTER_CHIPS: { id: ConnFilterChip; label: string }[] = [
   { id: 'udp', label: 'UDP' },
 ];
 
+export const CONN_PERSIST = {
+  queryKey: 'glash-search-connections',
+  viewKey: 'glash-activity-conn-view',
+  chipKey: 'glash-activity-conn-chip',
+  viewModes: ['active', 'closed'] as readonly ConnViewMode[],
+  chipIds: FILTER_CHIPS.map((c) => c.id) as readonly ConnFilterChip[],
+};
+
 export function classifyConnection(c: ConnectionItem): 'proxy' | 'direct' | 'reject' {
   const exit = (c.chains?.[0] || '').toUpperCase();
   if (exit === 'DIRECT') return 'direct';

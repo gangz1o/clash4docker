@@ -40,9 +40,11 @@ export function ChainEditorDrawer({
   const [catalog, setCatalog] = useState<ProfileNodeCatalogEntry[]>([]);
   const [busy, setBusy] = useState(false);
 
+  const entryGroups = useMemo(() => groups.filter((g) => g.name !== 'GLOBAL'), [groups]);
+
   // Keep defaults in a ref so parent list refreshes never wipe in-progress edits while drawer is open.
   const defaultsRef = useRef({ group: '', firstNode: '' });
-  defaultsRef.current = { group: groups[0]?.name ?? '', firstNode: nodes[0]?.name ?? '' };
+  defaultsRef.current = { group: entryGroups[0]?.name ?? '', firstNode: nodes[0]?.name ?? '' };
 
   useEffect(() => {
     if (!open) return;
@@ -79,13 +81,13 @@ export function ChainEditorDrawer({
   }, [nodes, editing?.name]);
 
   const entryExistingOptions = useMemo<SelectOptionItem[]>(() => {
-    const groupOpts: SelectOptionItem[] = groups.map((g) => ({
+    const groupOpts: SelectOptionItem[] = entryGroups.map((g) => ({
       value: g.name,
       label: g.name,
       group: '策略组（推荐，自动容灾）',
     }));
     return [...groupOpts, ...hopNodeOptions];
-  }, [groups, hopNodeOptions]);
+  }, [entryGroups, hopNodeOptions]);
 
   const profileOptions = useMemo<SelectOptionItem[]>(
     () =>
@@ -156,19 +158,19 @@ export function ChainEditorDrawer({
       title={editing ? `编辑链路：${editing.name}` : '新增链式代理'}
       onClose={onClose}
       footer={
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="w-full flex items-center justify-between gap-2 flex-nowrap">
+          <div className="shrink-0">
             {editing ? (
-              <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>
-                <Trash2 className="w-3.5 h-3.5" />
+              <Button size="sm" variant="danger" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" disabled={busy} onClick={() => void handleDelete()}>
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 删除
               </Button>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
-            <Button size="sm" variant="primary" type="submit" form="chain-editor-form" disabled={busy}>
-              <Save className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={onClose}>取消</Button>
+            <Button size="sm" variant="primary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" type="submit" form="chain-editor-form" disabled={busy}>
+              <Save className="w-3.5 h-3.5 shrink-0" />
               {busy ? '保存中...' : '保存'}
             </Button>
           </div>

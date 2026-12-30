@@ -1,0 +1,31 @@
+{
+  "name": "Glash",
+  "slug": "glash",
+  "identifier": "dev.glash.desktop",
+  "version": "3.9.0",
+  "copyright": "Copyright © 2026 gangz1o",
+  "publisher": "gangz1o",
+  "license": "MIT",
+  "icon": "assets/app.png",
+  "main": ".",
+  "out": "dist",
+  "macos": {
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  },
+  "windows": {
+    "displayName": "Glash",
+    "installDirName": "Glash"
+  },
+  "linux": {
+    "maintainer": "gangz1o <glash@gangz1o.dev>",
+    "comment": "All-in-One Mihomo Proxy Desktop Client",
+    "categories": ["Network", "Utility"],
+    "command": "glash",
+    "formats": ["deb", "rpm", "appimage"]
+  }
+}

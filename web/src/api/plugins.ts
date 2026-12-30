@@ -160,9 +160,10 @@ export const pluginsApi = {
       u(`api/glash/plugins/installed/${encodeURIComponent(pluginId)}/view`),
     ),
 
-  getLogs: (pluginId: string, limit = 120) =>
+  getLogs: (pluginId: string, limit = 120, signal?: AbortSignal) =>
     apiRequest<{ items: PluginLogEntry[] }>(
       u(`api/glash/plugins/installed/${encodeURIComponent(pluginId)}/logs?limit=${limit}`),
+      { signal },
     ),
 
   clearLogs: (pluginId: string) =>

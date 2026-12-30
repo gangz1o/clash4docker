@@ -1,6 +1,9 @@
 package config
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 type AppMode string
 
@@ -103,7 +106,16 @@ type SnifferSettings struct {
 	SniffHTTP           bool     `yaml:"sniff_http" json:"sniffHttp"`
 	SniffTLS            bool     `yaml:"sniff_tls" json:"sniffTls"`
 	SniffQUIC           bool     `yaml:"sniff_quic" json:"sniffQuic"`
-	SkipDomain          []string `yaml:"skip_domain,omitempty" json:"skipDomain,omitempty"`
+	SkipDomain          []string `yaml:"skip_domain,omitempty" json:"skipDomain"`
+}
+
+func (s SnifferSettings) MarshalJSON() ([]byte, error) {
+	type alias SnifferSettings
+	out := alias(s)
+	if out.SkipDomain == nil {
+		out.SkipDomain = []string{}
+	}
+	return json.Marshal(out)
 }
 
 type SmartSettings struct {
@@ -115,7 +127,7 @@ type SmartSettings struct {
 
 type GeodataSettings struct {
 	AutoUpdateCron string    `yaml:"auto_update_cron,omitempty" json:"autoUpdateCron"`
-	LastUpdatedAt  time.Time `yaml:"last_updated_at,omitempty" json:"lastUpdatedAt,omitempty"`
+	LastUpdatedAt  time.Time `yaml:"last_updated_at,omitempty" json:"lastUpdatedAt,omitzero"`
 	GithubMirror   string    `yaml:"github_mirror,omitempty" json:"githubMirror,omitempty"`
 }
 
@@ -142,6 +154,7 @@ type NotifyEventConfig struct {
 	CoreCrash      bool `yaml:"core_crash" json:"coreCrash"`
 	SubFail        bool `yaml:"sub_fail" json:"subFail"`
 	AutoSwitch     bool `yaml:"auto_switch" json:"autoSwitch"`
+	WebDAVFail     bool `yaml:"webdav_fail" json:"webdavFail"`
 	SubExpireDays  int  `yaml:"sub_expire_days" json:"subExpireDays"`
 	TrafficPercent int  `yaml:"traffic_percent" json:"trafficPercent"`
 }
@@ -205,7 +218,7 @@ type Profile struct {
 	OverrideMode   string                `yaml:"override_mode,omitempty" json:"overrideMode,omitempty"` // global (default) | isolated | merged
 	WebPageURL     string                `yaml:"web_page_url,omitempty" json:"webPageUrl,omitempty"`
 	UpdateInterval int                   `yaml:"update_interval,omitempty" json:"updateInterval,omitempty"` // hours from Profile-Update-Interval
-	UpdatedAt      time.Time             `yaml:"updated_at,omitempty" json:"updatedAt,omitempty"`
+	UpdatedAt      time.Time             `yaml:"updated_at,omitempty" json:"updatedAt,omitzero"`
 	LastStatus     string                `yaml:"last_status,omitempty" json:"lastStatus,omitempty"`
 	LastError      string                `yaml:"last_error,omitempty" json:"lastError,omitempty"`
 	SizeBytes      int64                 `yaml:"size_bytes,omitempty" json:"sizeBytes,omitempty"`
@@ -272,4 +285,5 @@ type SnapshotState struct {
 	Settings         *Settings            `yaml:"settings,omitempty"`
 	Overrides        *Overrides           `yaml:"overrides,omitempty"`
 	ProfileOverrides map[string]Overrides `yaml:"profile_overrides,omitempty"`
+	Home             *HomeGatewayConfig   `yaml:"home,omitempty"`
 }

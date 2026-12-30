@@ -69,14 +69,15 @@ export function PluginsPage() {
       <PageHeader
         title="插件商店"
         actions={
-          <>
-            <Button size="sm" variant="secondary" onClick={() => setReposOpen(true)}>
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
+            <Button size="sm" variant="secondary" className="px-2.5 sm:px-3.5 shrink-0" onClick={() => setReposOpen(true)}>
               <Store className="w-3.5 h-3.5" />
               仓库管理
             </Button>
             <Button
               size="sm"
               variant="secondary"
+              className="px-2.5 sm:px-3.5 shrink-0"
               disabled={data.loadingMarket || data.loadingInstalled}
               onClick={() => {
                 void data.loadMarket(true);
@@ -88,13 +89,15 @@ export function PluginsPage() {
               />
               刷新索引
             </Button>
-          </>
+          </div>
         }
       />
 
       <SegmentedControl
         value={tab}
         onChange={setTab}
+        aria-label="插件视图切换"
+        className="max-w-full"
         options={[
           {
             value: 'market',

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/gangz1o/clash4docker/internal/compiler"
@@ -38,7 +37,7 @@ type CoreUpdateInfo struct {
 	UpdateAvailable     bool      `json:"updateAvailable"`
 	ReleaseURL          string    `json:"releaseUrl,omitempty"`
 	ReleaseNotes        string    `json:"releaseNotes,omitempty"`
-	PublishedAt         time.Time `json:"publishedAt,omitempty"`
+	PublishedAt         time.Time `json:"publishedAt,omitzero"`
 	AssetName           string    `json:"assetName,omitempty"`
 	AssetSize           int64     `json:"assetSize,omitempty"`
 	Platform            string    `json:"platform"`
@@ -46,7 +45,7 @@ type CoreUpdateInfo struct {
 	Source              string    `json:"source"` // "bundled" | "managed"
 	CanUpgrade          bool      `json:"canUpgrade"`
 	UpgradeBlocked      string    `json:"upgradeBlocked,omitempty"`
-	CheckedAt           time.Time `json:"checkedAt"`
+	CheckedAt           time.Time `json:"checkedAt,omitzero"`
 	CheckSource         string    `json:"checkSource,omitempty"`
 }
 
@@ -218,6 +217,9 @@ func (s *Service) buildCoreUpdateInfo(ctx context.Context, rel mihomo.ReleaseInf
 		platformSupported = len(mihomo.SmartAssetPrefixes(runtime.GOOS, runtime.GOARCH)) > 0
 	}
 	switch {
+	case currentManagedBy() == managedByAndroid:
+		canUpgrade = false
+		blocked = "Android 端受系统安全策略 (W^X) 限制，Mihomo 内核随 APK 打包分发，请通过上方应用更新升级 APK"
 	case s.store.IsReadOnly():
 		canUpgrade = false
 		blocked = "只读挂载模式下不可在线替换内核"
@@ -278,6 +280,9 @@ func (s *Service) CheckCoreUpdate(ctx context.Context, force bool) (CoreUpdateIn
 // UpgradeCore downloads & verifies the new core outside applyMu, then acquires applyMu
 // briefly only for the atomic binary swap and supervisor restart.
 func (s *Service) UpgradeCore(ctx context.Context) (CoreUpgradeResult, error) {
+	if currentManagedBy() == managedByAndroid {
+		return CoreUpgradeResult{}, errors.New("Android 端 Mihomo 内核随 APK 打包分发，请通过应用更新升级 APK")
+	}
 	if s.store.IsReadOnly() {
 		return CoreUpgradeResult{}, errors.New("只读挂载模式下无法在线更新 Mihomo 内核")
 	}
@@ -586,10 +591,6 @@ func (s *Service) syncSmartModelStreaming(ctx context.Context) error {
 	} else {
 		return err
 	}
-}
-
-func isTextFileBusy(err error) bool {
-	return errors.Is(err, syscall.ETXTBSY) || errors.Is(err, syscall.EBUSY)
 }
 
 func copyExecutableToDir(srcPath, destDir string) (string, error) {

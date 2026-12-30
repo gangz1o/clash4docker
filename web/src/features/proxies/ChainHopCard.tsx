@@ -111,12 +111,14 @@ export const ChainHopCard = memo(function ChainHopCard({
 
   return (
     <div className="p-3.5 rounded-card bg-well space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-ink">{meta.title}</span>
-        <span className="text-xs text-quiet">{meta.subtitle}</span>
+      <div className="flex items-center justify-between gap-2 flex-nowrap">
+        <span className="text-sm font-semibold text-ink whitespace-nowrap shrink-0">{meta.title}</span>
+        <span className="text-xs text-quiet truncate">{meta.subtitle}</span>
       </div>
 
-      <SegmentedControl options={modeOptions} value={hop.mode} onChange={switchMode} soft />
+      <div className="max-w-full overflow-x-auto no-scrollbar">
+        <SegmentedControl options={modeOptions} value={hop.mode} onChange={switchMode} soft className="proxies-view-tabs shrink-0" />
+      </div>
 
       {hop.mode === 'existing' ? (
         <Select
@@ -185,24 +187,24 @@ export const ChainHopCard = memo(function ChainHopCard({
             }}
             placeholder="粘贴单条节点链接或 WireGuard 配置..."
           />
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 flex-nowrap">
             <div className="min-w-0 flex-1">
               {uriPreview ? (
-                <div className="flex items-center gap-1.5 text-xs text-st-ok-tx">
+                <div className="flex items-center gap-1.5 text-xs text-st-ok-tx min-w-0">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                  <Badge variant="tag" size="xs" tone={protocolBadgeTone(uriPreview.type)}>
+                  <Badge variant="tag" size="xs" tone={protocolBadgeTone(uriPreview.type)} className="shrink-0 whitespace-nowrap">
                     {protocolLabel(uriPreview.type)}
                   </Badge>
                   <span className="truncate">{uriPreview.name} ({uriPreview.server}:{uriPreview.port})</span>
                 </div>
               ) : uriError ? (
-                <span className="text-xs text-st-err-tx">{uriError}</span>
+                <span className="text-xs text-st-err-tx break-words">{uriError}</span>
               ) : (
-                <span className="text-xs text-quiet">保存时自动解析</span>
+                <span className="text-xs text-quiet whitespace-nowrap">保存时自动解析</span>
               )}
             </div>
-            <Button size="sm" variant="secondary" disabled={!(hop.rawUri ?? '').trim() || parsingUri} onClick={() => void handleParseUri()}>
-              <Sparkles className="w-3.5 h-3.5" />
+            <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" disabled={!(hop.rawUri ?? '').trim() || parsingUri} onClick={() => void handleParseUri()}>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
               {parsingUri ? '识别中...' : '检查'}
             </Button>
           </div>

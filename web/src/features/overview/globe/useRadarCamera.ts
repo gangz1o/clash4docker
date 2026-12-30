@@ -3,6 +3,7 @@ import { normalizeYaw, shortestAngleDelta } from '@/features/overview/globe/glob
 import type { RadarViewMode, RouteRadarModel } from '@/features/overview/globe/routeTypes';
 
 const DEG = Math.PI / 180;
+const TAP_SLOP_PX = 8;
 const clampPitch = (p: number) => Math.max(-1.02, Math.min(1.02, p));
 
 export function defaultCameraFor(model: RouteRadarModel): { yaw: number; pitch: number } {
@@ -22,6 +23,7 @@ export interface CameraState {
   targetPitch: number | null;
   dragging: boolean;
   touchPending: boolean;
+  touchMoved: boolean;
   touchStartX: number;
   touchStartY: number;
   lastX: number;
@@ -29,18 +31,32 @@ export interface CameraState {
   idleUntil: number;
 }
 
+export function isCameraMoving(cam: CameraState): boolean {
+  return (
+    cam.dragging ||
+    cam.targetYaw !== null ||
+    Math.abs(cam.vy) > 0.0001 ||
+    Math.abs(cam.vp) > 0.0001
+  );
+}
+
 export function stepCamera3D(
   cam: CameraState,
+  dtSec: number,
   now: number,
   reduced: boolean,
   hasPointer: boolean,
   hasActiveRoute: boolean,
+  allowAutoSpin = true,
 ) {
+  const scale = Math.min(Math.max(dtSec, 0.001), 0.05) * 60;
+
   if (cam.targetYaw !== null && cam.targetPitch !== null) {
     const dy = shortestAngleDelta(cam.yaw, cam.targetYaw);
     const dp = cam.targetPitch - cam.pitch;
-    cam.yaw = normalizeYaw(cam.yaw + dy * (reduced ? 1 : 0.11));
-    cam.pitch = clampPitch(cam.pitch + dp * (reduced ? 1 : 0.11));
+    const factor = reduced ? 1 : 1 - Math.pow(1 - 0.11, scale);
+    cam.yaw = normalizeYaw(cam.yaw + dy * factor);
+    cam.pitch = clampPitch(cam.pitch + dp * factor);
     if (Math.abs(dy) < 0.002 && Math.abs(dp) < 0.002) {
       cam.targetYaw = null;
       cam.targetPitch = null;
@@ -48,12 +64,14 @@ export function stepCamera3D(
     return;
   }
   if (cam.dragging) return;
-  cam.yaw = normalizeYaw(cam.yaw + cam.vy);
-  cam.pitch = clampPitch(cam.pitch + cam.vp);
-  cam.vy *= 0.92;
-  cam.vp *= 0.9;
-  if (!reduced && now > cam.idleUntil && !hasPointer && !hasActiveRoute) {
-    cam.yaw = normalizeYaw(cam.yaw + 0.0017);
+  cam.yaw = normalizeYaw(cam.yaw + cam.vy * scale);
+  cam.pitch = clampPitch(cam.pitch + cam.vp * scale);
+  cam.vy *= Math.pow(0.92, scale);
+  cam.vp *= Math.pow(0.9, scale);
+  if (Math.abs(cam.vy) < 0.0001) cam.vy = 0;
+  if (Math.abs(cam.vp) < 0.0001) cam.vp = 0;
+  if (allowAutoSpin && !reduced && now > cam.idleUntil && !hasPointer && !hasActiveRoute) {
+    cam.yaw = normalizeYaw(cam.yaw + 0.0017 * scale);
   }
 }
 
@@ -61,13 +79,15 @@ export function useRadarCamera(
   mode: RadarViewMode,
   model: RouteRadarModel,
   pointerRef: React.MutableRefObject<{ x: number; y: number } | null>,
+  touchTapPendingRef: React.MutableRefObject<boolean>,
   triggerDraw: () => void,
 ) {
   const initCam = defaultCameraFor(model);
   const camRef = useRef<CameraState>({
     yaw: initCam.yaw, pitch: initCam.pitch, vy: 0, vp: 0,
     targetYaw: null, targetPitch: null,
-    dragging: false, touchPending: false, touchStartX: 0, touchStartY: 0,
+    dragging: false, touchPending: false, touchMoved: false,
+    touchStartX: 0, touchStartY: 0,
     lastX: 0, lastY: 0, idleUntil: 0,
   });
   const [draggingUI, setDraggingUI] = useState(false);
@@ -86,20 +106,29 @@ export function useRadarCamera(
   );
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (mode !== '3d') return;
     const cam = camRef.current;
+    if (e.pointerType === 'touch') {
+      cam.touchStartX = e.clientX;
+      cam.touchStartY = e.clientY;
+      cam.touchMoved = false;
+      if (mode === '3d') {
+        cam.targetYaw = null;
+        cam.targetPitch = null;
+        cam.vy = 0;
+        cam.vp = 0;
+        cam.lastX = e.clientX;
+        cam.lastY = e.clientY;
+        cam.touchPending = true;
+      }
+      return;
+    }
+    if (mode !== '3d') return;
     cam.targetYaw = null;
     cam.targetPitch = null;
     cam.vy = 0;
     cam.vp = 0;
     cam.lastX = e.clientX;
     cam.lastY = e.clientY;
-    if (e.pointerType === 'touch') {
-      cam.touchPending = true;
-      cam.touchStartX = e.clientX;
-      cam.touchStartY = e.clientY;
-      return;
-    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -110,29 +139,45 @@ export function useRadarCamera(
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    pointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     const cam = camRef.current;
-    if (mode !== '3d') { triggerDraw(); return; }
-    if (cam.touchPending) {
+    if (e.pointerType === 'touch') {
       const adx = Math.abs(e.clientX - cam.touchStartX);
       const ady = Math.abs(e.clientY - cam.touchStartY);
-      if (ady > 8 && ady >= adx) { cam.touchPending = false; return; }
-      if (adx > 8 && adx > ady * 1.2) {
-        cam.touchPending = false;
-        cam.dragging = true;
-        setDraggingUI(true);
-      } else {
-        return;
+      if (Math.hypot(adx, ady) >= TAP_SLOP_PX) cam.touchMoved = true;
+      if (mode !== '3d') return;
+      if (cam.touchPending) {
+        if (ady > TAP_SLOP_PX && ady >= adx) { cam.touchPending = false; return; }
+        if (adx > TAP_SLOP_PX && adx > ady * 1.2) {
+          cam.touchPending = false;
+          cam.dragging = true;
+          pointerRef.current = null;
+          setDraggingUI(true);
+        } else {
+          return;
+        }
       }
+      if (!cam.dragging) return;
+      const dx = e.clientX - cam.lastX;
+      cam.lastX = e.clientX;
+      cam.lastY = e.clientY;
+      const stepYaw = -dx * 0.0068;
+      cam.yaw = normalizeYaw(cam.yaw + stepYaw);
+      cam.vy = stepYaw * 0.45;
+      cam.vp = 0;
+      cam.idleUntil = performance.now() + 4500;
+      triggerDraw();
+      return;
     }
-    if (!cam.dragging) { triggerDraw(); return; }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    pointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    if (mode !== '3d' || !cam.dragging) { triggerDraw(); return; }
     const dx = e.clientX - cam.lastX;
     const dy = e.clientY - cam.lastY;
     cam.lastX = e.clientX;
     cam.lastY = e.clientY;
     const stepYaw = -dx * 0.0068;
-    const stepPitch = e.pointerType === 'touch' ? 0 : dy * 0.0056;
+    const stepPitch = dy * 0.0056;
     cam.yaw = normalizeYaw(cam.yaw + stepYaw);
     cam.pitch = clampPitch(cam.pitch + stepPitch);
     cam.vy = stepYaw * 0.45;
@@ -141,12 +186,31 @@ export function useRadarCamera(
     triggerDraw();
   };
 
-  const endDrag = () => {
+  const endDrag = (e?: React.PointerEvent<HTMLCanvasElement>) => {
     const cam = camRef.current;
+    const wasDragging = cam.dragging;
     cam.touchPending = false;
-    if (!cam.dragging) return;
-    cam.dragging = false;
-    setDraggingUI(false);
+    if (wasDragging) {
+      cam.dragging = false;
+      setDraggingUI(false);
+    }
+
+    if (e?.pointerType === 'touch') {
+      const dist = Math.hypot(e.clientX - cam.touchStartX, e.clientY - cam.touchStartY);
+      const isTap = e.type === 'pointerup' && !wasDragging && !cam.touchMoved && dist < TAP_SLOP_PX;
+      if (isTap) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        pointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+        touchTapPendingRef.current = true;
+      } else {
+        pointerRef.current = null;
+        touchTapPendingRef.current = false;
+      }
+      triggerDraw();
+      return;
+    }
+
+    if (wasDragging) triggerDraw();
   };
 
   const onDoubleClick = () => {

@@ -5,6 +5,7 @@
 @import "./tabs.css";
 @import "./overlays.css";
 @import "./shell.css";
+@import "./liquid-glass.css";
 @import "./rail-controls.css";
 @import "./proxies.css";
 @import "./overview.css";
@@ -163,6 +164,16 @@
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
+  }
+
+  .mobile-list-card {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
+  }
+
+  .log-entry-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 40px;
   }
 
   /* Borderless keyboard shortcut badge */

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gangz1o/clash4docker/internal/audit"
@@ -25,6 +26,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/netutil"
 	"github.com/gangz1o/clash4docker/internal/notify"
 	"github.com/gangz1o/clash4docker/internal/plugins"
+	"github.com/gangz1o/clash4docker/internal/relay"
 	"github.com/gangz1o/clash4docker/internal/rulesets"
 	"github.com/gangz1o/clash4docker/internal/scheduler"
 	"github.com/gangz1o/clash4docker/internal/selfupdate"
@@ -53,6 +55,7 @@ type Options struct {
 	SymlinkGeodata         bool
 	EnsureDNSListen        string
 	LifecycleHook          string
+	UpdateDownloadDir      string
 }
 
 type Overview struct {
@@ -119,18 +122,42 @@ type BackupBundle struct {
 	ProxyIcons       map[string]string           `json:"proxyIcons,omitempty"`
 	Devices          []config.DeviceAlias        `json:"devices,omitempty"`
 	AutoSwitch       *config.AutoSwitchConfig    `json:"autoSwitch,omitempty"`
+	Home             *config.HomeGatewayConfig   `json:"home,omitempty"`
 	Plugins          *plugins.BackupState        `json:"plugins,omitempty"`
 }
 
+// LiteStatus is a zero-diagnostics, zero-full-clone runtime snapshot for hot-path callers
+// (Android TUN proxy resolver, Android /info polling, Desktop tray/menu-bar monitor).
+type LiteStatus struct {
+	AppMode       config.AppMode `json:"appMode"`
+	Initialized   bool           `json:"initialized"`
+	Running       bool           `json:"running"`
+	PID           int            `json:"pid"`
+	ActiveProfile string         `json:"activeProfile,omitempty"`
+	MixedPort     int            `json:"mixedPort"`
+	SocksPort     int            `json:"socksPort"`
+	HTTPPort      int            `json:"httpPort"`
+	ControlAddr   string         `json:"controlAddr"`
+	ControlSecret string         `json:"controlSecret,omitempty"`
+	BindAddress   string         `json:"bindAddress,omitempty"`
+	HasCore       bool           `json:"hasCore"`
+	CoreVersion   string         `json:"coreVersion,omitempty"`
+	LastError     string         `json:"lastError,omitempty"`
+	HasAuth       bool           `json:"hasAuth,omitempty"`
+	AuthUser      string         `json:"-"`
+	AuthPass      string         `json:"-"`
+}
+
 type cachedRuntimeMeta struct {
-	stamp     config.FileStamp
-	valid     bool
-	hasConfig bool
-	ports     EffectivePorts
-	summary   compiler.RuntimeSummary
-	authUser  string
-	authPass  string
-	hasAuth   bool
+	stamp       config.FileStamp
+	valid       bool
+	hasConfig   bool
+	ports       EffectivePorts
+	bindAddress string
+	summary     compiler.RuntimeSummary
+	authUser    string
+	authPass    string
+	hasAuth     bool
 }
 
 type Service struct {
@@ -146,6 +173,7 @@ type Service struct {
 	telemetry      *telemetry.Tracker
 	notifier       *notify.Dispatcher
 	plugins        *plugins.Manager
+	relayMgr       *relay.Manager
 	audit          *audit.Logger
 	internalCtl    string
 	internalSecret string
@@ -186,8 +214,20 @@ type Service struct {
 	appReleaseCache  *selfupdate.ReleaseInfo
 	appCheckedAt     time.Time
 	onRequestRestart func(targetBin string)
+	onOpenInstaller  func(filePath string) error
+
+	webdavSyncMu         sync.Mutex
+	webdavMu             sync.Mutex
+	webdavDebounceTimer  *time.Timer
+	webdavDebounceReason string
+	webdavClosed         bool
 
 	lifecycleMu sync.Mutex
+
+	baseCtx       context.Context
+	baseCancel    context.CancelFunc
+	powerSave     atomic.Bool
+	unregPressure func()
 }
 
 func NewService(opts Options, appVersion string) (*Service, error) {
@@ -220,6 +260,7 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 	} else if store.HasState() || legacyEnv.SubURL != "" || store.HasRuntimeConfig() {
 		initialMode = config.AppModeManaged
 	}
+	baseCtx, baseCancel := context.WithCancel(context.Background())
 	svc := &Service{
 		opts:           opts,
 		store:          store,
@@ -236,6 +277,8 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		version:        appVersion,
 		activeBin:      activeBin,
 		inflight:       map[string]bool{},
+		baseCtx:        baseCtx,
+		baseCancel:     baseCancel,
 	}
 	if st, err := store.LoadSettings(); err == nil && st.Geodata.GithubMirror != "" {
 		svc.ruleBrowser.SetGithubMirror(st.Geodata.GithubMirror)
@@ -255,6 +298,7 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		InternalCtl:    opts.InternalCtl,
 		InternalSecret: internalSecret,
 		SafePaths:      legacyEnv.SafePaths,
+		BaseContext:    baseCtx,
 		OnEvent: func(level, msg string) {
 			switch level {
 			case "error":
@@ -279,7 +323,7 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 			return st.Notify
 		},
 		func() string {
-			if svc.supervisor.Status().Running {
+			if svc.supervisor.IsRunning() {
 				return svc.localHTTPProxyURL()
 			}
 			return ""
@@ -288,6 +332,7 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 			auditLog.Warn("notify", msg)
 		},
 	)
+	svc.notifier.SetBaseContext(baseCtx)
 
 	svc.autoSwitch = autoswitch.NewEngine(store, svc.supervisor, svc.prober, auditLog)
 	svc.autoSwitch.SetOnSwitch(func(policyName, group, fromNode, toNode, reason string) {
@@ -339,6 +384,16 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 	)
 
 	svc.telemetry = telemetry.NewTracker(stateDir, svc.supervisor)
+	svc.relayMgr = relay.NewManager(func(level, msg string) {
+		switch level {
+		case "error":
+			auditLog.Error("home", msg)
+		case "warn":
+			auditLog.Warn("home", msg)
+		default:
+			auditLog.Info("home", msg)
+		}
+	})
 	svc.plugins = plugins.NewManager(stateDir, store.IsReadOnly(), &pluginHostBridge{svc: svc})
 	svc.notifier.SetPluginBroadcaster(
 		func(ctx context.Context, excludePluginID string, evt notify.Event) {
@@ -354,16 +409,81 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 	)
 
 	// Register memory-pressure relief hook to drop non-critical caches and idle sockets before OOM.
-	memguard.RegisterPressureHook(func() {
+	svc.unregPressure = memguard.RegisterPressureHook(func() {
 		svc.store.PurgeMemoryCache()
 		svc.ruleInspector.PurgeCache()
 		svc.ruleBrowser.PurgeCache()
 		svc.prober.PurgeCache()
 		svc.plugins.PurgeCache()
+		svc.telemetry.PurgeCache()
 		netutil.CloseIdleConnections()
 	})
 
 	return svc, nil
+}
+
+// SetPowerSaveMode pauses or resumes periodic background polling/streaming loops
+// (telemetry /traffic + /connections, autoswitch timer) for mobile Doze/screen-off or laptop sleep.
+func (s *Service) SetPowerSaveMode(paused bool) {
+	s.powerSave.Store(paused)
+	if s.telemetry != nil {
+		s.telemetry.SetPaused(paused)
+	}
+	if s.autoSwitch != nil {
+		s.autoSwitch.SetPaused(paused)
+	}
+}
+
+// IsPowerSaveMode reports whether background power-save pause is currently active.
+func (s *Service) IsPowerSaveMode() bool {
+	return s.powerSave.Load()
+}
+
+// GetLiteStatus returns a lightweight runtime status snapshot without diagnostics probing
+// or deep-cloning Settings / Profiles slices.
+func (s *Service) GetLiteStatus() LiteStatus {
+	readOnly := s.store.IsReadOnly()
+	initialized := readOnly
+	if !readOnly {
+		if initFlag, err := s.store.LoadSettingsInitialized(); err == nil {
+			initialized = initFlag
+		}
+	}
+
+	st := s.supervisor.QuickStatus()
+	meta := s.getRuntimeMeta()
+	ports := meta.ports
+	if !meta.hasConfig {
+		ports = EffectivePorts{HTTP: 7890, Socks: 7891, Mixed: 7892}
+	}
+
+	binPath := s.supervisor.BinaryPath()
+	hasCore := false
+	if strings.TrimSpace(binPath) != "" {
+		if info, err := os.Stat(binPath); err == nil && !info.IsDir() {
+			hasCore = true
+		}
+	}
+
+	return LiteStatus{
+		AppMode:       s.AppMode(),
+		Initialized:   initialized,
+		Running:       st.Running,
+		PID:           st.PID,
+		ActiveProfile: s.store.LoadActiveProfileName(),
+		MixedPort:     ports.Mixed,
+		SocksPort:     ports.Socks,
+		HTTPPort:      ports.HTTP,
+		ControlAddr:   s.internalCtl,
+		ControlSecret: s.internalSecret,
+		BindAddress:   meta.bindAddress,
+		HasCore:       hasCore,
+		CoreVersion:   st.Version,
+		LastError:     st.LastError,
+		HasAuth:       meta.hasAuth,
+		AuthUser:      meta.authUser,
+		AuthPass:      meta.authPass,
+	}
 }
 
 func (s *Service) Store() *config.Store           { return s.store }
@@ -491,6 +611,7 @@ func (s *Service) bootstrapFromState(ctx context.Context) error {
 	s.scheduler.Start()
 	s.autoSwitch.Start()
 	s.telemetry.Start()
+	s.syncRelayManager()
 	go s.checkSubscriptionAlerts()
 	return nil
 }
@@ -596,8 +717,14 @@ func (s *Service) bootstrapLegacySubscription(ctx context.Context, profileID str
 		if err := s.supervisor.Start(ctx); err == nil {
 			s.audit.Warn("bootstrap", "直连不可用，已先用现有本地配置启动，后台尝试走本地代理更新订阅")
 			go func() {
-				time.Sleep(2 * time.Second)
-				bgCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				timer := time.NewTimer(2 * time.Second)
+				defer timer.Stop()
+				select {
+				case <-s.baseCtx.Done():
+					return
+				case <-timer.C:
+				}
+				bgCtx, cancel := context.WithTimeout(s.baseCtx, 2*time.Minute)
 				defer cancel()
 				_ = s.RefreshProfile(bgCtx, profileID, config.ProxyStrategyLocal)
 			}()
@@ -619,10 +746,23 @@ func (s *Service) bootstrapLegacySubscription(ctx context.Context, profileID str
 }
 
 func (s *Service) Shutdown() {
+	if s.baseCancel != nil {
+		s.baseCancel()
+	}
+	if s.unregPressure != nil {
+		s.unregPressure()
+	}
+	s.stopWebDAVWorker()
+	if s.relayMgr != nil {
+		s.relayMgr.Stop()
+	}
 	s.telemetry.Stop()
 	s.autoSwitch.Stop()
 	s.scheduler.Stop()
 	_ = s.supervisor.Stop()
+	if s.prober != nil {
+		s.prober.PurgeCache()
+	}
 	s.runLifecycleHook("down")
 }
 
@@ -859,6 +999,7 @@ func (s *Service) SetProxyIcon(name, icon string) (map[string]string, error) {
 	if err := s.store.SaveProxyIcons(icons); err != nil {
 		return nil, err
 	}
+	s.notifyWebDAVConfigChanged("proxy-icon")
 	return icons, nil
 }
 
@@ -952,14 +1093,15 @@ func (s *Service) refreshRuntimeMetaFromParsed(parsed compiler.RuntimeMeta) cach
 	}
 
 	meta := cachedRuntimeMeta{
-		stamp:     s.store.RuntimeConfigStamp(),
-		valid:     true,
-		hasConfig: true,
-		ports:     ports,
-		summary:   parsed.Summary,
-		authUser:  parsed.AuthUser,
-		authPass:  parsed.AuthPass,
-		hasAuth:   parsed.HasAuth,
+		stamp:       s.store.RuntimeConfigStamp(),
+		valid:       true,
+		hasConfig:   true,
+		ports:       ports,
+		bindAddress: parsed.BindAddress,
+		summary:     parsed.Summary,
+		authUser:    parsed.AuthUser,
+		authPass:    parsed.AuthPass,
+		hasAuth:     parsed.HasAuth,
 	}
 	s.metaMu.Lock()
 	s.rtMeta = meta
@@ -1020,16 +1162,30 @@ func (s *Service) syncScheduler() {
 	if s.plugins != nil {
 		extraJobs = append(extraJobs, s.plugins.ExportCronJobs()...)
 	}
+	if wdCfg, err := s.store.LoadWebDAV(); err == nil && wdCfg.Enabled && strings.TrimSpace(wdCfg.URL) != "" {
+		if syncCron := strings.TrimSpace(wdCfg.AutoSyncCron); syncCron != "" {
+			extraJobs = append(extraJobs, scheduler.CronJob{
+				Cron: syncCron,
+				Fn:   s.runScheduledWebDAVSync,
+			})
+		}
+		if bakCron := strings.TrimSpace(wdCfg.AutoBackupCron); bakCron != "" {
+			extraJobs = append(extraJobs, scheduler.CronJob{
+				Cron: bakCron,
+				Fn:   s.runScheduledWebDAVBackup,
+			})
+		}
+	}
 	s.scheduler.Sync(
 		profiles.Items,
 		settings.Geodata.AutoUpdateCron,
 		func(profileID string) {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(s.baseCtx, 3*time.Minute)
 			defer cancel()
 			_ = s.RefreshProfile(ctx, profileID, "")
 		},
 		func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			ctx, cancel := context.WithTimeout(s.baseCtx, 5*time.Minute)
 			defer cancel()
 			_ = s.UpdateGeodata(ctx)
 		},

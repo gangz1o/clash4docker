@@ -52,11 +52,11 @@ export const LogEntryRow = memo(function LogEntryRow({
   );
 
   return (
-    <div className="group px-3 py-1.5 rounded-md flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-2.5 hover:bg-well-hover/70 transition-colors">
-      <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <span className="text-quiet shrink-0">{time}</span>
-          <Badge variant="tag" size="xs" tone={tone}>
+    <div className="log-entry-row group px-3 py-1.5 rounded-md flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-2.5 hover:bg-well-hover/70 transition-colors">
+      <div className="flex items-center justify-between sm:justify-start gap-2 shrink-0 min-w-0">
+        <div className="flex items-center gap-2 flex-nowrap min-w-0">
+          <span className="text-quiet shrink-0 whitespace-nowrap tabular">{time}</span>
+          <Badge variant="tag" size="xs" tone={tone} className="shrink-0">
             {tag}
           </Badge>
         </div>
@@ -65,7 +65,7 @@ export const LogEntryRow = memo(function LogEntryRow({
           variant="ghost"
           aria-label={copyLabel}
           onClick={handleCopy}
-          className="sm:hidden h-6 w-6"
+          className="sm:hidden h-6 w-6 shrink-0"
         >
           {icon}
         </Button>

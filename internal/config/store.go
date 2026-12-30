@@ -67,6 +67,12 @@ type Store struct {
 	autoSwitchCached bool
 	autoSwitchStamp  FileStamp
 	autoSwitchCache  AutoSwitchConfig
+	homeCached       bool
+	homeStamp        FileStamp
+	homeCache        HomeGatewayConfig
+	webdavCached     bool
+	webdavStamp      FileStamp
+	webdavCache      WebDAVConfig
 	iconsCached      bool
 	iconsStamp       FileStamp
 	iconsCache       map[string]string
@@ -143,12 +149,16 @@ func (s *Store) Init() error {
 	return nil
 }
 
-// PurgeMemoryCache drops optional in-memory caches (e.g. cached config.yaml bytes)
-// under container memory pressure while leaving disk state untouched.
+// PurgeMemoryCache drops optional in-memory caches (e.g. cached config.yaml bytes,
+// overrides/scripts, and autoswitch score caches) under memory pressure while leaving disk state untouched.
 func (s *Store) PurgeMemoryCache() {
 	s.mu.Lock()
 	s.runtimeCached = false
 	s.runtimeCache = nil
+	s.overridesCached = false
+	s.overridesCache = Overrides{}
+	s.autoSwitchCached = false
+	s.autoSwitchCache = AutoSwitchConfig{}
 	s.profOvCache = map[string]Overrides{}
 	s.profOvStamps = map[string]FileStamp{}
 	s.mu.Unlock()
@@ -164,6 +174,8 @@ func (s *Store) InvalidateCache() {
 	s.profOvCache = map[string]Overrides{}
 	s.profOvStamps = map[string]FileStamp{}
 	s.autoSwitchCached = false
+	s.homeCached = false
+	s.webdavCached = false
 	s.iconsCached = false
 	s.devicesCached = false
 	s.runtimeCached = false
@@ -320,6 +332,40 @@ func (s *Store) SaveSettings(settings Settings) error {
 	return nil
 }
 
+// LoadActiveProfileName returns the active profile's display name without deep-cloning ProfilesState.
+func (s *Store) LoadActiveProfileName() string {
+	path := filepath.Join(s.stateDir, "profiles.yaml")
+	stamp := statFileStamp(path)
+
+	s.mu.RLock()
+	if s.profilesCached && s.profilesStamp == stamp {
+		activeID := s.profilesCache.ActiveID
+		name := ""
+		if activeID != "" {
+			for i := range s.profilesCache.Items {
+				if s.profilesCache.Items[i].ID == activeID {
+					name = s.profilesCache.Items[i].Name
+					break
+				}
+			}
+		}
+		s.mu.RUnlock()
+		return name
+	}
+	s.mu.RUnlock()
+
+	ps, err := s.LoadProfiles()
+	if err != nil || ps.ActiveID == "" {
+		return ""
+	}
+	for i := range ps.Items {
+		if ps.Items[i].ID == ps.ActiveID {
+			return ps.Items[i].Name
+		}
+	}
+	return ""
+}
+
 func (s *Store) LoadProfiles() (ProfilesState, error) {
 	path := filepath.Join(s.stateDir, "profiles.yaml")
 	stamp := statFileStamp(path)
@@ -409,6 +455,24 @@ func (s *Store) WriteProfileContent(id string, content []byte) error {
 		return err
 	}
 	return WriteFileAtomic(path, content, 0o600)
+}
+
+// RemoveProfileYAML removes only the profile's raw YAML file (<id>.yaml),
+// leaving per-profile overrides (<id>.overrides.yaml) untouched.
+func (s *Store) RemoveProfileYAML(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.readOnly {
+		return errors.New("configuration directory is read-only")
+	}
+	path, err := s.ProfileContentPath(id)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func (s *Store) DeleteProfileContent(id string) error {
@@ -948,6 +1012,12 @@ func normalizeOverrides(out *Overrides) {
 	}
 	if out.Chains == nil {
 		out.Chains = []ProxyChain{}
+	} else {
+		for i := range out.Chains {
+			if out.Chains[i].AddToGroups == nil {
+				out.Chains[i].AddToGroups = []string{}
+			}
+		}
 	}
 }
 

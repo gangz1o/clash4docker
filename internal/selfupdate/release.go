@@ -50,7 +50,7 @@ type ReleaseInfo struct {
 	TagName              string    `json:"tagName"`
 	HTMLURL              string    `json:"htmlUrl"`
 	Body                 string    `json:"body,omitempty"`
-	PublishedAt          time.Time `json:"publishedAt,omitempty"`
+	PublishedAt          time.Time `json:"publishedAt,omitzero"`
 	AssetName            string    `json:"assetName,omitempty"`
 	DownloadURL          string    `json:"downloadUrl,omitempty"`
 	AssetSize            int64     `json:"assetSize,omitempty"`
@@ -81,14 +81,24 @@ func EffectiveRepo() string {
 	return DefaultRepo
 }
 
-// NormalizeVersion normalizes strings like "3.2.0", "v3.2.0", or "glashd v3.2.0 (linux/amd64)" to "v3.2.0".
+// NormalizeVersion normalizes strings like "3.2.0", "v3.2.0", "3.8.0-desktop", "3.8.0-android",
+// or "glashd v3.2.0 (linux/amd64)" to "v3.2.0" (stripping platform flavor tags while preserving
+// real semver prerelease suffixes such as "-rc.1" or "-beta.2").
 func NormalizeVersion(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
 	if m := semverExtractRe.FindStringSubmatch(trimmed); len(m) >= 2 {
-		return "v" + m[1]
+		v := m[1]
+		lower := strings.ToLower(v)
+		for _, suffix := range []string{"-desktop", "-android"} {
+			if strings.HasSuffix(lower, suffix) {
+				v = v[:len(v)-len(suffix)]
+				break
+			}
+		}
+		return "v" + v
 	}
 	return trimmed
 }
@@ -139,26 +149,44 @@ func AssetCandidates(goos, goarch, tag string) []string {
 	return out
 }
 
-// CheckLatestRelease checks GitHub Releases for repo with API -> redirect -> mirror fallback.
+// CheckLatestRelease checks GitHub Releases for repo with API -> redirect -> mirror fallback
+// targeting standalone server glashd binaries.
 func CheckLatestRelease(ctx context.Context, client *http.Client, repo, goos, goarch, githubMirror string) (ReleaseInfo, error) {
+	return CheckLatestReleaseForTarget(ctx, client, repo, TargetServer, goos, goarch, githubMirror)
+}
+
+// CheckLatestReleaseForTarget checks GitHub Releases and matches the appropriate release asset
+// for server (glashd), desktop client (.dmg/.exe/.zip/.AppImage/.deb), or Android client (.apk).
+func CheckLatestReleaseForTarget(
+	ctx context.Context,
+	client *http.Client,
+	repo string,
+	target TargetKind,
+	goos string,
+	goarch string,
+	githubMirror string,
+) (ReleaseInfo, error) {
 	if strings.TrimSpace(repo) == "" {
 		repo = EffectiveRepo()
+	}
+	if target == "" {
+		target = TargetServer
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 
-	info, apiErr := checkReleaseViaAPI(ctx, client, repo, goos, goarch)
+	info, apiErr := checkReleaseViaAPI(ctx, client, repo, target, goos, goarch)
 	if apiErr == nil {
 		return info, nil
 	}
 
 	webLatest := fmt.Sprintf("%s/%s/releases/latest", strings.TrimRight(githubWebBaseURL, "/"), repo)
-	if fb, fbErr := checkReleaseViaRedirect(ctx, client, repo, webLatest, goos, goarch, "github-redirect"); fbErr == nil {
+	if fb, fbErr := checkReleaseViaRedirect(ctx, client, repo, webLatest, target, goos, goarch, "github-redirect"); fbErr == nil {
 		return fb, nil
 	} else {
 		if mirrored := netutil.ApplyGithubMirror(webLatest, githubMirror); mirrored != webLatest {
-			if mInfo, mErr := checkReleaseViaRedirect(ctx, client, repo, mirrored, goos, goarch, "github-mirror"); mErr == nil {
+			if mInfo, mErr := checkReleaseViaRedirect(ctx, client, repo, mirrored, target, goos, goarch, "github-mirror"); mErr == nil {
 				return mInfo, nil
 			}
 		}
@@ -166,7 +194,7 @@ func CheckLatestRelease(ctx context.Context, client *http.Client, repo, goos, go
 	}
 }
 
-func checkReleaseViaAPI(ctx context.Context, client *http.Client, repo, goos, goarch string) (ReleaseInfo, error) {
+func checkReleaseViaAPI(ctx context.Context, client *http.Client, repo string, target TargetKind, goos, goarch string) (ReleaseInfo, error) {
 	endpoint := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(githubAPIBaseURL, "/"), repo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
@@ -212,27 +240,21 @@ func checkReleaseViaAPI(ctx context.Context, client *http.Client, repo, goos, go
 		}
 	}
 
-	candidates := AssetCandidates(goos, goarch, tag)
-	for _, want := range candidates {
-		for _, asset := range payload.Assets {
-			if asset.Name == want && asset.BrowserDownloadURL != "" {
-				info.AssetName = asset.Name
-				info.DownloadURL = asset.BrowserDownloadURL
-				info.AssetSize = asset.Size
-				if strings.HasPrefix(strings.ToLower(asset.Digest), "sha256:") {
-					digest := strings.ToLower(strings.TrimSpace(asset.Digest[len("sha256:"):]))
-					if sha256HexRe.MatchString(digest) {
-						info.SHA256 = digest
-					}
-				}
-				return info, nil
+	if matched, ok := matchReleaseAsset(payload.Assets, target, goos, goarch, tag); ok {
+		info.AssetName = matched.Name
+		info.DownloadURL = matched.BrowserDownloadURL
+		info.AssetSize = matched.Size
+		if strings.HasPrefix(strings.ToLower(matched.Digest), "sha256:") {
+			digest := strings.ToLower(strings.TrimSpace(matched.Digest[len("sha256:"):]))
+			if sha256HexRe.MatchString(digest) {
+				info.SHA256 = digest
 			}
 		}
 	}
 	return info, nil
 }
 
-func checkReleaseViaRedirect(ctx context.Context, client *http.Client, repo, targetURL, goos, goarch, source string) (ReleaseInfo, error) {
+func checkReleaseViaRedirect(ctx context.Context, client *http.Client, repo, targetURL string, target TargetKind, goos, goarch, source string) (ReleaseInfo, error) {
 	noRedirectClient := *client
 	noRedirectClient.CheckRedirect = func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -271,9 +293,11 @@ func checkReleaseViaRedirect(ctx context.Context, client *http.Client, repo, tar
 		ChecksumsURL: dlBase + "/checksums.txt",
 		CheckSource:  source,
 	}
-	if candidates := AssetCandidates(goos, goarch, rawTag); len(candidates) > 0 {
-		info.AssetName = candidates[0]
-		info.DownloadURL = dlBase + "/" + candidates[0]
+	if target == TargetServer {
+		if candidates := AssetCandidates(goos, goarch, rawTag); len(candidates) > 0 {
+			info.AssetName = candidates[0]
+			info.DownloadURL = dlBase + "/" + candidates[0]
+		}
 	}
 	return info, nil
 }

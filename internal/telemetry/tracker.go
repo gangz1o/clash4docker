@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ const (
 	idleSampleInterval     = 30 * time.Second
 	idleQuietThreshold     = 15 * time.Second
 	flushInterval          = 60 * time.Second
+	tightFlushInterval     = 5 * time.Minute
 	maxHourlySlots         = 48
 	maxDailySlots          = 30
 	maxTrackedKeys         = 200
@@ -43,11 +45,11 @@ type EntityUsage struct {
 	Upload      int64     `json:"upload"`
 	Download    int64     `json:"download"`
 	Connections int64     `json:"connections"`
-	LastSeen    time.Time `json:"lastSeen"`
+	LastSeen    time.Time `json:"lastSeen,omitzero"`
 }
 
 type Snapshot struct {
-	UpdatedAt     time.Time       `json:"updatedAt"`
+	UpdatedAt     time.Time       `json:"updatedAt,omitzero"`
 	TotalUpload   int64           `json:"totalUpload"`
 	TotalDownload int64           `json:"totalDownload"`
 	Hourly        []TrafficBucket `json:"hourly"`
@@ -85,7 +87,7 @@ type supervisorAdapter struct {
 }
 
 func (a supervisorAdapter) IsRunning() bool {
-	return a.sup != nil && a.sup.Status().Running
+	return a.sup != nil && a.sup.IsRunning()
 }
 
 func (a supervisorAdapter) StreamConnectionsSlim(ctx context.Context, visit func(item *mihomo.SlimConnectionItem)) error {
@@ -103,9 +105,11 @@ func (a supervisorAdapter) TrafficEndpoint() (string, string) {
 // Tracker combines Mihomo's 1s /traffic stream (for accurate total & hourly/daily volume
 // including short-lived <5s connections) with adaptive /connections sampling (5s active,
 // 30s idle backoff) for per-client, per-proxy, and per-rule rankings.
+// When paused (power-save / mobile background) or when Mihomo is stopped, it parks with zero wakeups.
 type Tracker struct {
 	filePath string
 	provider connProvider
+	sup      *mihomo.Supervisor
 
 	mu              sync.Mutex
 	data            persistedData
@@ -121,14 +125,27 @@ type Tracker struct {
 	nowFunc         func() time.Time
 	trafficStreamUp atomic.Bool
 	lastTrafficNano atomic.Int64
-	loopMu          sync.Mutex
-	started         bool
-	stopCh          chan struct{}
-	stoppedCh       chan struct{}
+
+	paused      atomic.Bool
+	coreRunning atomic.Bool
+	coreDriven  atomic.Bool
+	wakeCh      chan struct{}
+
+	// Optional overrides for deterministic unit testing.
+	sampleIntervalOverride time.Duration
+	flushIntervalOverride  time.Duration
+
+	loopMu     sync.Mutex
+	started    bool
+	stopCh     chan struct{}
+	stoppedCh  chan struct{}
+	unsubState func()
 }
 
 func NewTracker(stateDir string, sup *mihomo.Supervisor) *Tracker {
-	return newTrackerWithProvider(stateDir, supervisorAdapter{sup: sup})
+	t := newTrackerWithProvider(stateDir, supervisorAdapter{sup: sup})
+	t.sup = sup
+	return t
 }
 
 func newTrackerWithProvider(stateDir string, provider connProvider) *Tracker {
@@ -137,6 +154,7 @@ func newTrackerWithProvider(stateDir string, provider connProvider) *Tracker {
 		seenConns: map[string]connWatermark{},
 		nowFunc:   func() time.Time { return time.Now() },
 		data:      newEmptyData(),
+		wakeCh:    make(chan struct{}, 1),
 	}
 	if stateDir != "" {
 		t.filePath = filepath.Join(stateDir, "telemetry.json")
@@ -161,6 +179,14 @@ func (t *Tracker) Start() {
 	if t.started {
 		return
 	}
+	if t.sup != nil && t.unsubState == nil {
+		// Register listener BEFORE sampling IsRunning() so no start/stop edge is ever missed.
+		t.unsubState = t.sup.AddStateListener(t.NotifyCoreState)
+		if !t.coreDriven.Load() {
+			t.coreRunning.Store(t.sup.IsRunning())
+			t.coreDriven.Store(true)
+		}
+	}
 	t.stopCh = make(chan struct{})
 	t.stoppedCh = make(chan struct{})
 	t.started = true
@@ -175,47 +201,176 @@ func (t *Tracker) Stop() {
 	}
 	stopCh := t.stopCh
 	stoppedCh := t.stoppedCh
+	unsub := t.unsubState
+	t.unsubState = nil
 	t.started = false
 	t.loopMu.Unlock()
 
+	if unsub != nil {
+		unsub()
+	}
 	close(stopCh)
 	<-stoppedCh
 	t.Flush()
 }
 
+// SetPaused pauses or resumes background /traffic streaming and /connections polling.
+// When paused (screen off / lock / sleep / mobile background), the call returns immediately
+// without blocking on disk fsync; Tracker.loop() closes the 1Hz /traffic stream, performs a
+// single async flush of any dirty telemetry, and parks with zero wakeups.
+func (t *Tracker) SetPaused(paused bool) {
+	if t.paused.Swap(paused) == paused {
+		return
+	}
+	t.signalWake()
+}
+
+// IsPaused reports whether background telemetry collection is currently paused.
+func (t *Tracker) IsPaused() bool {
+	return t.paused.Load()
+}
+
+// NotifyCoreState informs the tracker whether Mihomo is running so it can park with
+// zero wakeups while stopped and reclaim seenConns buckets immediately on core stop.
+func (t *Tracker) NotifyCoreState(running bool) {
+	wasDriven := t.coreDriven.Swap(true)
+	prev := t.coreRunning.Swap(running)
+	if !running {
+		t.ClearSeenConns()
+	}
+	if !wasDriven || prev != running {
+		t.signalWake()
+	}
+}
+
+// ClearSeenConns drops active connection watermarks and resets peak tracking to release map buckets.
+func (t *Tracker) ClearSeenConns() {
+	t.mu.Lock()
+	if len(t.seenConns) > 0 || t.seenConnsPeak > 0 {
+		t.seenConns = map[string]connWatermark{}
+		t.seenConnsPeak = 0
+	}
+	t.mu.Unlock()
+}
+
+// PurgeCache frees transient seen-connection tracking state under memory pressure.
+func (t *Tracker) PurgeCache() {
+	t.ClearSeenConns()
+}
+
+func (t *Tracker) signalWake() {
+	select {
+	case t.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+func (t *Tracker) isCoreRunning() bool {
+	if t.coreDriven.Load() {
+		return t.coreRunning.Load()
+	}
+	return t.provider != nil && t.provider.IsRunning()
+}
+
+func (t *Tracker) effectiveSampleInterval() time.Duration {
+	if t.sampleIntervalOverride > 0 {
+		return t.sampleIntervalOverride
+	}
+	if memguard.IsTightMemory() {
+		return tightSampleInterval
+	}
+	return sampleInterval
+}
+
+func (t *Tracker) effectiveFlushInterval() time.Duration {
+	if t.flushIntervalOverride > 0 {
+		return t.flushIntervalOverride
+	}
+	if memguard.IsTightMemory() || memguard.IsMobile() || runtime.GOOS == "android" {
+		return tightFlushInterval
+	}
+	return flushInterval
+}
+
 func (t *Tracker) loop(stopCh <-chan struct{}, stoppedCh chan<- struct{}) {
 	defer close(stoppedCh)
 
-	streamCtx, cancelStream := context.WithCancel(context.Background())
-	var streamWG sync.WaitGroup
-	streamWG.Add(1)
-	go func() {
-		defer streamWG.Done()
-		t.runTrafficStream(streamCtx)
-	}()
+	var (
+		streamCtx    context.Context
+		cancelStream context.CancelFunc
+		streamWG     sync.WaitGroup
+		sampleTicker *time.Ticker
+		flushTicker  *time.Ticker
+	)
 
-	interval := sampleInterval
-	if memguard.IsTightMemory() {
-		interval = tightSampleInterval
-	}
-	sampleTicker := time.NewTicker(interval)
-	flushTicker := time.NewTicker(flushInterval)
-	defer func() {
-		cancelStream()
+	stopActive := func() {
+		if cancelStream != nil {
+			cancelStream()
+			cancelStream = nil
+		}
 		streamWG.Wait()
-		sampleTicker.Stop()
-		flushTicker.Stop()
-	}()
+		streamCtx = nil
+		if sampleTicker != nil {
+			sampleTicker.Stop()
+			sampleTicker = nil
+		}
+		if flushTicker != nil {
+			flushTicker.Stop()
+			flushTicker = nil
+		}
+		t.trafficStreamUp.Store(false)
+	}
+	defer stopActive()
+
+	startActive := func() {
+		if sampleTicker != nil {
+			return
+		}
+		streamCtx, cancelStream = context.WithCancel(context.Background())
+		if t.provider != nil {
+			if baseURL, _ := t.provider.TrafficEndpoint(); baseURL != "" {
+				streamWG.Add(1)
+				go func(ctx context.Context) {
+					defer streamWG.Done()
+					t.runTrafficStream(ctx)
+				}(streamCtx)
+			}
+		}
+		sampleTicker = time.NewTicker(t.effectiveSampleInterval())
+		flushTicker = time.NewTicker(t.effectiveFlushInterval())
+	}
 
 	for {
+		if t.paused.Load() || !t.isCoreRunning() {
+			wasActive := sampleTicker != nil
+			stopActive()
+			if wasActive || t.paused.Load() {
+				t.Flush()
+			}
+			// Zero-timer park: zero CPU wakeups while paused or while Mihomo is stopped.
+			select {
+			case <-stopCh:
+				return
+			case <-t.wakeCh:
+				continue
+			}
+		}
+
+		startActive()
+
 		select {
 		case <-stopCh:
 			return
+		case <-t.wakeCh:
+			continue
 		case <-sampleTicker.C:
+			if t.paused.Load() || !t.isCoreRunning() {
+				continue
+			}
 			if t.shouldSkipIdleSample() {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+			ctx, cancel := context.WithTimeout(streamCtx, 4*time.Second)
 			t.SampleOnce(ctx)
 			cancel()
 		case <-flushTicker.C:
@@ -253,17 +408,12 @@ func (t *Tracker) runTrafficStream(ctx context.Context) {
 	}
 	client := &http.Client{Transport: netutil.LoopbackTransport()}
 	for {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || t.paused.Load() || !t.isCoreRunning() {
 			return
 		}
 		if !t.provider.IsRunning() {
 			t.trafficStreamUp.Store(false)
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(3 * time.Second):
-				continue
-			}
+			return
 		}
 		baseURL, secret := t.provider.TrafficEndpoint()
 		if baseURL == "" {
@@ -411,6 +561,7 @@ func (t *Tracker) RecordTrafficDelta(up, down int64) {
 // without allocating a full connection slice or per-sample activeIDs map.
 func (t *Tracker) SampleOnce(ctx context.Context) {
 	if t.provider == nil || !t.provider.IsRunning() {
+		t.ClearSeenConns()
 		return
 	}
 	now := t.nowFunc()

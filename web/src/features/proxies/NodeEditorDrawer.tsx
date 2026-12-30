@@ -46,7 +46,7 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
       setInitialGroups(memberOf);
     } else {
       setYamlText(NODE_PROTOCOL_TEMPLATES.vless);
-      const init = groups.slice(0, 1).map((g) => g.name);
+      const init = groups.filter((g) => g.name !== 'GLOBAL').slice(0, 1).map((g) => g.name);
       setSelectedGroups(init);
       setInitialGroups(init);
     }
@@ -176,25 +176,25 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
       title={editing ? `编辑节点：${editing.name}` : '新增节点'}
       onClose={onClose}
       footer={
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+        <div className="w-full flex items-center justify-between gap-2 flex-nowrap overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
             {editing ? (
-              <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>
-                <Trash2 className="w-3.5 h-3.5" />
+              <Button size="sm" variant="danger" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" disabled={busy} onClick={() => void handleDelete()}>
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 删除
               </Button>
             ) : null}
             {editing?.customized ? (
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void handleReset()}>
-                <RotateCcw className="w-3.5 h-3.5" />
+              <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" disabled={busy} onClick={() => void handleReset()}>
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 恢复默认
               </Button>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
-            <Button size="sm" variant="primary" type="submit" form="node-editor-form" disabled={busy}>
-              <Save className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={onClose}>取消</Button>
+            <Button size="sm" variant="primary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" type="submit" form="node-editor-form" disabled={busy}>
+              <Save className="w-3.5 h-3.5 shrink-0" />
               {busy ? '保存中...' : '保存'}
             </Button>
           </div>
@@ -222,9 +222,9 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
             </Field>
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-ink-2">协议模板</div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
                 {Object.entries(NODE_PROTOCOL_TEMPLATES).map(([key, tpl]) => (
-                  <PillChip key={key} tone="ink" active={yamlText === tpl} onClick={() => void applyTemplate(tpl)}>
+                  <PillChip key={key} tone="ink" className="shrink-0" active={yamlText === tpl} onClick={() => void applyTemplate(tpl)}>
                     {key.toUpperCase()}
                   </PillChip>
                 ))}

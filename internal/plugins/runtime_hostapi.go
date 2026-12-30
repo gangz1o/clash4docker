@@ -93,6 +93,17 @@ func bindCryptoAndHelpers(vm *goja.Runtime, ctxObj *goja.Object) {
 
 func (r *Runtime) bindStorageAPI(vm *goja.Runtime, ctxObj *goja.Object, pluginID, hookName string) func() error {
 	kvData, _ := r.store.LoadKV(pluginID)
+	if kvData == nil {
+		kvData = map[string]any{}
+	}
+	keySizes := make(map[string]int, len(kvData))
+	totalBytes := 2 // JSON "{}"
+	for k, v := range kvData {
+		sz := estimateKVEntryBytes(k, v)
+		keySizes[k] = sz
+		totalBytes += sz
+	}
+
 	dirty := false
 	storageObj := vm.NewObject()
 	_ = storageObj.Set("get", func(key string) any {
@@ -107,15 +118,32 @@ func (r *Runtime) bindStorageAPI(vm *goja.Runtime, ctxObj *goja.Object, pluginID
 			return
 		}
 		if val == nil {
+			if prevSz, existed := keySizes[key]; existed {
+				totalBytes -= prevSz
+				delete(keySizes, key)
+			}
 			delete(kvData, key)
-		} else {
-			kvData[key] = normalizeForJSON(val)
+			dirty = true
+			return
 		}
+		normalized, valBytes := normalizeForJSONWithSize(val)
+		entrySize := len(key) + valBytes + 6 // quotes, colon, comma overhead
+		projected := totalBytes - keySizes[key] + entrySize
+		if projected > MaxKVBytes {
+			panic(vm.NewGoError(fmt.Errorf("插件持久化存储体积超出上限（最大 %d KB）", MaxKVBytes/1024)))
+		}
+		kvData[key] = normalized
+		keySizes[key] = entrySize
+		totalBytes = projected
 		dirty = true
 	})
 	_ = storageObj.Set("delete", func(key string) {
 		if hookName == "view" {
 			return
+		}
+		if prevSz, existed := keySizes[key]; existed {
+			totalBytes -= prevSz
+			delete(keySizes, key)
 		}
 		delete(kvData, key)
 		dirty = true
@@ -134,6 +162,14 @@ func (r *Runtime) bindStorageAPI(vm *goja.Runtime, ctxObj *goja.Object, pluginID
 		}
 		return r.store.SaveKV(pluginID, kvData)
 	}
+}
+
+func estimateKVEntryBytes(key string, val any) int {
+	raw, err := json.Marshal(val)
+	if err != nil {
+		return len(key) + len(fmt.Sprint(val)) + 6
+	}
+	return len(key) + len(raw) + 6
 }
 
 func (r *Runtime) bindRuntimeBridgeAPIs(vm *goja.Runtime, ctxObj *goja.Object, runCtx context.Context, inst InstalledPlugin, hookName string) {
@@ -291,16 +327,18 @@ func formatLogStrings(entries []LogEntry) []string {
 	return out
 }
 
-func normalizeForJSON(v any) any {
+func normalizeForJSONWithSize(v any) (any, int) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return fmt.Sprint(v)
+		s := fmt.Sprint(v)
+		return s, len(s) + 2
 	}
 	var out any
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return fmt.Sprint(v)
+		s := fmt.Sprint(v)
+		return s, len(s) + 2
 	}
-	return out
+	return out, len(raw)
 }
 
 func toInt64(v any) (int64, bool) {

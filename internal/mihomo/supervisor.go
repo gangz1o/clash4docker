@@ -3,18 +3,12 @@ package mihomo
 import (
 	"bytes"
 	"context"
-	"fmt"
-	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
-
-	"github.com/gangz1o/clash4docker/internal/memguard"
 )
 
 const (
@@ -38,7 +32,7 @@ type Status struct {
 	PID               int       `json:"pid"`
 	Version           string    `json:"version"`
 	Variant           string    `json:"variant,omitempty"`
-	StartedAt         time.Time `json:"startedAt,omitempty"`
+	StartedAt         time.Time `json:"startedAt,omitzero"`
 	LastError         string    `json:"lastError,omitempty"`
 	RestartCount      int       `json:"restartCount"`
 	ManualStopped     bool      `json:"manualStopped"`
@@ -57,9 +51,16 @@ type SupervisorConfig struct {
 	StartTimeout   time.Duration // Optional readiness timeout override (default 25s or GLASH_START_TIMEOUT)
 	DisableAutoRun bool          // Optional override for deterministic unit tests
 	Backoffs       []time.Duration
+	BaseContext    context.Context // Optional parent context cancelled on Service.Shutdown()
 	OnEvent        func(level, message string)
 	OnStarted      func(ctx context.Context, reason string)
 	OnCrash        func(reason string, paused bool, recentStderr []string)
+	OnStateChange  func(running bool)
+}
+
+type stateListenerEntry struct {
+	id uint64
+	fn func(running bool)
 }
 
 type Supervisor struct {
@@ -75,12 +76,15 @@ type Supervisor struct {
 	stopping bool
 	doneCh   chan struct{}
 
-	manualStopped     bool
-	restartCount      int
-	autoRestartPaused bool
-	crashTimes        []time.Time
-	autoCancel        context.CancelFunc
-	stderr            *stderrRing
+	manualStopped        bool
+	restartCount         int
+	autoRestartPaused    bool
+	crashTimes           []time.Time
+	autoCancel           context.CancelFunc
+	stderr               *stderrRing
+	nextListenerID       uint64
+	stateListeners       []stateListenerEntry
+	lastNotifiedRunning  bool
 }
 
 func NewSupervisor(cfg SupervisorConfig) *Supervisor {
@@ -95,6 +99,70 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 }
 
 func (s *Supervisor) Client() *Client { return s.client }
+
+// AddStateListener registers a lightweight callback invoked whenever Mihomo transitions
+// between running (controller ready) and stopped. Returns an idempotent unregister func.
+func (s *Supervisor) AddStateListener(fn func(running bool)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	s.mu.Lock()
+	s.nextListenerID++
+	id := s.nextListenerID
+	s.stateListeners = append(s.stateListeners, stateListenerEntry{id: id, fn: fn})
+	s.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			for i, entry := range s.stateListeners {
+				if entry.id == id {
+					copy(s.stateListeners[i:], s.stateListeners[i+1:])
+					s.stateListeners[len(s.stateListeners)-1] = stateListenerEntry{}
+					s.stateListeners = s.stateListeners[:len(s.stateListeners)-1]
+					break
+				}
+			}
+			s.mu.Unlock()
+		})
+	}
+}
+
+func (s *Supervisor) collectStateCallbacksLocked(running bool) []func(bool) {
+	if s.lastNotifiedRunning == running {
+		return nil
+	}
+	s.lastNotifiedRunning = running
+	total := len(s.stateListeners)
+	if s.cfg.OnStateChange != nil {
+		total++
+	}
+	if total == 0 {
+		return nil
+	}
+	out := make([]func(bool), 0, total)
+	if s.cfg.OnStateChange != nil {
+		out = append(out, s.cfg.OnStateChange)
+	}
+	for _, entry := range s.stateListeners {
+		out = append(out, entry.fn)
+	}
+	return out
+}
+
+func dispatchStateCallbacks(cbs []func(bool), running bool) {
+	for _, fn := range cbs {
+		fn(running)
+	}
+}
+
+func (s *Supervisor) baseCtx() context.Context {
+	if s.cfg.BaseContext != nil {
+		return s.cfg.BaseContext
+	}
+	return context.Background()
+}
 
 func (s *Supervisor) SetHooks(
 	onStarted func(ctx context.Context, reason string),
@@ -123,6 +191,29 @@ func (s *Supervisor) SetKnownVersion(version string) {
 	defer s.mu.Unlock()
 	if version != "" {
 		s.version = version
+	}
+}
+
+// IsRunning reports whether Mihomo is currently running without allocating a RecentStderr copy.
+func (s *Supervisor) IsRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+// QuickStatus returns current runtime metadata without cloning the RecentStderr ring buffer.
+func (s *Supervisor) QuickStatus() Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return Status{
+		Running:           s.running,
+		PID:               s.pid,
+		Version:           s.version,
+		StartedAt:         s.started,
+		LastError:         s.lastErr,
+		RestartCount:      s.restartCount,
+		ManualStopped:     s.manualStopped,
+		AutoRestartPaused: s.autoRestartPaused,
 	}
 }
 
@@ -157,345 +248,40 @@ func (s *Supervisor) startTimeout() time.Duration {
 	return defaultStartTimeout
 }
 
-func (s *Supervisor) Start(ctx context.Context) error {
-	_, err := s.startInternal(ctx, "start", false)
-	return err
-}
-
-// startInternal launches Mihomo and waits until its internal controller responds.
-// watchHandled is true when the child exited on its own after watchProcess took ownership
-// (meaning watchProcess has already handled crash notification / auto-restart scheduling).
-func (s *Supervisor) startInternal(ctx context.Context, reason string, isAutoRestart bool) (bool, error) {
-	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
-		return false, nil
-	}
-	if !isAutoRestart && s.autoCancel != nil {
-		s.autoCancel()
-		s.autoCancel = nil
-	}
-	s.stopping = false
-	s.manualStopped = false
-	if !isAutoRestart {
-		s.autoRestartPaused = false
-		s.crashTimes = nil
-	}
-	s.stderr.Reset()
-
-	args := []string{
-		"-d", s.cfg.ConfigDir,
-		"-f", s.cfg.ConfigFile,
-		"-ext-ctl", s.cfg.InternalCtl,
-		"-secret", s.cfg.InternalSecret,
-	}
-	cmd := exec.Command(s.cfg.BinaryPath, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Stdout = io.MultiWriter(os.Stdout, s.stderr)
-	cmd.Stderr = io.MultiWriter(os.Stderr, s.stderr)
-	env := memguard.MihomoEnv(os.Environ())
-	if s.cfg.SafePaths != "" {
-		env = append(env, "SAFE_PATHS="+s.cfg.SafePaths)
-	}
-	cmd.Env = env
-
-	if err := cmd.Start(); err != nil {
-		s.lastErr = err.Error()
-		s.mu.Unlock()
-		return false, fmt.Errorf("启动 mihomo 失败: %w", err)
-	}
-
-	s.cmd = cmd
-	s.pid = cmd.Process.Pid
-	s.running = true
-	s.started = time.Now().UTC()
-	s.lastErr = ""
-	doneCh := make(chan struct{})
-	s.doneCh = doneCh
-
-	if s.cfg.PIDFile != "" {
-		_ = os.MkdirAll(filepath.Dir(s.cfg.PIDFile), 0o755)
-		_ = os.WriteFile(s.cfg.PIDFile, []byte(strconv.Itoa(s.pid)+"\n"), 0o644)
-	}
-	s.mu.Unlock()
-
-	go s.watchProcess(cmd, doneCh)
-
-	// Wait for Mihomo's internal controller to respond (default 25s, configurable via GLASH_START_TIMEOUT).
-	timeout := s.startTimeout()
-	waitCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	for {
-		info, err := s.client.Version(waitCtx)
-		if err == nil {
-			s.mu.Lock()
-			s.version = info.Version
-			pid := s.pid
-			onStarted := s.cfg.OnStarted
-			s.mu.Unlock()
-			s.emit("info", fmt.Sprintf("Mihomo 已启动 (PID %d, %s)", pid, info.Version))
-			if onStarted != nil {
-				go onStarted(context.Background(), reason)
-			}
-			return false, nil
-		}
-		select {
-		case <-doneCh:
-			s.mu.Lock()
-			errMsg := s.lastErr
-			tail := s.stderr.LastNonEmpty()
-			s.mu.Unlock()
-			if tail != "" && !strings.Contains(errMsg, tail) {
-				errMsg = strings.TrimSpace(errMsg + " | " + tail)
-			}
-			if errMsg == "" {
-				errMsg = "mihomo 进程在启动阶段退出"
-			}
-			return true, fmt.Errorf("%s", errMsg)
-		case <-waitCtx.Done():
-			// Reap the half-started child process so callers never observe a split-brain running state.
-			reaped := s.reapProcess(cmd, doneCh)
-			timeoutErr := fmt.Errorf("等待 Mihomo Controller 就绪超时 (%v): %w", timeout, err)
-			s.mu.Lock()
-			s.lastErr = timeoutErr.Error()
-			s.mu.Unlock()
-			return !reaped, timeoutErr
-		case <-time.After(250 * time.Millisecond):
+// shouldTeeMihomoStdio controls whether Mihomo's stdout/stderr are copied to glashd's
+// stdout/stderr in addition to the bounded in-memory s.stderr ring buffer.
+// Redirected log files (e.g. Merlin /tmp/glashd.log tmpfs) and managed router/mobile packages
+// stay silent unless GLASH_LOG_MIHOMO_STDIO=1 is explicitly set.
+func shouldTeeMihomoStdio() bool {
+	if raw := strings.TrimSpace(os.Getenv("GLASH_LOG_MIHOMO_STDIO")); raw != "" {
+		switch strings.ToLower(raw) {
+		case "1", "true", "yes", "on":
+			return true
+		case "0", "false", "no", "off":
+			return false
 		}
 	}
-}
-
-// reapProcess terminates and waits for a specific child process without marking manualStopped.
-// It returns true if this call took ownership of stopping cmd (so watchProcess suppressed auto-restart).
-func (s *Supervisor) reapProcess(cmd *exec.Cmd, doneCh chan struct{}) bool {
-	s.mu.Lock()
-	if s.cmd != cmd || cmd == nil || cmd.Process == nil {
-		s.mu.Unlock()
-		<-doneCh
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GLASH_MANAGED_BY"))) {
+	case "merlin-pkg", "openwrt-pkg", "android-apk":
 		return false
 	}
-	s.stopping = true
-	proc := cmd.Process
-	s.mu.Unlock()
-
-	signalProcessGroup(proc, syscall.SIGTERM)
-	select {
-	case <-doneCh:
-	case <-time.After(5 * time.Second):
-		signalProcessGroup(proc, syscall.SIGKILL)
-		<-doneCh
-	}
-
-	s.mu.Lock()
-	if s.cmd == cmd {
-		s.running = false
-		s.pid = 0
-		s.cmd = nil
-	}
-	s.stopping = false
-	s.mu.Unlock()
-	return true
-}
-
-func (s *Supervisor) watchProcess(cmd *exec.Cmd, doneCh chan struct{}) {
-	err := cmd.Wait()
-
-	s.mu.Lock()
-	wasStopping := s.stopping
-	uptime := time.Since(s.started)
-	if s.cmd == cmd {
-		s.running = false
-		s.pid = 0
-		s.cmd = nil
-		if err != nil && !wasStopping {
-			s.lastErr = err.Error()
-			if tail := s.stderr.LastNonEmpty(); tail != "" {
-				s.lastErr = fmt.Sprintf("%v (%s)", err, tail)
-			}
-		}
-		if s.cfg.PIDFile != "" {
-			_ = os.Remove(s.cfg.PIDFile)
-		}
-	}
-	disableAuto := s.cfg.DisableAutoRun
-	onCrash := s.cfg.OnCrash
-	recentStderr := s.stderr.Lines()
-	errText := s.lastErr
-	s.mu.Unlock()
-
-	// Close doneCh only after state cleanup completes under lock so Stop()/reapProcess()
-	// never race with watchProcess reading s.stopping or resetting s.running/s.cmd/s.pid.
-	close(doneCh)
-
-	if wasStopping {
-		return
-	}
-
-	reason := "Mihomo 进程意外退出"
+	info, err := os.Stdout.Stat()
 	if err != nil {
-		reason = fmt.Sprintf("Mihomo 异常退出: %v", err)
-		if errText != "" {
-			reason = "Mihomo 异常退出: " + errText
-		}
-		s.emit("error", reason)
-	} else {
-		s.emit("warn", reason)
+		return false
 	}
-
-	if disableAuto {
-		if onCrash != nil {
-			go onCrash(reason, false, recentStderr)
-		}
-		return
+	if info.Mode().IsRegular() {
+		return false
 	}
-
-	s.scheduleAutoRestart(reason, uptime, recentStderr, onCrash)
-}
-
-func (s *Supervisor) scheduleAutoRestart(
-	reason string,
-	uptime time.Duration,
-	recentStderr []string,
-	onCrash func(reason string, paused bool, recentStderr []string),
-) {
-	now := time.Now().UTC()
-
-	s.mu.Lock()
-	if s.stopping || s.manualStopped {
-		s.mu.Unlock()
-		return
+	if (info.Mode() & os.ModeCharDevice) != 0 {
+		return true
 	}
-	// Reset crash window if the process previously stayed healthy for a sustained period.
-	if uptime >= stableRunResetWindow {
-		s.crashTimes = nil
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
 	}
-	cutoff := now.Add(-crashWindowDuration)
-	kept := make([]time.Time, 0, len(s.crashTimes)+1)
-	for _, ts := range s.crashTimes {
-		if ts.After(cutoff) {
-			kept = append(kept, ts)
-		}
+	if _, err := os.Stat("/run/.containerenv"); err == nil {
+		return true
 	}
-	kept = append(kept, now)
-	s.crashTimes = kept
-
-	if len(kept) >= maxCrashesInWindow {
-		s.autoRestartPaused = true
-		s.mu.Unlock()
-		s.emit("error", fmt.Sprintf("Mihomo 在 %v 内连续异常退出 %d 次，已触发熔断暂停自动拉起", crashWindowDuration, len(kept)))
-		if onCrash != nil {
-			go onCrash(reason, true, recentStderr)
-		}
-		return
-	}
-
-	idx := len(kept) - 1
-	if idx >= len(s.cfg.Backoffs) {
-		idx = len(s.cfg.Backoffs) - 1
-	}
-	delay := s.cfg.Backoffs[idx]
-	if s.autoCancel != nil {
-		s.autoCancel()
-	}
-	autoCtx, cancel := context.WithCancel(context.Background())
-	s.autoCancel = cancel
-	attemptNo := len(kept)
-	s.mu.Unlock()
-
-	if onCrash != nil {
-		go onCrash(reason, false, recentStderr)
-	}
-	s.emit("warn", fmt.Sprintf("将在 %v 后自动拉起 Mihomo（第 %d/%d 次守护尝试）", delay, attemptNo, maxCrashesInWindow))
-
-	go func() {
-		timer := time.NewTimer(delay)
-		defer timer.Stop()
-		select {
-		case <-autoCtx.Done():
-			return
-		case <-timer.C:
-		}
-
-		s.mu.Lock()
-		if s.stopping || s.manualStopped || s.running {
-			s.mu.Unlock()
-			return
-		}
-		s.restartCount++
-		s.mu.Unlock()
-
-		startCtx, startCancel := context.WithTimeout(autoCtx, s.startTimeout()+5*time.Second)
-		defer startCancel()
-		watchHandled, err := s.startInternal(startCtx, "auto-restart", true)
-		if err != nil {
-			s.emit("error", fmt.Sprintf("Mihomo 自动拉起失败: %v", err))
-			if !watchHandled && autoCtx.Err() == nil {
-				s.scheduleAutoRestart(err.Error(), 0, s.stderr.Lines(), onCrash)
-			}
-		}
-	}()
-}
-
-func (s *Supervisor) Stop() error {
-	s.mu.Lock()
-	if s.autoCancel != nil {
-		s.autoCancel()
-		s.autoCancel = nil
-	}
-	s.manualStopped = true
-	if !s.running || s.cmd == nil || s.cmd.Process == nil {
-		s.mu.Unlock()
-		return nil
-	}
-	s.stopping = true
-	proc := s.cmd.Process
-	doneCh := s.doneCh
-	s.mu.Unlock()
-
-	signalProcessGroup(proc, syscall.SIGTERM)
-	select {
-	case <-doneCh:
-	case <-time.After(8 * time.Second):
-		signalProcessGroup(proc, syscall.SIGKILL)
-		<-doneCh
-	}
-	s.emit("info", "Mihomo 已停止")
-	return nil
-}
-
-func signalProcessGroup(proc *os.Process, sig syscall.Signal) {
-	if proc == nil {
-		return
-	}
-	if err := syscall.Kill(-proc.Pid, sig); err != nil {
-		_ = proc.Signal(sig)
-	}
-}
-
-func (s *Supervisor) Restart(ctx context.Context) error {
-	if err := s.Stop(); err != nil {
-		return err
-	}
-	_, err := s.startInternal(ctx, "restart", false)
-	return err
-}
-
-func (s *Supervisor) Reload(ctx context.Context) error {
-	if err := s.client.ReloadConfig(ctx, s.cfg.ConfigFile); err != nil {
-		return err
-	}
-	if info, err := s.client.Version(ctx); err == nil {
-		s.mu.Lock()
-		s.version = info.Version
-		s.mu.Unlock()
-	}
-	s.mu.Lock()
-	onStarted := s.cfg.OnStarted
-	s.mu.Unlock()
-	if onStarted != nil {
-		go onStarted(context.Background(), "reload")
-	}
-	return nil
+	return false
 }
 
 func (s *Supervisor) emit(level, msg string) {

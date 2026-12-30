@@ -1,5 +1,5 @@
 import { CloudDownload, Eye, Plus } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -9,6 +9,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { useToast } from '@/context/ToastContext';
 import { InstalledRuleSetsCard } from '@/features/rules/InstalledRuleSetsCard';
 import { RuleSetImportDrawer } from '@/features/rules/RuleSetImportDrawer';
+import { usePersistedSearch } from '@/hooks/usePersistedState';
 import type {
   RuleSetBinding,
   RuleSetBrowseResult,
@@ -39,7 +40,7 @@ export function RuleSetLibrary({
 }: RuleSetLibraryProps) {
   const { push } = useToast();
   const [source, setSource] = useState('curated');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistedSearch('glash-search-ruleset-library');
   const [result, setResult] = useState<RuleSetBrowseResult>({
     source: 'curated',
     synced: true,
@@ -58,21 +59,36 @@ export function RuleSetLibrary({
     editing: null,
   });
 
+  const ctrlRef = useRef<AbortController | null>(null);
+
   const loadCatalog = useCallback(
     async (src: string, q: string, refresh = false) => {
-      if (refresh) setSyncing(true);
-      else setLoading(true);
+      ctrlRef.current?.abort();
+      const ctrl = new AbortController();
+      ctrlRef.current = ctrl;
+      if (refresh) {
+        setSyncing(true);
+      } else {
+        setSyncing(false);
+        setLoading(true);
+      }
       try {
-        const res = await glashApi.browseRuleSets(src, q, refresh, 90);
+        const res = await glashApi.browseRuleSets(src, q, refresh, 90, ctrl.signal);
+        if (ctrl.signal.aborted) return;
         setResult(res);
         if (refresh) {
           push('ok', `已从 GitHub 同步 ${res.total} 条规则集索引`);
         }
       } catch (err) {
-        push('err', err instanceof Error ? err.message : '加载规则库失败');
+        if (!ctrl.signal.aborted) {
+          push('err', err instanceof Error ? err.message : '加载规则库失败');
+        }
       } finally {
-        setLoading(false);
-        setSyncing(false);
+        if (ctrlRef.current === ctrl) {
+          ctrlRef.current = null;
+          setLoading(false);
+          setSyncing(false);
+        }
       }
     },
     [push],
@@ -82,7 +98,11 @@ export function RuleSetLibrary({
     const timer = window.setTimeout(() => {
       void loadCatalog(source, query, false);
     }, 150);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      ctrlRef.current?.abort();
+      ctrlRef.current = null;
+    };
   }, [source, query, loadCatalog]);
 
   const installedUrls = new Set(installed.map((i) => i.url));
@@ -130,7 +150,7 @@ export function RuleSetLibrary({
             <SegmentedControl options={SOURCE_TABS} value={source} onChange={setSource} soft />
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
             <SearchInput
               compact
               value={query}
@@ -140,23 +160,28 @@ export function RuleSetLibrary({
               wrapperClassName="w-full sm:w-52"
             />
 
-            {source !== 'curated' ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={syncing}
-                onClick={() => void loadCatalog(source, query, true)}
-              >
-                <CloudDownload className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
-                {syncing ? '同步中...' : result.synced ? '刷新索引' : '同步全量索引'}
-              </Button>
-            ) : null}
+            {source !== 'curated' || !readOnly ? (
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar shrink-0">
+                {source !== 'curated' ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="shrink-0"
+                    disabled={syncing}
+                    onClick={() => void loadCatalog(source, query, true)}
+                  >
+                    <CloudDownload className={`w-3.5 h-3.5 ${syncing ? 'animate-pulse' : ''}`} />
+                    {syncing ? '同步中...' : result.synced ? '刷新索引' : '同步全量索引'}
+                  </Button>
+                ) : null}
 
-            {!readOnly ? (
-              <Button size="sm" variant="primary" onClick={() => setDrawer({ open: true, entry: null, editing: null })}>
-                <Plus className="w-3.5 h-3.5" />
-                自定义 URL
-              </Button>
+                {!readOnly ? (
+                  <Button size="sm" variant="primary" className="shrink-0" onClick={() => setDrawer({ open: true, entry: null, editing: null })}>
+                    <Plus className="w-3.5 h-3.5" />
+                    自定义 URL
+                  </Button>
+                ) : null}
+              </div>
             ) : null}
           </div>
         </div>
@@ -182,17 +207,17 @@ export function RuleSetLibrary({
                   key={item.id}
                   className="rounded-card bg-well hover:bg-well-hover/70 p-3.5 flex flex-col justify-between gap-3 transition-colors"
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-base font-medium text-ink break-all">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-base font-medium text-ink truncate min-w-0">
                         {item.title}
                       </span>
-                      {added ? <Badge variant="pill" size="xs" dot tone="ok">已引入</Badge> : null}
+                      {added ? <Badge variant="pill" size="xs" dot tone="ok" className="shrink-0">已引入</Badge> : null}
                     </div>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge variant="tag" size="xs" tone="mute">{item.category}</Badge>
-                      <Badge variant="tag" size="xs" tone="info">{item.format}</Badge>
-                      <Badge variant="tag" size="xs" tone="mute">{item.behavior}</Badge>
+                    <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+                      <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{item.category}</Badge>
+                      <Badge variant="tag" size="xs" tone="info" className="shrink-0">{item.format}</Badge>
+                      <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{item.behavior}</Badge>
                     </div>
                     {item.description ? (
                       <p className="text-xs text-ink-2 m-0 leading-relaxed">{item.description}</p>

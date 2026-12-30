@@ -50,11 +50,26 @@ func TestNormalizeAndCompareVersions(t *testing.T) {
 		{"v3.2.0", "v3.2.0"},
 		{"glashd v3.3.1 (linux/amd64)\n", "v3.3.1"},
 		{"glashd v3.4.0-rc.1 (linux/arm64)", "v3.4.0-rc.1"},
+		{"3.8.0-desktop", "v3.8.0"},
+		{"v3.8.0-android", "v3.8.0"},
 	}
 	for _, tc := range cases {
 		if got := NormalizeVersion(tc.raw); got != tc.want {
 			t.Errorf("NormalizeVersion(%q) = %q, want %q", tc.raw, got, tc.want)
 		}
+	}
+
+	if cmp, ok := CompareVersions("3.8.0-desktop", "v3.8.0"); !ok || cmp != 0 {
+		t.Fatalf("expected 3.8.0-desktop == v3.8.0, got (%d, %v)", cmp, ok)
+	}
+	if cmp, ok := CompareVersions("3.8.0-android", "v3.8.0"); !ok || cmp != 0 {
+		t.Fatalf("expected 3.8.0-android == v3.8.0, got (%d, %v)", cmp, ok)
+	}
+	if cmp, ok := CompareVersions("3.8.0-desktop", "v3.9.0"); !ok || cmp != -1 {
+		t.Fatalf("expected 3.8.0-desktop < v3.9.0, got (%d, %v)", cmp, ok)
+	}
+	if cmp, ok := CompareVersions("3.9.0-rc.1", "v3.9.0"); !ok || cmp != -1 {
+		t.Fatalf("expected real prerelease 3.9.0-rc.1 < v3.9.0, got (%d, %v)", cmp, ok)
 	}
 
 	if cmp, ok := CompareVersions("3.2.0", "v3.3.0"); !ok || cmp != -1 {
@@ -347,5 +362,99 @@ func TestTriggerWatchtower(t *testing.T) {
 
 	if err := TriggerWatchtower(context.Background(), srv.Client(), srv.URL, "wrong"); err == nil {
 		t.Fatal("expected error for 401 unauthorized Watchtower response")
+	}
+}
+
+func TestCheckLatestReleaseForDesktopAndAndroidAssets(t *testing.T) {
+	var srv *httptest.Server
+	assets := []map[string]any{
+		{"name": "checksums.txt", "browser_download_url": "https://example.com/checksums.txt", "size": 256},
+		{"name": "glashd-linux-amd64-v3.9.0.gz", "browser_download_url": "https://example.com/glashd-linux-amd64-v3.9.0.gz", "size": 1024},
+		{"name": "glashd-linux-arm64-v3.9.0.gz", "browser_download_url": "https://example.com/glashd-linux-arm64-v3.9.0.gz", "size": 1024},
+		{"name": "glash_3.9.0_aarch64_generic.apk", "browser_download_url": "https://example.com/openwrt.apk", "size": 2048},
+		{"name": "luci-app-glash_3.9.0_all.apk", "browser_download_url": "https://example.com/luci.apk", "size": 2048},
+		{"name": "glash-3.9.0-arm64.dmg", "browser_download_url": "https://example.com/mac-arm64.dmg", "size": 20000},
+		{"name": "glash-3.9.0-amd64.dmg", "browser_download_url": "https://example.com/mac-amd64.dmg", "size": 20000},
+		{"name": "glash-3.9.0-windows-amd64-portable.zip", "browser_download_url": "https://example.com/win-portable.zip", "size": 18000},
+		{"name": "Glash-3.9.0-windows-amd64-setup.exe", "browser_download_url": "https://example.com/win-setup.exe", "size": 19000},
+		{"name": "glash-3.9.0-linux-amd64.deb", "browser_download_url": "https://example.com/linux.deb", "size": 17000},
+		{"name": "Glash-3.9.0-linux-x86_64.AppImage", "browser_download_url": "https://example.com/linux.AppImage", "size": 21000},
+		{"name": "Glash-3.9.0-android-arm64-v8a-release.apk", "browser_download_url": "https://example.com/android-arm64.apk", "size": 25000},
+	}
+
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/gangz1o/clash4docker/releases/latest" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"tag_name":     "v3.9.0",
+				"html_url":     "https://github.com/gangz1o/clash4docker/releases/tag/v3.9.0",
+				"published_at": time.Now().UTC(),
+				"assets":       assets,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	restore := SetEndpointsForTest(srv.URL, srv.URL)
+	defer restore()
+
+	// macOS arm64 -> .dmg
+	mac, err := CheckLatestReleaseForTarget(context.Background(), srv.Client(), "gangz1o/clash4docker", TargetDesktop, "darwin", "arm64", "")
+	if err != nil || mac.AssetName != "glash-3.9.0-arm64.dmg" {
+		t.Fatalf("macOS desktop match failed: err=%v got=%+v", err, mac)
+	}
+
+	// Windows amd64 -> prefers .exe setup over portable .zip
+	win, err := CheckLatestReleaseForTarget(context.Background(), srv.Client(), "gangz1o/clash4docker", TargetDesktop, "windows", "amd64", "")
+	if err != nil || win.AssetName != "Glash-3.9.0-windows-amd64-setup.exe" {
+		t.Fatalf("Windows desktop match failed: err=%v got=%+v", err, win)
+	}
+
+	// Linux amd64 -> prefers .AppImage over .deb and ignores glashd-*.gz
+	lin, err := CheckLatestReleaseForTarget(context.Background(), srv.Client(), "gangz1o/clash4docker", TargetDesktop, "linux", "amd64", "")
+	if err != nil || lin.AssetName != "Glash-3.9.0-linux-x86_64.AppImage" {
+		t.Fatalf("Linux desktop match failed: err=%v got=%+v", err, lin)
+	}
+
+	// Android arm64 -> matches Android APK and strictly ignores OpenWrt .apk packages
+	and, err := CheckLatestReleaseForTarget(context.Background(), srv.Client(), "gangz1o/clash4docker", TargetAndroid, "linux", "arm64", "")
+	if err != nil || and.AssetName != "Glash-3.9.0-android-arm64-v8a-release.apk" {
+		t.Fatalf("Android APK match failed: err=%v got=%+v", err, and)
+	}
+
+	// When only OpenWrt .apk exists (no Android APK), Android match must stay empty!
+	assets = assets[:5]
+	andEmpty, err := CheckLatestReleaseForTarget(context.Background(), srv.Client(), "gangz1o/clash4docker", TargetAndroid, "linux", "arm64", "")
+	if err != nil || andEmpty.DownloadURL != "" {
+		t.Fatalf("expected empty Android downloadUrl when only OpenWrt .apk exists, err=%v got=%+v", err, andEmpty)
+	}
+}
+
+func TestDownloadAssetFileChecksum(t *testing.T) {
+	payload := []byte("fake-apk-binary-contents")
+	sum := sha256.Sum256(payload)
+	digest := hex.EncodeToString(sum[:])
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer srv.Close()
+
+	destDir := t.TempDir()
+	saved, err := DownloadAssetFile(context.Background(), srv.Client(), srv.URL+"/Glash.apk", digest, destDir, "Glash-3.9.0-android-arm64-v8a-release.apk")
+	if err != nil {
+		t.Fatalf("DownloadAssetFile valid failed: %v", err)
+	}
+	if filepath.Base(saved) != "Glash-3.9.0-android-arm64-v8a-release.apk" {
+		t.Fatalf("unexpected saved path: %s", saved)
+	}
+	raw, err := os.ReadFile(saved)
+	if err != nil || !bytes.Equal(raw, payload) {
+		t.Fatalf("saved content mismatch: err=%v", err)
+	}
+
+	if _, err := DownloadAssetFile(context.Background(), srv.Client(), srv.URL+"/Glash.apk", strings.Repeat("f", 64), destDir, "bad.apk"); err == nil {
+		t.Fatal("expected SHA256 mismatch error")
 	}
 }

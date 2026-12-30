@@ -123,19 +123,19 @@ export function AutoSwitchEditorDrawer({
       title={editing ? `编辑：${editing.name}` : '新建选路策略'}
       onClose={onClose}
       footer={
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div>
+        <div className="w-full flex items-center justify-between gap-2 flex-nowrap">
+          <div className="shrink-0">
             {editing ? (
-              <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>
-                <Trash2 className="w-3.5 h-3.5" />
+              <Button size="sm" variant="danger" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" disabled={busy} onClick={() => void handleDelete()}>
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 删除
               </Button>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
-            <Button size="sm" variant="primary" type="submit" form="autoswitch-form" disabled={!canSubmit}>
-              <Save className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={onClose}>取消</Button>
+            <Button size="sm" variant="primary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" type="submit" form="autoswitch-form" disabled={!canSubmit}>
+              <Save className="w-3.5 h-3.5 shrink-0" />
               {busy ? '保存中...' : '保存'}
             </Button>
           </div>
@@ -197,9 +197,9 @@ export function AutoSwitchEditorDrawer({
           {filterAnalysis.error ? (
             <div className="text-xs text-st-err-tx mt-1">正则错误：{filterAnalysis.error}</div>
           ) : null}
-          <div className="flex flex-wrap gap-1.5 mt-2">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap mt-2">
             {REGION_PRESETS.map((p) => (
-              <PillChip key={p.label} tone="brand" active={draft.nodeFilter === p.value} onClick={() => patch({ nodeFilter: p.value })}>
+              <PillChip key={p.label} tone="brand" className="shrink-0" active={draft.nodeFilter === p.value} onClick={() => patch({ nodeFilter: p.value })}>
                 {p.label}
               </PillChip>
             ))}

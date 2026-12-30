@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/gangz1o/clash4docker/internal/config"
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"gopkg.in/yaml.v3"
 )
 
@@ -350,6 +351,12 @@ rules:
 }
 
 func TestCompileMemoryAndPerformanceDefaults(t *testing.T) {
+	t.Setenv("GLASH_PROFILE", "server")
+	t.Setenv("GLASH_MOBILE", "")
+	t.Setenv("GLASH_LOW_MEMORY", "")
+	memguard.Init()
+	t.Cleanup(func() { memguard.Init() })
+
 	c := New()
 	baseYAML := `
 mixed-port: 7892
@@ -382,7 +389,19 @@ rules:
 		t.Fatalf("expected default find-process-mode=off when no PROCESS rules, got %v", parsed["find-process-mode"])
 	}
 	if parsed["keep-alive-idle"] != 15 || parsed["keep-alive-interval"] != 15 {
-		t.Fatalf("expected default keep-alive-idle/interval=15, got idle=%v interval=%v", parsed["keep-alive-idle"], parsed["keep-alive-interval"])
+		t.Fatalf("expected gateway default keep-alive-idle/interval=15, got idle=%v interval=%v", parsed["keep-alive-idle"], parsed["keep-alive-interval"])
+	}
+	// Scaffolded url-test group must include lazy: true.
+	groups, _ := parsed["proxy-groups"].([]any)
+	foundLazyScaffold := false
+	for _, g := range groups {
+		gm, _ := g.(map[string]any)
+		if gm["type"] == "url-test" && gm["lazy"] == true {
+			foundLazyScaffold = true
+		}
+	}
+	if !foundLazyScaffold {
+		t.Fatalf("expected scaffolded url-test group to have lazy=true, got %+v", groups)
 	}
 
 	// Explicit user overrides must be respected.
@@ -418,6 +437,127 @@ rules:
 	}
 	if _, exists := parsed3["find-process-mode"]; exists {
 		t.Fatalf("must not force find-process-mode=off when PROCESS-NAME rules exist, got %v", parsed3["find-process-mode"])
+	}
+}
+
+func TestCompileDesktopAndMobilePowerMemoryHardening(t *testing.T) {
+	c := New()
+	subYAML := `
+mixed-port: 7892
+geodata-loader: standard
+tcp-concurrent: true
+external-ui: ui
+external-ui-url: https://example.com/ui.zip
+geo-auto-update: true
+keep-alive-idle: 15
+keep-alive-interval: 15
+profile:
+  store-selected: true
+  store-fake-ip: true
+dns:
+  enable: true
+  prefer-h3: true
+  nameserver:
+    - 223.5.5.5
+proxies:
+  - name: "HK-01"
+    type: ss
+    server: 127.0.0.1
+    port: 8388
+    cipher: aes-256-gcm
+    password: pass
+proxy-groups:
+  - name: "Auto"
+    type: url-test
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    proxies:
+      - HK-01
+rule-providers:
+  fast_rules:
+    type: http
+    behavior: domain
+    url: https://example.com/rules.yaml
+    interval: 600
+rules:
+  - MATCH,Auto
+`
+	t.Cleanup(func() { memguard.Init() })
+
+	// 1. Desktop profile relaxes default keepalive to 300/60 when absent from subscription.
+	t.Setenv("GLASH_PROFILE", "desktop")
+	t.Setenv("GLASH_MOBILE", "")
+	t.Setenv("GLASH_LOW_MEMORY", "")
+	memguard.Init()
+
+	plainSub := "mixed-port: 7892\nproxies:\n  - name: HK\n    type: ss\n    server: 127.0.0.1\n    port: 8388\n    cipher: aes-256-gcm\n    password: p\nrules:\n  - MATCH,DIRECT\n"
+	outDesk, err := c.Compile(context.Background(), []byte(plainSub), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("desktop compile failed: %v", err)
+	}
+	var pDesk map[string]any
+	if err := yaml.Unmarshal(outDesk, &pDesk); err != nil {
+		t.Fatalf("unmarshal desktop failed: %v", err)
+	}
+	if pDesk["keep-alive-idle"] != 300 || pDesk["keep-alive-interval"] != 60 {
+		t.Fatalf("expected desktop keep-alive 300/60, got idle=%v interval=%v", pDesk["keep-alive-idle"], pDesk["keep-alive-interval"])
+	}
+
+	// 2. Mobile / tight-memory profile enforces battery + extreme RAM levers over subscription values.
+	t.Setenv("GLASH_PROFILE", "")
+	t.Setenv("GLASH_MOBILE", "1")
+	memguard.Init()
+
+	outMob, err := c.Compile(context.Background(), []byte(subYAML), config.DefaultSettings(), config.DefaultOverrides(), Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("mobile compile failed: %v", err)
+	}
+	var pMob map[string]any
+	if err := yaml.Unmarshal(outMob, &pMob); err != nil {
+		t.Fatalf("unmarshal mobile failed: %v", err)
+	}
+	if pMob["disable-keep-alive"] != true {
+		t.Fatalf("expected disable-keep-alive=true on mobile, got %v", pMob["disable-keep-alive"])
+	}
+	if _, hasIdle := pMob["keep-alive-idle"]; hasIdle {
+		t.Fatalf("expected keep-alive-idle removed on mobile, got %v", pMob["keep-alive-idle"])
+	}
+	if pMob["geodata-loader"] != "memconservative" {
+		t.Fatalf("expected forced geodata-loader=memconservative on mobile/tight, got %v", pMob["geodata-loader"])
+	}
+	if pMob["tcp-concurrent"] != false {
+		t.Fatalf("expected tcp-concurrent=false on mobile/tight, got %v", pMob["tcp-concurrent"])
+	}
+	for _, stripped := range []string{"external-ui", "external-ui-url", "geo-auto-update"} {
+		if _, exists := pMob[stripped]; exists {
+			t.Fatalf("expected %s stripped on tight/mobile, got %v", stripped, pMob[stripped])
+		}
+	}
+	if prof, ok := pMob["profile"].(map[string]any); !ok || prof["store-fake-ip"] != false {
+		t.Fatalf("expected profile.store-fake-ip=false on tight/mobile, got %+v", pMob["profile"])
+	}
+	if dnsMap, ok := pMob["dns"].(map[string]any); !ok || dnsMap["prefer-h3"] != false {
+		t.Fatalf("expected dns.prefer-h3=false on tight/mobile, got %+v", pMob["dns"])
+	}
+	if rps, ok := pMob["rule-providers"].(map[string]any); ok {
+		fast, _ := rps["fast_rules"].(map[string]any)
+		if fast["interval"] != 3600 {
+			t.Fatalf("expected rule-provider interval clamped to 3600, got %+v", fast)
+		}
+	} else {
+		t.Fatalf("missing rule-providers: %+v", pMob["rule-providers"])
+	}
+	if groups, ok := pMob["proxy-groups"].([]any); ok && len(groups) > 0 {
+		g0, _ := groups[0].(map[string]any)
+		if g0["lazy"] != true {
+			t.Fatalf("expected url-test group lazy=true on mobile/tight, got %+v", g0)
+		}
 	}
 }
 
@@ -622,4 +762,136 @@ func containsStringAny(v any, target string) bool {
 		}
 	}
 	return false
+}
+
+func TestCompilePreservesNameserverPolicyOrderAndPrunesDanglingRuleSets(t *testing.T) {
+	baseYAML := `
+mixed-port: 7890
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  nameserver:
+    - https://223.5.5.5/dns-query
+  nameserver-policy:
+    "rule-set:cn_domain,missing_one": https://223.5.5.5/dns-query
+    "rule-set:gfw": https://1.1.1.1/dns-query
+    "rule-set:glash_adguard_all": rcode://success
+    "geosite:cn": https://223.5.5.5/dns-query
+  fake-ip-filter:
+    - "*.lan"
+    - "rule-set:ghost_filter"
+    - "rule-set:cn_domain"
+proxies:
+  - name: p1
+    type: ss
+    server: 1.1.1.1
+    port: 443
+    cipher: aes-128-gcm
+    password: pass
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: [p1]
+rule-providers:
+  cn_domain:
+    type: http
+    behavior: domain
+    url: https://example.com/cn.mrs
+    path: ./ruleset/cn.mrs
+  gfw:
+    type: http
+    behavior: domain
+    url: https://example.com/gfw.mrs
+    path: ./ruleset/gfw.mrs
+rules:
+  - MATCH,PROXY
+`
+	c := New()
+
+	// 1. Downstream JS script drops glash_adguard_all from rule-providers while keeping valid providers
+	//    and prepends ordered nameserver-policy keys (`rule-set:gfw` after `rule-set:cn_domain`).
+	ov := config.DefaultOverrides()
+	ov.ScriptEnabled = true
+	ov.Script = `
+function main(config) {
+  config.dns['nameserver-policy'] = {
+    '+.s.click.taobao.com': ['https://223.5.5.5/dns-query'],
+    'rule-set:gfw': 'rcode://success',
+    'rule-set:cn_domain,missing_one': ['https://223.5.5.5/dns-query'],
+    'rule-set:glash_adguard_all': 'rcode://success',
+    'geosite:cn': 'https://223.5.5.5/dns-query'
+  };
+  return config;
+}
+`
+	out, err := c.Compile(context.Background(), []byte(baseYAML), config.DefaultSettings(), ov, Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	_, root, err := parseMappingDoc(out)
+	if err != nil {
+		t.Fatalf("parse output failed: %v", err)
+	}
+	dnsNode, _ := findMapValue(root, "dns")
+	polNode, _ := findMapValue(dnsNode, "nameserver-policy")
+	if polNode == nil || polNode.Kind != yaml.MappingNode {
+		t.Fatalf("expected dns.nameserver-policy mapping")
+	}
+	var keys []string
+	for i := 0; i+1 < len(polNode.Content); i += 2 {
+		keys = append(keys, polNode.Content[i].Value)
+	}
+	wantKeys := []string{
+		"+.s.click.taobao.com",
+		"rule-set:gfw",
+		"rule-set:cn_domain",
+		"geosite:cn",
+	}
+	if len(keys) != len(wantKeys) {
+		t.Fatalf("expected pruned ordered keys %v, got %v", wantKeys, keys)
+	}
+	for i := range wantKeys {
+		if keys[i] != wantKeys[i] {
+			t.Fatalf("key[%d]: got %q want %q (all=%v)", i, keys[i], wantKeys[i], keys)
+		}
+	}
+
+	// Verify fake-ip-filter pruned ghost_filter but kept cn_domain
+	var parsed map[string]any
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	dnsMap := parsed["dns"].(map[string]any)
+	if containsStringAny(dnsMap["fake-ip-filter"], "rule-set:ghost_filter") {
+		t.Fatalf("expected dangling rule-set:ghost_filter pruned from fake-ip-filter")
+	}
+	if !containsStringAny(dnsMap["fake-ip-filter"], "rule-set:cn_domain") {
+		t.Fatalf("expected valid rule-set:cn_domain retained in fake-ip-filter")
+	}
+
+	// 2. Managed DNS.Override=true writeback preserves plugin order BEFORE geosite:cn and prunes missing providers.
+	stOverride := config.DefaultSettings()
+	stOverride.DNS.Override = true
+	stOverride.DNS.NameserverPolicy = map[string]string{"geosite:cn": "https://doh.pub/dns-query"}
+	out2, err := c.Compile(context.Background(), []byte(baseYAML), stOverride, ov, Options{
+		EnsureDefaults: true,
+		SkipMihomoTest: true,
+	})
+	if err != nil {
+		t.Fatalf("Compile with DNS.Override=true failed: %v", err)
+	}
+	_, root2, _ := parseMappingDoc(out2)
+	dnsNode2, _ := findMapValue(root2, "dns")
+	polNode2, _ := findMapValue(dnsNode2, "nameserver-policy")
+	var keys2 []string
+	for i := 0; i+1 < len(polNode2.Content); i += 2 {
+		keys2 = append(keys2, polNode2.Content[i].Value)
+	}
+	if len(keys2) != 2 || keys2[0] != "rule-set:gfw" || keys2[1] != "geosite:cn" {
+		t.Fatalf("expected [rule-set:gfw geosite:cn] after DNS writeback, got %v", keys2)
+	}
 }

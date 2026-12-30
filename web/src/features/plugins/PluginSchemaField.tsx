@@ -121,13 +121,14 @@ export function PluginSchemaField({
     };
     return (
       <Field label={label} hint={field.description}>
-        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar pt-0.5">
           {(field.options ?? []).map((opt) => (
             <PillChip
               key={opt.value}
               active={selected.includes(opt.value)}
               disabled={disabled}
               tone="brand"
+              className="shrink-0"
               onClick={() => toggle(opt.value)}
             >
               {opt.label}
@@ -206,12 +207,13 @@ export function PluginSchemaField({
             onChange={(e) => onChange(e.target.value)}
             className="mono"
           />
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
             {CRON_PRESETS.map((p) => (
               <PillChip
                 key={p.value}
                 active={String(value ?? '').trim() === p.value}
                 disabled={disabled}
+                className="shrink-0"
                 onClick={() => onChange(p.value)}
               >
                 {p.label}

@@ -53,7 +53,7 @@ type DualStackAssessment struct {
 
 // EgressReport compares proxy exit vs container direct exit across IPv4 and IPv6.
 type EgressReport struct {
-	CheckedAt    time.Time           `json:"checkedAt"`
+	CheckedAt    time.Time           `json:"checkedAt,omitzero"`
 	ProxyRunning bool                `json:"proxyRunning"`
 	Proxy        DualStackResult     `json:"proxy"`
 	Direct       DualStackResult     `json:"direct"`
@@ -63,7 +63,7 @@ type EgressReport struct {
 
 // PurityReport represents on-demand IP risk / residential vs datacenter classification.
 type PurityReport struct {
-	CheckedAt    time.Time `json:"checkedAt"`
+	CheckedAt    time.Time `json:"checkedAt,omitzero"`
 	IP           string    `json:"ip"`
 	IPType       string    `json:"ipType"`    // residential | datacenter | business | education | government | unknown
 	RiskLevel    string    `json:"riskLevel"` // low | medium | high | unknown
@@ -97,7 +97,7 @@ type ConnectivityTarget struct {
 
 // ConnectivityReport contains concurrent reachability results for key domestic/overseas targets.
 type ConnectivityReport struct {
-	CheckedAt    time.Time            `json:"checkedAt"`
+	CheckedAt    time.Time            `json:"checkedAt,omitzero"`
 	ProxyRunning bool                 `json:"proxyRunning"`
 	Items        []ConnectivityTarget `json:"items"`
 	Cached       bool                 `json:"cached"`

@@ -46,6 +46,7 @@ func ensureMinimalScaffold(root *yaml.Node) error {
 				"url":       "https://www.gstatic.com/generate_204",
 				"interval":  300,
 				"tolerance": 50,
+				"lazy":      true,
 				"proxies":   proxyNames,
 			},
 			{
@@ -117,8 +118,9 @@ func extractProxyNames(root *yaml.Node) []string {
 
 func ensureDefaultProfilePersistence(root *yaml.Node) error {
 	// Persisting fake-ip entries into BoltDB (cache.db) grows an mmap-backed file counted in cgroup RAM.
-	// Disable store-fake-ip by default in tight-memory containers or when DNS is redir-host.
-	defaultStoreFakeIP := !memguard.IsTightMemory()
+	// Disable store-fake-ip by default in tight-memory/mobile environments or when DNS is redir-host.
+	tight := memguard.IsTightMemory() || memguard.IsMobile()
+	defaultStoreFakeIP := !tight
 	if dnsNode, _ := findMapValue(root, "dns"); dnsNode != nil && dnsNode.Kind == yaml.MappingNode {
 		if em, _ := findMapValue(dnsNode, "enhanced-mode"); em != nil && strings.EqualFold(strings.TrimSpace(em.Value), "redir-host") {
 			defaultStoreFakeIP = false
@@ -144,7 +146,7 @@ func ensureDefaultProfilePersistence(root *yaml.Node) error {
 			return err
 		}
 	}
-	if _, idx := findMapValue(profileNode, "store-fake-ip"); idx < 0 {
+	if _, idx := findMapValue(profileNode, "store-fake-ip"); idx < 0 || tight {
 		if err := setMapScalar(profileNode, "store-fake-ip", defaultStoreFakeIP); err != nil {
 			return err
 		}

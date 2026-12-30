@@ -1,0 +1,18 @@
+# Local caches and build outputs
+.cache/
+dist/
+go-daemon/webdist/*
+!go-daemon/webdist/index.html
+
+# Gradle & Android Studio outputs
+app/.gradle/
+app/.idea/
+app/local.properties
+app/build/
+app/app/build/
+app/app/src/main/jniLibs/
+app/app/src/main/assets/geodata/
+*.apk
+*.aab
+*.keystore
+*.jks

@@ -6,7 +6,7 @@
   "author": "gangz1o",
   "authorUrl": "https://github.com/gangz1o",
   "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/sub-expiry-digest",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minGlashVersion": "3.2.0",
   "labels": ["巡检", "监控", "通知"],
   "capabilities": ["cron", "action", "view"],
@@ -20,6 +20,7 @@
     }
   ],
   "history": {
+    "1.1.0": "支持递归展开嵌套子策略组（含 LoadBalance）自动发现底层节点，避免嵌套分组巡检结果为 0/0",
     "1.0.0": "首发：支持策略组节点存活率巡检、低存活阈值告警与状态页报表"
   },
   "configSchema": [

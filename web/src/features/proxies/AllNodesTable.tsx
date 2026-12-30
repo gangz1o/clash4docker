@@ -9,6 +9,7 @@ import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { AllNodesMobileList, type UnifiedNodeRow } from '@/features/proxies/AllNodesMobileList';
 import { CHAIN_INTERNAL_PREFIX } from '@/features/proxies/proxyTestOpts';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { protocolBadgeTone, protocolLabel, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -44,6 +45,7 @@ export function AllNodesTable({
   onEditChain,
   onRestoreDeleted,
 }: AllNodesTableProps) {
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   useEffect(() => setVisibleLimit(PAGE_SIZE), [search]);
 
@@ -94,17 +96,19 @@ export function AllNodesTable({
   return (
     <div className="space-y-3">
       <Card className="p-3 sm:p-4">
-        <AllNodesMobileList
-          rows={visibleRows}
-          totalCount={filtered.length}
-          delays={delays}
-          testingNodes={testingNodes}
-          canEdit={canEdit}
-          onTestNode={onTestNode}
-          onEdit={onEdit}
-          onEditChain={onEditChain}
-        />
-        <Table wrapperClassName="hidden md:block">
+        {!isDesktop ? (
+          <AllNodesMobileList
+            rows={visibleRows}
+            totalCount={filtered.length}
+            delays={delays}
+            testingNodes={testingNodes}
+            canEdit={canEdit}
+            onTestNode={onTestNode}
+            onEdit={onEdit}
+            onEditChain={onEditChain}
+          />
+        ) : (
+        <Table>
           <TableHeader>
             <TableRow>
               <TableHead>节点（{filtered.length}）</TableHead>
@@ -130,9 +134,9 @@ export function AllNodesTable({
                     </div>
                   </TableCell>
                   <TableCell>
-                    <div className="flex items-center gap-1.5">
-                      <Badge variant="tag" size="xs" tone={protocolBadgeTone(item.type)}>{protocolLabel(item.type)}</Badge>
-                      {item.udp ? <Badge variant="tag" size="xs" tone="mute">UDP</Badge> : null}
+                    <div className="flex items-center gap-1.5 flex-nowrap">
+                      <Badge variant="tag" size="xs" tone={protocolBadgeTone(item.type)} className="shrink-0 whitespace-nowrap">{protocolLabel(item.type)}</Badge>
+                      {item.udp ? <Badge variant="tag" size="xs" tone="mute" className="shrink-0 whitespace-nowrap">UDP</Badge> : null}
                     </div>
                   </TableCell>
                   <TableCell className="mono text-xs text-ink-2">{item.server ? `${item.server}:${item.port}` : '-'}</TableCell>
@@ -172,23 +176,24 @@ export function AllNodesTable({
             })}
           </TableBody>
         </Table>
+        )}
         {remaining > 0 ? (
-          <div className="mt-3 pt-1 flex items-center justify-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}>
+          <div className="mt-3 pt-1 flex items-center justify-center gap-2 flex-nowrap">
+            <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}>
               加载更多（{remaining}）
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(filtered.length)}>全部</Button>
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={() => setVisibleLimit(filtered.length)}>全部</Button>
           </div>
         ) : null}
       </Card>
 
       {canEdit && deletedProxies.length > 0 ? (
-        <Card className="p-4">
+        <Card className="p-3.5 sm:p-4">
           <div className="text-xs font-medium text-ink-2 mb-2.5">已删除的节点</div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
             {deletedProxies.map((name) => (
-              <Button key={name} size="sm" variant="secondary" onClick={() => onRestoreDeleted(name)}>
-                <RotateCcw className="w-3.5 h-3.5" />
+              <Button key={name} size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={() => onRestoreDeleted(name)}>
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 恢复 {name}
               </Button>
             ))}

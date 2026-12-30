@@ -298,6 +298,7 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 	prev, _ := s.store.LoadSettings()
 	next.Initialized = prev.Initialized
 	next.LegacyEnvImported = prev.LegacyEnvImported
+	next.Geodata.LastUpdatedAt = prev.Geodata.LastUpdatedAt
 	if err := s.store.SaveSettings(next); err != nil {
 		return err
 	}
@@ -329,6 +330,7 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 	s.ruleBrowser.SetGithubMirror(next.Geodata.GithubMirror)
 	s.ruleInspector.SetGithubMirror(next.Geodata.GithubMirror)
 	s.syncScheduler()
+	s.notifyWebDAVConfigChanged("settings")
 	if controlPlaneOnly {
 		s.audit.Info("settings", "控制面设置已保存（无需重载内核）")
 	} else if patchedInPlace {
@@ -510,6 +512,7 @@ func (s *Service) UpdateScopedOverrides(ctx context.Context, profileID string, n
 		}
 	}
 	s.audit.Info("overrides", "规则与覆写配置已保存并热重载生效")
+	s.notifyWebDAVConfigChanged("overrides")
 	return nil
 }
 
@@ -621,6 +624,10 @@ func (s *Service) RollbackSnapshot(ctx context.Context, snapshotID string) error
 	if err := compiler.ValidateBasic(content); err != nil {
 		return err
 	}
+	snapState, _ := s.store.ReadSnapshotState(snapshotID)
+	if snapState != nil && snapState.Home != nil {
+		_ = compiler.MaterializeHomeCerts(s.opts.ConfigDir, *snapState.Home)
+	}
 	if !s.shouldSkipConcurrentMihomoTest() {
 		if err := compiler.ValidateBytesWithMihomo(ctx, s.activeMihomoBin(), s.opts.ConfigDir, content, s.legacyEnv.SafePaths); err != nil {
 			return err
@@ -631,7 +638,7 @@ func (s *Service) RollbackSnapshot(ctx context.Context, snapshotID string) error
 	}
 
 	// Restore paired control-plane state when present so future refreshes don't silently overwrite rollback.
-	if snapState, stateErr := s.store.ReadSnapshotState(snapshotID); stateErr == nil && snapState != nil {
+	if snapState != nil {
 		if snapState.Settings != nil {
 			_ = s.store.SaveSettings(*snapState.Settings)
 			s.ruleBrowser.SetGithubMirror(snapState.Settings.Geodata.GithubMirror)
@@ -651,7 +658,12 @@ func (s *Service) RollbackSnapshot(ctx context.Context, snapshotID string) error
 				}
 			}
 		}
+		if snapState.Home != nil {
+			_ = s.store.SaveHomeGateway(*snapState.Home)
+			s.syncRelayManagerWithConfig(*snapState.Home)
+		}
 		s.syncScheduler()
+		s.notifyWebDAVConfigChanged("snapshot-rollback")
 		s.audit.Warn("snapshot", "已回滚配置及控制面状态到快照 "+snapshotID)
 		return nil
 	}
@@ -824,6 +836,16 @@ func (s *Service) compileAndApplyActiveLocked(ctx context.Context, reason string
 }
 
 func (s *Service) compileAndApplyActiveWithOptsLocked(ctx context.Context, reason string, runHooks bool, strictChains bool) error {
+	return s.compileAndApplyActiveCustomLocked(ctx, reason, runHooks, strictChains, nil)
+}
+
+func (s *Service) compileAndApplyActiveCustomLocked(
+	ctx context.Context,
+	reason string,
+	runHooks bool,
+	strictChains bool,
+	homeOverride *config.HomeGatewayConfig,
+) error {
 	settings, err := s.store.LoadSettings()
 	if err != nil {
 		return err
@@ -853,6 +875,14 @@ func (s *Service) compileAndApplyActiveWithOptsLocked(ctx context.Context, reaso
 	effectiveRunHooks := runHooks || s.hasExecutableHooks()
 	opts := s.compilerOptions(effectiveRunHooks, activeProf.Name)
 	opts.StrictChains = strictChains
+	if homeOverride != nil {
+		if homeOverride.HasAnyEnabledEndpoint() || homeOverride.Tailscale.CoexistGuard {
+			cp := config.CloneHomeGatewayConfig(*homeOverride)
+			opts.HomeGateway = &cp
+		} else {
+			opts.HomeGateway = nil
+		}
+	}
 	if s.shouldSkipConcurrentMihomoTest() {
 		opts.SkipMihomoTest = true
 	}
@@ -880,17 +910,23 @@ func (s *Service) compileBytesWithMeta(ctx context.Context, raw []byte, settings
 // In that case, in-memory ValidateBasic + Mihomo's atomic PUT /configs?force=true validation
 // with automatic snapshot rollback guarantees safety without doubling peak RSS.
 func (s *Service) shouldSkipConcurrentMihomoTest() bool {
-	return memguard.IsTightMemory() && s.supervisor != nil && s.supervisor.Status().Running
+	return memguard.IsTightMemory() && s.supervisor != nil && s.supervisor.IsRunning()
 }
 
 func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Options {
 	enableProbe := false
 	probePort := config.DefaultAutoSwitchProbePort
 	var pluginHooks []compiler.PluginCompileEntry
+	var homeCfg *config.HomeGatewayConfig
 	if !s.store.IsReadOnly() {
 		if asCfg, err := s.store.LoadAutoSwitch(); err == nil {
 			enableProbe = asCfg.HasEnabledRiskPolicy()
 			probePort = asCfg.EffectiveProbePort()
+		}
+		if hCfg, err := s.store.LoadHomeGateway(); err == nil {
+			if hCfg.HasAnyEnabledEndpoint() || hCfg.Tailscale.CoexistGuard {
+				homeCfg = &hCfg
+			}
 		}
 		if s.plugins != nil {
 			if s.plugins.HasEnabledProxyHTTP() {
@@ -910,6 +946,7 @@ func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Op
 		SafePaths:              s.legacyEnv.SafePaths,
 		EnableProbeListener:    enableProbe,
 		ProbePort:              probePort,
+		HomeGateway:            homeCfg,
 		ProfileName:            profileName,
 		PluginCompileHooks:     pluginHooks,
 		ProfileNodeLoader:      s.loadProfileNodeYAML,
@@ -931,6 +968,9 @@ func (s *Service) captureSnapshotStateLocked() *config.SnapshotState {
 	}
 	if ov, err := s.store.LoadOverrides(); err == nil {
 		st.Overrides = &ov
+	}
+	if hCfg, err := s.store.LoadHomeGateway(); err == nil {
+		st.Home = &hCfg
 	}
 	if profiles, err := s.store.LoadProfiles(); err == nil {
 		st.ActiveID = profiles.ActiveID

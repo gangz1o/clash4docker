@@ -90,7 +90,7 @@ export function PluginDetailDrawer({
                 href={manifest.homepage}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs text-quiet hover:text-ink mr-auto no-underline"
+                className="inline-flex items-center gap-1 text-xs text-quiet hover:text-ink mr-auto no-underline whitespace-nowrap shrink-0"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 项目主页
@@ -126,21 +126,21 @@ export function PluginDetailDrawer({
           <div className="flex items-start gap-3.5">
             <PluginAvatar name={manifest.name} src={iconSrc} size="lg" />
             <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <Badge tone={trust.tone} size="xs">
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+                <Badge tone={trust.tone} size="xs" className="shrink-0">
                   {trust.label}
                 </Badge>
-                <Badge tone="mute" size="xs">
+                <Badge tone="mute" size="xs" className="shrink-0">
                   v{manifest.version}
                 </Badge>
                 {item.downloads > 0 ? (
-                  <Badge tone="info" size="xs">
+                  <Badge tone="info" size="xs" className="shrink-0">
                     下载 {formatDownloads(item.downloads)}
                   </Badge>
                 ) : null}
               </div>
-              <div className="text-xs text-quiet flex items-center gap-3 flex-wrap">
-                <span>
+              <div className="text-xs text-quiet flex items-center gap-3 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap">
+                <span className="shrink-0">
                   作者：
                   {manifest.authorUrl ? (
                     <a
@@ -155,7 +155,7 @@ export function PluginDetailDrawer({
                     <span className="text-ink ml-0.5">{manifest.author}</span>
                   )}
                 </span>
-                {item.updatedAt ? <span>更新：{formatShortDate(item.updatedAt)}</span> : null}
+                {item.updatedAt ? <span className="shrink-0">更新：{formatShortDate(item.updatedAt)}</span> : null}
               </div>
             </div>
           </div>
@@ -168,7 +168,7 @@ export function PluginDetailDrawer({
             {(manifest.permissions?.length ?? 0) === 0 ? (
               <p className="text-xs text-st-ok-tx m-0">零网络权限（离线沙箱）</p>
             ) : (
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
                 {manifest.permissions!.map((p) => {
                   const meta = PERMISSION_META[p];
                   return (
@@ -177,6 +177,7 @@ export function PluginDetailDrawer({
                       tone={meta?.highRisk ? 'warn' : 'info'}
                       size="xs"
                       tooltip={meta?.description}
+                      className="shrink-0"
                     >
                       {meta?.label ?? p}
                     </Badge>

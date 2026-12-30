@@ -89,38 +89,44 @@ export function TrafficBreakdownPanel({
 
   return (
     <section className="bg-card rounded-panel shadow-card p-4 sm:p-5 flex-1 flex flex-col gap-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0">流量排行</h2>
-          <Badge variant="tag" size="xs" tone="mute">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0 whitespace-nowrap">流量排行</h2>
+          <Badge variant="tag" size="xs" tone="mute" className="shrink-0">
             {connections.length}
           </Badge>
         </div>
-        <div className="flex items-center gap-2 max-w-full">
+        <div className="order-3 sm:order-2 w-full sm:w-auto sm:ml-auto min-w-0 max-w-full">
           <SegmentedControl
             options={TAB_OPTIONS}
             value={tab}
             onChange={(v) => setTab(v as BreakdownTab)}
             soft
           />
-          <Button
-            size="xs"
-            variant="ghost"
-            onClick={() => onNavigate('activity')}
-            className="text-brand-ink hover:text-brand-ink"
-          >
-            明细
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Button>
         </div>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => onNavigate('activity')}
+          className="order-2 sm:order-3 text-brand-ink hover:text-brand-ink shrink-0"
+        >
+          明细
+          <ArrowUpRight className="w-3.5 h-3.5" />
+        </Button>
       </div>
 
-      <div className="px-3.5 py-2.5 rounded-card bg-well flex flex-wrap items-center gap-2.5 sm:gap-3 text-xs tabular">
-        <span className="inline-flex items-center gap-1.5 text-brand-ink font-medium">
-          <span className="status-dot is-ok" />
-          代理 {formatBytes(proxyBytes)} ({proxyShare}%)
-        </span>
-        <div className="flex-1 min-w-[72px] h-1.5 rounded-pill bg-well-hover overflow-hidden flex">
+      <div className="px-3.5 py-2.5 rounded-card bg-well flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 text-xs tabular">
+        <div className="flex items-center justify-between gap-2 sm:contents">
+          <span className="inline-flex items-center gap-1.5 text-brand-ink font-medium whitespace-nowrap shrink-0 sm:order-1">
+            <span className="status-dot is-ok" />
+            代理 {formatBytes(proxyBytes)} ({proxyShare}%)
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-st-info-tx font-medium whitespace-nowrap shrink-0 sm:order-3">
+            <span className="status-dot is-info" />
+            直连 {formatBytes(directBytes)} ({directShare}%)
+          </span>
+        </div>
+        <div className="w-full sm:flex-1 sm:min-w-[72px] sm:order-2 h-1.5 rounded-pill bg-well-hover overflow-hidden flex">
           {proxyShare > 0 ? (
             <div style={{ width: `${proxyShare}%`, background: 'var(--brand)' }} />
           ) : null}
@@ -131,12 +137,8 @@ export function TrafficBreakdownPanel({
             <div style={{ width: `${rejectShare}%`, background: 'var(--st-err-dot)' }} />
           ) : null}
         </div>
-        <span className="inline-flex items-center gap-1.5 text-st-info-tx font-medium">
-          <span className="status-dot is-info" />
-          直连 {formatBytes(directBytes)} ({directShare}%)
-        </span>
         {rejectBytes > 0 ? (
-          <span className="inline-flex items-center gap-1.5 text-st-err-tx font-medium">
+          <span className="inline-flex items-center gap-1.5 text-st-err-tx font-medium whitespace-nowrap shrink-0 sm:order-4">
             <span className="status-dot is-err" />
             拒绝 {formatBytes(rejectBytes)}
           </span>

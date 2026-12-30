@@ -72,40 +72,54 @@ export function ProxiesToolbar({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5">
-      <SegmentedControl options={viewOptions} value={effectiveView} onChange={onChangeView} />
+      <div className="w-full sm:w-auto max-w-full flex items-center flex-nowrap overflow-x-auto no-scrollbar">
+        <SegmentedControl
+          options={viewOptions}
+          value={effectiveView}
+          onChange={onChangeView}
+          className="proxies-view-tabs shrink-0"
+        />
+      </div>
       {effectiveView !== 'autoswitch' && effectiveView !== 'chains' ? (
-        <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-1.5 w-full sm:w-auto min-w-0 max-w-full">
           <SearchInput
             compact
             value={search}
             onValueChange={onChangeSearch}
             placeholder="搜索节点..."
             aria-label="搜索节点"
-            wrapperClassName="w-full sm:w-52"
+            wrapperClassName="w-full sm:w-48 xl:w-52 shrink-0"
           />
           {effectiveView === 'groups' ? (
-            <>
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap w-full sm:w-auto min-w-0">
               <Button
                 size="sm"
                 variant={sortByDelay ? 'primary' : 'secondary'}
                 onClick={onToggleSort}
+                className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5"
               >
-                <ArrowUpDown className="w-3.5 h-3.5" />
+                <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
                 按延迟
               </Button>
               <Button
                 size="sm"
                 variant={hideTimeout ? 'primary' : 'secondary'}
                 onClick={onToggleHideTimeout}
+                className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5"
               >
-                <EyeOff className="w-3.5 h-3.5" />
+                <EyeOff className="w-3.5 h-3.5 shrink-0" />
                 隐藏超时
               </Button>
-              <Button size="sm" variant="secondary" onClick={onToggleExpandAll}>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onToggleExpandAll}
+                className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5"
+              >
                 {allExpanded ? (
-                  <ChevronsDownUp className="w-3.5 h-3.5" />
+                  <ChevronsDownUp className="w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <ChevronsUpDown className="w-3.5 h-3.5" />
+                  <ChevronsUpDown className="w-3.5 h-3.5 shrink-0" />
                 )}
                 {allExpanded ? '收起' : '展开'}
               </Button>
@@ -114,12 +128,12 @@ export function ProxiesToolbar({
                 variant="secondary"
                 onClick={onToggleGroupColumns}
                 tooltip={groupColumns === 2 ? '切换为每行 1 组' : '切换为每行 2 组'}
-                className="hidden xl:inline-flex"
+                className="hidden xl:inline-flex shrink-0 whitespace-nowrap"
               >
                 {groupColumns === 2 ? (
-                  <Columns2 className="w-3.5 h-3.5" />
+                  <Columns2 className="w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <Rows3 className="w-3.5 h-3.5" />
+                  <Rows3 className="w-3.5 h-3.5 shrink-0" />
                 )}
                 {groupColumns === 2 ? '双列' : '单列'}
               </Button>
@@ -128,17 +142,19 @@ export function ProxiesToolbar({
                 variant="secondary"
                 disabled={testingAll}
                 onClick={onTestAllGroups}
+                className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5"
               >
-                <Gauge className={`w-3.5 h-3.5 ${testingAll ? 'animate-spin' : ''}`} />
+                <Gauge className={`w-3.5 h-3.5 shrink-0 ${testingAll ? 'animate-spin' : ''}`} />
                 {testingAll ? '测速中...' : '全组测速'}
               </Button>
-              <span ref={optsAnchorRef} className="inline-flex">
+              <span ref={optsAnchorRef} className="inline-flex shrink-0">
                 <Button
                   size="icon-sm"
                   variant={optsOpen ? 'primary' : 'ghost'}
                   tooltip="测速参数"
                   aria-label="测速参数设置"
                   aria-expanded={optsOpen}
+                  className="shrink-0"
                   onClick={() => {
                     setDraftUrl(testOpts.url);
                     setDraftTimeout(String(testOpts.timeout));
@@ -187,7 +203,7 @@ export function ProxiesToolbar({
                   </div>
                 </div>
               </Popover>
-            </>
+            </div>
           ) : null}
         </div>
       ) : null}

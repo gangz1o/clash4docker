@@ -1,5 +1,8 @@
 import type { BadgeTone } from '@/components/ui/Badge';
+import { hasValidTimestamp } from '@/lib/format';
 import type { PluginCapability, PluginTrust } from '@/types/plugins';
+
+export { hasValidTimestamp };
 
 export interface PermissionMeta {
   label: string;
@@ -67,16 +70,14 @@ export function formatDownloads(count: number): string {
 }
 
 export function formatShortDate(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+  if (!hasValidTimestamp(iso)) return '—';
+  const d = new Date(iso!);
   return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
 export function formatDateTime(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+  if (!hasValidTimestamp(iso)) return '—';
+  const d = new Date(iso!);
   return d.toLocaleString('zh-CN', { hour12: false });
 }
 

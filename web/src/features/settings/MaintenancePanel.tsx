@@ -2,6 +2,7 @@ import { Download, Globe, RotateCcw, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { CommunityLinks } from '@/components/shell/CommunityLinks';
+import { ReleasePlatformsButton } from '@/components/shell/ReleaseNoticeHost';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -18,7 +19,9 @@ interface MaintenancePanelProps {
   savedWatchtowerUrl?: string;
   readOnly: boolean;
   onChange: (next: Settings) => void;
+  onGeodataUpdated?: (lastUpdatedAt?: string) => void;
   onReloadSettings?: () => void;
+  onOpenWebDAV?: () => void;
 }
 
 export function MaintenancePanel({
@@ -26,7 +29,9 @@ export function MaintenancePanel({
   savedWatchtowerUrl = '',
   readOnly,
   onChange,
+  onGeodataUpdated,
   onReloadSettings,
+  onOpenWebDAV,
 }: MaintenancePanelProps) {
   const { refreshAll, notifySettingsChanged } = useAppSession();
   const { push } = useToast();
@@ -38,6 +43,12 @@ export function MaintenancePanel({
     setBusy('geo');
     try {
       await glashApi.updateGeodata();
+      const latest = await glashApi.getSettings().catch(() => null);
+      if (onGeodataUpdated) {
+        onGeodataUpdated(latest?.geodata?.lastUpdatedAt || new Date().toISOString());
+      } else {
+        onReloadSettings?.();
+      }
       await refreshAll();
       push('ok', 'GeoData 已更新');
     } catch (err) {
@@ -152,8 +163,8 @@ export function MaintenancePanel({
 
       <Card>
         <CardHeader title="备份与重启" />
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button size="sm" onClick={() => void handleExport()}>
+        <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+          <Button size="sm" onClick={() => void handleExport()} className="shrink-0">
             <Download className="w-3.5 h-3.5" />
             导出备份
           </Button>
@@ -170,6 +181,7 @@ export function MaintenancePanel({
           <Button
             size="sm"
             variant="danger"
+            className="shrink-0"
             disabled={busy === 'restart'}
             onClick={() => setConfirmRestart(true)}
           >
@@ -180,7 +192,11 @@ export function MaintenancePanel({
       </Card>
 
       <Card>
-        <CardHeader title="项目与社区" description="查看源码、提交反馈或加入交流群" />
+        <CardHeader
+          title="项目与社区"
+          description="查看源码、下载全平台客户端或加入交流群"
+          actions={<ReleasePlatformsButton readOnly={readOnly} onOpenWebDAV={onOpenWebDAV} />}
+        />
         <CommunityLinks variant="cards" />
       </Card>
 

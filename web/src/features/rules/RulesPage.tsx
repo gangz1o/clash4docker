@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { ActiveRulesTable } from '@/features/rules/ActiveRulesTable';
+import { ActiveRulesTable, type ActiveRulesCache } from '@/features/rules/ActiveRulesTable';
 import { CustomRulesEditor } from '@/features/rules/CustomRulesEditor';
 import { DiagnosticsLabPanel } from '@/features/rules/DiagnosticsLabPanel';
 import { RuleSetLibrary } from '@/features/rules/RuleSetLibrary';
@@ -23,6 +23,7 @@ const TAB_OPTIONS: { value: RulesTab; label: string }[] = [
 
 export function RulesPage() {
   const [tab, setTab] = useState<RulesTab>('active');
+  const activeRulesCacheRef = useRef<ActiveRulesCache | null>(null);
   const st = useOverridesState();
 
   const scopeLabel =
@@ -37,6 +38,7 @@ export function RulesPage() {
             value={tab}
             onChange={setTab}
             aria-label="规则模块切换"
+            className="max-w-full"
             options={TAB_OPTIONS.map((opt) => {
               const dirtyDot =
                 (opt.value === 'custom' && st.isCustomDirty) ||
@@ -47,7 +49,7 @@ export function RulesPage() {
               return {
                 value: opt.value,
                 label: (
-                  <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                     <span>{opt.label}</span>
                     {dirtyDot ? (
                       <Tooltip content="有未保存改动">
@@ -67,14 +69,15 @@ export function RulesPage() {
       />
 
       {st.supportsProfileScope && st.activeProfile && tab !== 'active' && tab !== 'lab' ? (
-        <div className="surface-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-ink-2">
+        <div className="surface-card px-4 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
+          <span className="text-ink-2 truncate min-w-0">
             配置「{st.activeProfile.name}」（{st.activeProfile.overrideMode === 'isolated' ? '独立隔离' : '全局叠加'}）
           </span>
           <SegmentedControl
             soft
             value={st.scope}
             onChange={(next) => void st.handleScopeChange(next)}
+            className="max-w-full shrink-0"
             options={[
               { value: 'global', label: '全局覆写' },
               { value: 'profile', label: `${st.activeProfile.name} 专属` },
@@ -83,9 +86,7 @@ export function RulesPage() {
         </div>
       ) : null}
 
-      <div className={tab === 'active' ? '' : 'hidden'}>
-        <ActiveRulesTable />
-      </div>
+      {tab === 'active' ? <ActiveRulesTable cacheRef={activeRulesCacheRef} /> : null}
       {tab === 'lab' ? <DiagnosticsLabPanel /> : null}
       {tab === 'library' ? (
         <RuleSetLibrary

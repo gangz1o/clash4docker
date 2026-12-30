@@ -31,8 +31,16 @@ const (
 	maxSingleCacheItem = 2 * 1024 * 1024 // Oversized rulesets stream on demand instead of pinning heap
 	localCacheTTL      = 2 * time.Minute
 	remoteCacheTTL     = 3 * time.Minute
-	maxRuleFileBytes   = 32 * 1024 * 1024
+	maxRuleFileBytes      = 32 * 1024 * 1024
+	tightMaxRuleFileBytes = 8 * 1024 * 1024
 )
+
+func effectiveMaxRuleFileBytes() int64 {
+	if memguard.IsTightMemory() {
+		return tightMaxRuleFileBytes
+	}
+	return maxRuleFileBytes
+}
 
 var zstdMagic = []byte{0x28, 0xB5, 0x2F, 0xFD}
 
@@ -601,7 +609,7 @@ func (pi *ProviderInspector) scanProviderEntriesWithSource(
 	localPath, err := pi.resolveLocalPath(pType, spec)
 	if err == nil && localPath != "" {
 		if info, statErr := os.Stat(localPath); statErr == nil && !info.IsDir() {
-			if info.Size() > maxRuleFileBytes {
+			if info.Size() > effectiveMaxRuleFileBytes() {
 				return "", fmt.Errorf("规则集文件体积超过限制 (%d MB)", info.Size()/(1024*1024))
 			}
 			localSrc := "cache"
@@ -777,7 +785,7 @@ func (pi *ProviderInspector) fetchRemoteProviderEntries(
 		}
 	}
 
-	body, err := httpGetWithFallback(ctx, fetchURL, proxyURL, pi.getGithubMirror(), maxRuleFileBytes)
+	body, err := httpGetWithFallback(ctx, fetchURL, proxyURL, pi.getGithubMirror(), effectiveMaxRuleFileBytes())
 	if err != nil {
 		return nil, "", fmt.Errorf("未找到本地缓存且拉取远端规则集 %q 失败: %w", name, err)
 	}

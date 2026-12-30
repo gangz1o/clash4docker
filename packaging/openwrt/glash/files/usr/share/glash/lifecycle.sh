@@ -8,6 +8,12 @@ case "${1:-}" in
 	up)
 		glash_load_config
 		[ "$ENABLED" = "1" ] || exit 0
+		if [ -f "$GLASH_PID_FILE" ]; then
+			mpid="$(cat "$GLASH_PID_FILE" 2>/dev/null | tr -cd '0-9')"
+			if [ -n "$mpid" ] && [ -w "/proc/${mpid}/oom_score_adj" ]; then
+				printf '500\n' > "/proc/${mpid}/oom_score_adj" 2>/dev/null || true
+			fi
+		fi
 		/usr/share/glash/firewall.sh apply
 		/usr/share/glash/dnsmasq.sh apply
 		;;

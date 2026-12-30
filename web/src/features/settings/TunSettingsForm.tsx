@@ -7,7 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Field, Input, LinesTextarea, Select } from '@/components/ui/Field';
 import { Switch } from '@/components/ui/Switch';
 import { useToast } from '@/context/ToastContext';
-import { copyToClipboard } from '@/lib/theme';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import type { DiagnosticsReport, Settings } from '@/types/glash';
 
 const COMPOSE_SNIPPET = `network_mode: host
@@ -38,7 +38,7 @@ export function TunSettingsForm({
   onApplyTunOnly,
 }: TunSettingsFormProps) {
   const { push } = useToast();
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(1500);
   const [confirmUnready, setConfirmUnready] = useState(false);
   const tun = settings.tun;
   const tunReady = diagnostics?.tunReady ?? false;
@@ -65,10 +65,8 @@ export function TunSettingsForm({
   };
 
   const handleCopySnippet = async () => {
-    if (await copyToClipboard(COMPOSE_SNIPPET)) {
-      setCopied(true);
+    if (await copy(COMPOSE_SNIPPET)) {
       push('ok', '已复制 Compose 配置片段');
-      window.setTimeout(() => setCopied(false), 1500);
     }
   };
 
@@ -96,32 +94,33 @@ export function TunSettingsForm({
         <CardHeader
           title="TUN 透明代理"
           actions={
-            <div className="flex items-center gap-2 flex-wrap">
-              <Badge tone={runtimeTunEnabled ? 'ok' : 'mute'} dot>
-                {runtimeTunEnabled ? `运行中 · ${runtimeStack || tun.stack || 'mixed'}` : '未开启'}
-              </Badge>
-              <Badge variant="tag" size="xs" tone={net?.networkMode === 'host' ? 'ok' : 'info'}>
-                {net?.networkMode || 'unknown'} 模式
-              </Badge>
-              <Badge variant="tag" size="xs" tone={net?.hasNftables ? 'ok' : 'warn'}>
-                nftables {net?.hasNftables ? '可用' : '不可用'}
-              </Badge>
-              {!readOnly && onApplyTunOnly ? (
-                <Button
-                  size="sm"
-                  variant={runtimeTunEnabled ? 'danger' : 'primary'}
-                  disabled={saving}
-                  onClick={handleInstantToggle}
-                >
-                  {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : runtimeTunEnabled ? <Shield className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                  {saving ? '热重载中...' : runtimeTunEnabled ? '关闭 TUN' : '开启 TUN'}
-                </Button>
-              ) : null}
-            </div>
+            !readOnly && onApplyTunOnly ? (
+              <Button
+                size="sm"
+                variant={runtimeTunEnabled ? 'danger' : 'primary'}
+                disabled={saving}
+                onClick={handleInstantToggle}
+                className="shrink-0"
+              >
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : runtimeTunEnabled ? <Shield className="w-3.5 h-3.5" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                {saving ? '热重载中...' : runtimeTunEnabled ? '关闭 TUN' : '开启 TUN'}
+              </Button>
+            ) : null
           }
         />
 
         <div className="space-y-4">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+            <Badge tone={runtimeTunEnabled ? 'ok' : 'mute'} dot className="whitespace-nowrap shrink-0">
+              {runtimeTunEnabled ? `运行中 · ${runtimeStack || tun.stack || 'mixed'}` : '未开启'}
+            </Badge>
+            <Badge variant="tag" size="xs" tone={net?.networkMode === 'host' ? 'ok' : 'info'} className="whitespace-nowrap shrink-0">
+              {net?.networkMode || 'unknown'} 模式
+            </Badge>
+            <Badge variant="tag" size="xs" tone={net?.hasNftables ? 'ok' : 'warn'} className="whitespace-nowrap shrink-0">
+              nftables {net?.hasNftables ? '可用' : '不可用'}
+            </Badge>
+          </div>
           <Switch
             disabled={readOnly}
             checked={effectiveEnabled}

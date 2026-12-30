@@ -1,6 +1,7 @@
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/shell/AppShell';
+import { ReleaseNoticeHost } from '@/components/shell/ReleaseNoticeHost';
 import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -16,11 +17,12 @@ import { OverviewCacheProvider } from '@/context/OverviewCacheContext';
 import { ProxyIconsProvider } from '@/context/ProxyIconsContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { ToastProvider } from '@/context/ToastContext';
-import { LoginScreen } from '@/features/auth/LoginScreen';
-import { SetupWizard } from '@/features/auth/SetupWizard';
 import type { SettingsTab } from '@/features/settings/SettingsPage';
+import { parseHashRoute, writeHashRoute } from '@/lib/hashRoute';
 import type { NavSection } from '@/types/glash';
 
+const LoginScreen = lazy(() => import('@/features/auth/LoginScreen').then((m) => ({ default: m.LoginScreen })));
+const SetupWizard = lazy(() => import('@/features/auth/SetupWizard').then((m) => ({ default: m.SetupWizard })));
 const OverviewPage = lazy(() => import('@/features/overview/OverviewPage').then((m) => ({ default: m.OverviewPage })));
 const ProxiesPage = lazy(() => import('@/features/proxies/ProxiesPage').then((m) => ({ default: m.ProxiesPage })));
 const ProfilesPage = lazy(() => import('@/features/profiles/ProfilesPage').then((m) => ({ default: m.ProfilesPage })));
@@ -28,28 +30,6 @@ const RulesPage = lazy(() => import('@/features/rules/RulesPage').then((m) => ({
 const PluginsPage = lazy(() => import('@/features/plugins/PluginsPage').then((m) => ({ default: m.PluginsPage })));
 const ActivityPage = lazy(() => import('@/features/activity/ActivityPage').then((m) => ({ default: m.ActivityPage })));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-
-const VALID_SECTIONS = new Set<NavSection>(['overview', 'proxies', 'profiles', 'rules', 'plugins', 'activity', 'settings']);
-const VALID_SETTINGS_TABS = new Set<SettingsTab>(['general', 'dns', 'tun', 'sniffer', 'notify', 'mcp', 'security', 'maintenance']);
-
-function parseHashRoute(): { section: NavSection; settingsTab: SettingsTab } {
-  const clean = window.location.hash.replace(/^#\/?/, '').trim();
-  const [seg1, seg2] = clean.split('/');
-  const section: NavSection = VALID_SECTIONS.has(seg1 as NavSection)
-    ? (seg1 as NavSection)
-    : 'overview';
-  const settingsTab: SettingsTab = VALID_SETTINGS_TABS.has(seg2 as SettingsTab)
-    ? (seg2 as SettingsTab)
-    : 'general';
-  return { section, settingsTab };
-}
-
-function writeHashRoute(section: NavSection, settingsTab: SettingsTab) {
-  const target = section === 'settings' ? `#/settings/${settingsTab}` : `#/${section}`;
-  if (window.location.hash !== target) {
-    window.history.pushState(null, '', target);
-  }
-}
 
 function ConsoleRouter() {
   const { loading, initError, auth, refreshAll } = useAppSession();
@@ -92,6 +72,14 @@ function ConsoleRouter() {
     },
     [commitNavigation],
   );
+
+  const openTunSettings = useCallback(() => navigateSettingsTab('tun'), [navigateSettingsTab]);
+  const openHomeGateway = useCallback(() => navigateSettingsTab('home'), [navigateSettingsTab]);
+  const openWebDAV = useCallback(() => navigateSettingsTab('webdav'), [navigateSettingsTab]);
+  const openMaintenance = useCallback(() => navigateSettingsTab('maintenance'), [navigateSettingsTab]);
+  const handleSettingsDirtyChange = useCallback((dirty: boolean) => {
+    settingsDirtyRef.current = dirty;
+  }, []);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -163,8 +151,13 @@ function ConsoleRouter() {
     );
   }
 
-  if (!auth.authenticated) return <LoginScreen />;
-  if (!auth.initialized && auth.mode === 'setup') return <SetupWizard />;
+  const authFallback = (
+    <div className="min-h-dvh flex items-center justify-center bg-shell">
+      <BrandLogo size={44} decorative />
+    </div>
+  );
+  if (!auth.authenticated) return <Suspense fallback={authFallback}><LoginScreen /></Suspense>;
+  if (!auth.initialized && auth.mode === 'setup') return <Suspense fallback={authFallback}><SetupWizard /></Suspense>;
 
   const fallback = (
     <Card className="space-y-3">
@@ -178,14 +171,16 @@ function ConsoleRouter() {
       <AppShell
         active={section}
         onSelect={navigateSection}
-        onOpenTunSettings={() => navigateSettingsTab('tun')}
-        onOpenMaintenance={() => navigateSettingsTab('maintenance')}
+        onOpenTunSettings={openTunSettings}
+        onOpenHomeGateway={openHomeGateway}
+        onOpenWebDAV={openWebDAV}
+        onOpenMaintenance={openMaintenance}
       >
         <Suspense fallback={fallback}>
           {section === 'overview' ? (
             <OverviewPage
               onNavigate={navigateSection}
-              onOpenTunSettings={() => navigateSettingsTab('tun')}
+              onOpenTunSettings={openTunSettings}
             />
           ) : null}
           {section === 'proxies' ? <ProxiesPage /> : null}
@@ -197,11 +192,13 @@ function ConsoleRouter() {
             <SettingsPage
               activeTab={settingsTab}
               onTabChange={navigateSettingsTab}
-              onDirtyChange={(dirty) => { settingsDirtyRef.current = dirty; }}
+              onDirtyChange={handleSettingsDirtyChange}
             />
           ) : null}
         </Suspense>
       </AppShell>
+
+      <ReleaseNoticeHost onOpenWebDAV={openWebDAV} />
 
       <ConfirmDialog
         open={pendingNav !== null}

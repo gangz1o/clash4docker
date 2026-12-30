@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,7 +27,11 @@ var (
 func DirectTransport() *http.Transport {
 	directTransportOnce.Do(func() {
 		directTransport = &http.Transport{
-			Proxy:                 nil,
+			Proxy: nil,
+			DialContext: (&net.Dialer{
+				Timeout:   10 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
 			MaxIdleConns:          16,
 			MaxIdleConnsPerHost:   6,
 			IdleConnTimeout:       30 * time.Second,
@@ -42,7 +47,11 @@ func DirectTransport() *http.Transport {
 func LoopbackTransport() *http.Transport {
 	loopbackTransportOnce.Do(func() {
 		loopbackTransport = &http.Transport{
-			Proxy:                 nil,
+			Proxy: nil,
+			DialContext: (&net.Dialer{
+				Timeout:   2 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
 			DisableCompression:    true,
 			MaxIdleConns:          8,
 			MaxIdleConnsPerHost:   8,
@@ -94,7 +103,11 @@ func ProxyTransport(proxyURL string) (*http.Transport, error) {
 		return tr, nil
 	}
 	tr := &http.Transport{
-		Proxy:                 http.ProxyURL(parsed),
+		Proxy: http.ProxyURL(parsed),
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
 		MaxIdleConns:          12,
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       30 * time.Second,

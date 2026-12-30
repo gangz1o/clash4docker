@@ -279,6 +279,7 @@ func (m *Manager) Uninstall(pluginID string) (bool, error) {
 		return false, err
 	}
 	delete(m.lastStatusWrite, pluginID)
+	m.runtime.DeletePluginLock(pluginID)
 	_ = m.store.DeletePluginData(pluginID)
 
 	if m.bridge != nil {
@@ -344,6 +345,10 @@ func (m *Manager) UpdateConfig(pluginID string, enabled bool, settings map[strin
 	inst.Settings = mergedSettings
 	inst.Cron = cronExpr
 	inst.UpdatedAt = time.Now().UTC()
+	if inst.LastRunStatus == "error" {
+		inst.LastRunStatus = ""
+		inst.LastRunError = ""
+	}
 	st.Installed[idx] = inst
 
 	if err := m.store.SaveState(st); err != nil {

@@ -108,31 +108,31 @@ export function ScriptOverridesEditor({
           title={`${scopeLabel} · JS 扩展脚本`}
           actions={
             !readOnly ? (
-              <>
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
                 {isDirty ? (
-                  <Button size="sm" variant="ghost" disabled={saving} onClick={onDiscard}>
+                  <Button size="sm" variant="ghost" className="px-2.5 sm:px-3.5 shrink-0" disabled={saving} onClick={onDiscard}>
                     <RotateCcw className="w-3.5 h-3.5" />
                     放弃
                   </Button>
                 ) : null}
-                <Button size="sm" disabled={checking} onClick={() => void handlePreview(false)}>
+                <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={checking} onClick={() => void handlePreview(false)}>
                   <Eye className="w-3.5 h-3.5" />
                   预览
                 </Button>
-                <Button size="sm" disabled={checking} onClick={() => void handlePreview(true)}>
+                <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={checking} onClick={() => void handlePreview(true)}>
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   校验 (-t)
                 </Button>
-                <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>
+                <Button size="sm" variant="primary" className="px-2.5 sm:px-3.5 shrink-0" disabled={saving} onClick={onSave}>
                   <Save className="w-3.5 h-3.5" />
                   {saving ? '保存中...' : '保存'}
                 </Button>
-              </>
+              </div>
             ) : null
           }
         />
 
-        <div className="mb-3 px-3.5 py-2.5 rounded-card bg-well flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-3 px-3.5 py-2.5 rounded-card bg-well flex items-center justify-between gap-2.5">
           <div className="flex-1 min-w-0">
             <Switch
               checked={enabled}
@@ -145,7 +145,7 @@ export function ScriptOverridesEditor({
               description="编译与重载时执行 main(config, profileName)"
             />
           </div>
-          <Badge tone={enabled ? 'ok' : 'mute'}>{enabled ? '已启用' : '未启用'}</Badge>
+          <Badge tone={enabled ? 'ok' : 'mute'} className="shrink-0">{enabled ? '已启用' : '未启用'}</Badge>
         </div>
 
         <div className="mb-3 px-3.5 py-2.5 rounded-card bg-st-info-bg text-st-info-tx text-xs leading-relaxed">
@@ -165,12 +165,12 @@ export function ScriptOverridesEditor({
         ) : null}
 
         {!readOnly ? (
-          <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-            <span className="text-xs text-quiet">模板：</span>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar mb-2.5">
+            <span className="text-xs text-quiet shrink-0 whitespace-nowrap">模板：</span>
             {SCRIPT_TEMPLATES.map((tpl) => (
               <Tooltip key={tpl.id} content={tpl.description}>
-                <span>
-                  <PillChip tone="brand" onClick={() => void applyTemplate(tpl)}>
+                <span className="shrink-0">
+                  <PillChip tone="brand" className="shrink-0" onClick={() => void applyTemplate(tpl)}>
                     {tpl.label}
                   </PillChip>
                 </span>

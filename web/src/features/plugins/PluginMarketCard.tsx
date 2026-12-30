@@ -61,36 +61,36 @@ export const PluginMarketCard = memo(function PluginMarketCard({
           </button>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => onSelect(item)}
-                className="text-sm font-semibold text-ink hover:text-brand transition-colors text-left truncate bg-transparent border-0 p-0 cursor-pointer max-w-full"
+                className="text-sm font-semibold text-ink hover:text-brand transition-colors text-left truncate bg-transparent border-0 p-0 cursor-pointer min-w-0 flex-1"
               >
                 {manifest.name}
               </button>
-              <Badge tone={trust.tone} size="xs">
+              <Badge tone={trust.tone} size="xs" className="shrink-0">
                 {trust.label}
               </Badge>
             </div>
-            <div className="flex items-center gap-2 mt-0.5 text-2xs text-quiet mono">
-              <span>v{manifest.version}</span>
+            <div className="flex items-center gap-2 mt-0.5 text-2xs text-quiet mono flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap">
+              <span className="shrink-0">v{manifest.version}</span>
               {perms.length === 0 ? (
                 <Tooltip content="离线编译沙箱，零网络权限">
-                  <span className="inline-flex items-center gap-0.5 text-st-ok-tx">
+                  <span className="inline-flex items-center gap-0.5 text-st-ok-tx shrink-0">
                     <ShieldCheck className="w-3 h-3" />
                     零权限
                   </span>
                 </Tooltip>
               ) : hasHighRisk ? (
                 <Tooltip content={`${perms.length} 项权限（含高敏感）`}>
-                  <span className="inline-flex items-center gap-0.5 text-st-warn-tx">
+                  <span className="inline-flex items-center gap-0.5 text-st-warn-tx shrink-0">
                     <ShieldAlert className="w-3 h-3" />
                     {perms.length} 项权限
                   </span>
                 </Tooltip>
               ) : (
-                <span>{perms.length} 项权限</span>
+                <span className="shrink-0">{perms.length} 项权限</span>
               )}
             </div>
           </div>
@@ -103,17 +103,17 @@ export const PluginMarketCard = memo(function PluginMarketCard({
           {manifest.description || '暂无简介'}
         </p>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
           {manifest.capabilities.slice(0, 3).map((cap) => {
             const meta = CAPABILITY_META[cap];
             return (
-              <Badge key={cap} tone={meta?.tone ?? 'mute'} variant="tag" size="xs">
+              <Badge key={cap} tone={meta?.tone ?? 'mute'} variant="tag" size="xs" className="shrink-0">
                 {meta?.label ?? cap}
               </Badge>
             );
           })}
           {(manifest.labels ?? []).slice(0, 3).map((lb) => (
-            <Badge key={lb} tone="mute" variant="tag" size="xs">
+            <Badge key={lb} tone="mute" variant="tag" size="xs" className="shrink-0">
               {lb}
             </Badge>
           ))}

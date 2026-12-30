@@ -4,13 +4,16 @@ import { X } from 'lucide-react';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import { Button } from '@/components/ui/Button';
 import { cn } from '@/lib/cn';
+import { getMediaQuerySnapshot, subscribeMediaQuery } from '@/lib/mediaQuery';
+
+const MOBILE_QUERY = '(max-width: 639px)';
 
 export interface PopoverProps {
   open: boolean;
   onClose: () => void;
   anchorRef: RefObject<HTMLElement | null>;
   align?: 'left' | 'right';
-  placement?: 'rail' | 'bottom-left' | 'bottom-right';
+  placement?: 'rail' | 'bottom-left' | 'bottom-right' | 'top-right';
   widthClass?: string;
   width?: number;
   mobileTitle?: string;
@@ -30,17 +33,15 @@ export function Popover({
   ariaLabel,
   children,
 }: PopoverProps) {
-  const [isMobile, setIsMobile] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia('(max-width: 639px)').matches : false,
-  );
+  const [, setMqlTick] = useState(0);
 
   useEffect(() => {
-    const mql = window.matchMedia('(max-width: 639px)');
-    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
-    setIsMobile(mql.matches);
-    mql.addEventListener('change', onChange);
-    return () => mql.removeEventListener('change', onChange);
-  }, []);
+    if (!open) return;
+    return subscribeMediaQuery(MOBILE_QUERY, () => setMqlTick((n) => n + 1));
+  }, [open]);
+
+  // Synchronously read breakpoint on open to prevent a 1-frame desktop-to-mobile flash.
+  const isMobile = open ? getMediaQuerySnapshot(MOBILE_QUERY, false) : false;
 
   const resolvedPlacement =
     placement ?? (align === 'right' ? 'bottom-right' : 'bottom-left');
@@ -84,11 +85,11 @@ export function Popover({
     );
   }
 
-  const side = resolvedPlacement === 'rail' ? 'right' : 'bottom';
+  const side = resolvedPlacement === 'rail' ? 'right' : resolvedPlacement === 'top-right' ? 'top' : 'bottom';
   const popAlign =
     resolvedPlacement === 'rail'
       ? 'end'
-      : resolvedPlacement === 'bottom-right'
+      : resolvedPlacement === 'bottom-right' || resolvedPlacement === 'top-right'
         ? 'end'
         : 'start';
 

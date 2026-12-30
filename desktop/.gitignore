@@ -1,0 +1,18 @@
+# Build outputs & download caches
+dist/
+bin/
+.cache/
+resources/
+*.app/
+*.dmg
+
+# Synced frontend bundle (keep placeholder for go:embed)
+webdist/*
+!webdist/index.html
+
+# Synced mihomo core archive (keep .gitkeep for go:embed)
+corebin/*
+!corebin/.gitkeep
+
+# OS
+.DS_Store

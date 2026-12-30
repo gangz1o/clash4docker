@@ -133,10 +133,10 @@ export function PluginReposDrawer({ open, readOnly, state, onClose, onSave }: Pl
             return (
               <div key={repo.id} className="rounded-card bg-well p-3 flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-semibold text-ink truncate">{repo.name}</span>
-                    <Badge tone={trust.tone} size="xs">{trust.label}</Badge>
-                    <span className="text-2xs mono text-quiet">@{repo.branch}</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-xs font-semibold text-ink truncate min-w-0">{repo.name}</span>
+                    <Badge tone={trust.tone} size="xs" className="shrink-0">{trust.label}</Badge>
+                    <span className="text-2xs mono text-quiet whitespace-nowrap shrink-0">@{repo.branch}</span>
                   </div>
                   <div className="text-2xs mono text-quiet break-all">{repo.url}</div>
                 </div>
@@ -206,11 +206,11 @@ export function PluginReposDrawer({ open, readOnly, state, onClose, onSave }: Pl
                 const exists = repos.some((r) => r.url.toLowerCase() === a.url.toLowerCase());
                 return (
                   <div key={a.id} className="rounded-card bg-well p-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs font-medium text-ink truncate">{a.name}</div>
                       <div className="text-2xs text-quiet truncate">{a.description || a.url}</div>
                     </div>
-                    <Button size="xs" variant={exists ? 'secondary' : 'primary'} disabled={exists || readOnly} onClick={() => subscribeAlliance(a)}>
+                    <Button size="xs" variant={exists ? 'secondary' : 'primary'} className="shrink-0" disabled={exists || readOnly} onClick={() => subscribeAlliance(a)}>
                       {exists ? '已添加' : '订阅'}
                     </Button>
                   </div>

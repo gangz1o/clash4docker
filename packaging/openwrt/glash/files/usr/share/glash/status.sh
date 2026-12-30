@@ -89,9 +89,10 @@ if [ -d "$GLASH_CORE_LOCK" ]; then
 fi
 
 geodata_ready=0
-if { [ -s "${CONFIG_DIR}/geoip.metadb" ] || [ -s "${GLASH_GEODATA_DIR}/geoip.metadb" ]; } && \
-   { [ -s "${CONFIG_DIR}/geosite.dat" ] || [ -s "${GLASH_GEODATA_DIR}/geosite.dat" ]; }; then
-	geodata_ready=1
+if [ -s "${CONFIG_DIR}/geoip.metadb" ] || [ -s "${GLASH_GEODATA_DIR}/geoip.metadb" ]; then
+	if [ "${GEODATA_LITE:-1}" = "1" ] || [ -s "${CONFIG_DIR}/geosite.dat" ] || [ -s "${GLASH_GEODATA_DIR}/geosite.dat" ]; then
+		geodata_ready=1
+	fi
 fi
 
 json_init

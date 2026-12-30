@@ -12,6 +12,7 @@ import { glashApi } from '@/api/glash';
 import { opsApi } from '@/api/ops';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
+import { installAndroidApk } from '@/lib/androidBridge';
 import type { AppUpdateInfo } from '@/types/ops';
 
 interface AppUpdateContextValue {
@@ -157,6 +158,19 @@ export function AppUpdateProvider({ children }: { children: ReactNode }) {
       if (res.appUpdate) setInfo(res.appUpdate);
       if (!res.upgraded) {
         push('ok', res.message || `glash 已是最新版本 (${res.targetVersion})`);
+        return true;
+      }
+      if (res.method === 'android-apk') {
+        const launched = Boolean(res.downloadedPath && installAndroidApk(res.downloadedPath));
+        if (launched) {
+          push('ok', res.message || 'APK 校验完成，正在拉起系统安装器...');
+        } else {
+          push('warn', 'APK 已下载完成，请前往 GitHub Release 或系统文件管理器手动安装');
+        }
+        return true;
+      }
+      if (res.method === 'desktop-installer') {
+        push('ok', res.message || '安装包已下载并打开，请按提示完成更新');
         return true;
       }
       push('info', res.message || `正在平滑切换至 ${res.targetVersion}，页面将自动刷新...`);

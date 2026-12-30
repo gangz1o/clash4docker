@@ -13,6 +13,16 @@ const REGION_RULES = [
   { name: '🇹🇷 土耳其', regex: /🇹🇷|土耳其|TR|Turkey/i },
 ];
 
+function extractRuleTarget(rule) {
+  var parts = String(rule || '').split(',');
+  if (parts.length < 2) return '';
+  var last = parts[parts.length - 1].trim();
+  if (last.toLowerCase() === 'no-resolve' && parts.length >= 3) {
+    return parts[parts.length - 2].trim();
+  }
+  return last;
+}
+
 function onCompile(config, ctx) {
   const s = ctx.settings || {};
   const rawProxies = Array.isArray(config.proxies) ? config.proxies : [];
@@ -70,6 +80,24 @@ function onCompile(config, ctx) {
     : regionNames;
   const aiChoices = (aiFiltered.length > 0 ? aiFiltered : regionNames).concat(['🚀 节点选择']);
 
+  // Preserve safe adblock / reject / whitelist rules injected by prior compile plugins (e.g. adguard-adblock)
+  // so plugin compilation order never silently discards ad-blocking rules.
+  var existingRules = Array.isArray(config.rules) ? config.rules : [];
+  var preservedLeading = [];
+  var preservedSeen = {};
+  for (var er = 0; er < existingRules.length; er++) {
+    var line = String(existingRules[er] || '').trim();
+    if (!line || preservedSeen[line]) continue;
+    var upper = line.toUpperCase();
+    var target = extractRuleTarget(line);
+    var isAdblockRule = upper.indexOf('RULE-SET,GLASH_ADGUARD_') === 0;
+    var isRejectRule = target === 'REJECT' || target === 'REJECT-DROP' || target === 'PASS';
+    if (isAdblockRule || isRejectRule) {
+      preservedLeading.push(line);
+      preservedSeen[line] = true;
+    }
+  }
+
   config['proxy-groups'] = [
     { name: '🚀 节点选择', type: 'select', proxies: ['♻️ 自动选择'].concat(regionNames, ['DIRECT']) },
     { name: '♻️ 自动选择', type: 'url-test', url: testUrl, interval: interval, tolerance: 50, proxies: allNames },
@@ -78,7 +106,7 @@ function onCompile(config, ctx) {
     { name: '💬 Telegram', type: 'select', proxies: ['🚀 节点选择'].concat(regionNames) },
   ].concat(regionGroups);
 
-  config.rules = [
+  var baseRules = [
     'IP-CIDR,127.0.0.0/8,DIRECT,no-resolve',
     'IP-CIDR,10.0.0.0/8,DIRECT,no-resolve',
     'IP-CIDR,172.16.0.0/12,DIRECT,no-resolve',
@@ -98,6 +126,12 @@ function onCompile(config, ctx) {
     'MATCH,🚀 节点选择',
   ];
 
-  ctx.log('[' + (ctx.profileName || 'profile') + '] 整理 ' + proxies.length + ' 个节点，生成 ' + regionGroups.length + ' 个地区分组');
+  config.rules = preservedLeading.concat(baseRules);
+
+  ctx.log(
+    '[' + (ctx.profileName || 'profile') + '] 整理 ' + proxies.length + ' 个节点，生成 ' +
+      regionGroups.length + ' 个地区分组' +
+      (preservedLeading.length > 0 ? '（保留 ' + preservedLeading.length + ' 条前置拦截规则）' : '')
+  );
   return config;
 }

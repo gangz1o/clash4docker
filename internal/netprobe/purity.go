@@ -2,19 +2,16 @@ package netprobe
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/netip"
-	"net/url"
 	"strings"
 	"time"
 )
 
 // ProbePurity inspects IP purity, datacenter/residential type, and proxy/risk score on demand.
 func (p *Prober) ProbePurity(ctx context.Context, targetIP, proxyURL string, proxyRunning bool, force bool) PurityReport {
-	ip := strings.TrimSpace(targetIP)
+	rawTarget := strings.TrimSpace(targetIP)
+	ip := rawTarget
 	if ip == "" {
 		eg := p.ProbeEgress(ctx, proxyURL, proxyRunning, false)
 		if eg.Proxy.IPv4 != nil {
@@ -43,7 +40,8 @@ func (p *Prober) ProbePurity(ctx context.Context, targetIP, proxyURL string, pro
 			Error:     "IP 地址格式无效",
 		}
 	}
-	ip = addr.Unmap().String()
+	unmapped := addr.Unmap()
+	ip = unmapped.String()
 
 	p.mu.Lock()
 	if !force {
@@ -62,28 +60,17 @@ func (p *Prober) ProbePurity(ctx context.Context, targetIP, proxyURL string, pro
 
 	sfKey := fmt.Sprintf("purity:%s:%s:%v", ip, useProxy, force)
 	res := p.sf.Do(sfKey, func() any {
-		report, err := p.fetchIPQuery(ctx, ip, useProxy)
-		if err != nil && useProxy != "" {
-			report, err = p.fetchIPQuery(ctx, ip, "")
-		}
-		if err != nil {
-			fb, fbErr := p.fetchIPApiComFallback(ctx, ip, useProxy)
-			if fbErr != nil && useProxy != "" {
-				fb, fbErr = p.fetchIPApiComFallback(ctx, ip, "")
-			}
-			if fbErr == nil {
-				report = fb
-				err = nil
-			}
-		}
-		if err != nil {
+		cascadeCtx, cancel := context.WithTimeout(ctx, purityCascadeTimeout)
+		defer cancel()
+		report, probeErr := p.resolvePurityReport(cascadeCtx, ip, rawTarget == "", unmapped.Is4(), useProxy)
+		if probeErr != nil {
 			return PurityReport{
 				CheckedAt: time.Now().UTC(),
 				IP:        ip,
 				IPType:    "unknown",
 				RiskLevel: "unknown",
-				Source:    "ipquery.io",
-				Error:     fmt.Sprintf("纯净度接口暂不可用: %v", err),
+				Source:    "ippure.com",
+				Error:     fmt.Sprintf("纯净度接口暂不可用: %v", probeErr),
 			}
 		}
 
@@ -93,6 +80,98 @@ func (p *Prober) ProbePurity(ctx context.Context, targetIP, proxyURL string, pro
 		return report
 	})
 	return res.(PurityReport)
+}
+
+func (p *Prober) resolvePurityReport(ctx context.Context, ip string, implicitTarget, wantV4 bool, useProxy string) (PurityReport, error) {
+	// Preserve direct-mock behavior when a caller/test explicitly customizes only purityURLTemplate.
+	customIPQueryOnly := p.purityURLTemplate != defaultPurityIPQueryTpl &&
+		p.puritySelfURL == defaultPuritySelfURL &&
+		p.purityProxyCheckTpl == defaultPurityProxyCheckTpl
+	if customIPQueryOnly {
+		return p.resolveWithIPQueryAndFallback(ctx, ip, useProxy)
+	}
+
+	var lastErr error
+	var dubiousIPPure *PurityReport
+
+	// Tier 1: my.ippure.com/v1/info provides continuous 0..100 fraudScore for the current egress IP.
+	// Never retry direct when useProxy != "" because ippure always scores the caller's egress IP.
+	if p.puritySelfURL != "" && (useProxy != "" || implicitTarget) {
+		rep, err := p.fetchIPPure(ctx, ip, useProxy, wantV4)
+		if err == nil {
+			if rep.RiskScore == "0/100" && rep.IsDatacenter {
+				dubiousIPPure = &rep
+			} else {
+				return rep, nil
+			}
+		} else {
+			lastErr = err
+		}
+	}
+
+	// Tier 2: proxycheck.io accepts any target IPv4/IPv6 and returns granular risk (0..100) + VPN/TOR/Hosting flags.
+	if p.purityProxyCheckTpl != "" && ctx.Err() == nil {
+		rep, err := p.fetchProxyCheck(ctx, ip, useProxy)
+		if err != nil && useProxy != "" && ctx.Err() == nil {
+			rep, err = p.fetchProxyCheck(ctx, ip, "")
+		}
+		if err == nil {
+			return rep, nil
+		}
+		lastErr = err
+	}
+
+	if dubiousIPPure != nil {
+		dubiousIPPure.RiskScore = fmt.Sprintf("%d/100", deriveFallbackRiskScore(false, false, false, true, dubiousIPPure.RiskLevel))
+		return *dubiousIPPure, nil
+	}
+
+	if ctx.Err() != nil {
+		return PurityReport{}, ctx.Err()
+	}
+
+	// Tier 3 & 4: ipquery.io (with zero-score consistency guard) -> ip-api.com.
+	rep, err := p.resolveWithIPQueryAndFallback(ctx, ip, useProxy)
+	if err == nil {
+		return rep, nil
+	}
+	if err != nil {
+		lastErr = err
+	}
+	return PurityReport{}, lastErr
+}
+
+func (p *Prober) resolveWithIPQueryAndFallback(ctx context.Context, ip, useProxy string) (PurityReport, error) {
+	var err error
+	if p.purityURLTemplate != "" && ctx.Err() == nil {
+		var rep PurityReport
+		rep, err = p.fetchIPQuery(ctx, ip, useProxy)
+		if err != nil && useProxy != "" && ctx.Err() == nil {
+			rep, err = p.fetchIPQuery(ctx, ip, "")
+		}
+		if err == nil {
+			return rep, nil
+		}
+	}
+	if p.purityFallbackTpl != "" && ctx.Err() == nil {
+		fb, fbErr := p.fetchIPApiComFallback(ctx, ip, useProxy)
+		if fbErr != nil && useProxy != "" && ctx.Err() == nil {
+			fb, fbErr = p.fetchIPApiComFallback(ctx, ip, "")
+		}
+		if fbErr == nil {
+			return fb, nil
+		}
+		if err == nil {
+			err = fbErr
+		}
+	}
+	if ctx.Err() != nil {
+		return PurityReport{}, ctx.Err()
+	}
+	if err == nil {
+		err = fmt.Errorf("未配置纯净度检测数据源")
+	}
+	return PurityReport{}, err
 }
 
 func (p *Prober) putPurityCacheLocked(ip string, report PurityReport) {
@@ -121,165 +200,39 @@ func (p *Prober) putPurityCacheLocked(ip string, report PurityReport) {
 	p.purityCache[ip] = report
 }
 
-func (p *Prober) fetchIPQuery(ctx context.Context, ip, proxyURL string) (PurityReport, error) {
-	endpoint := fmt.Sprintf(p.purityURLTemplate, url.PathEscape(ip))
-	client := newProbeHTTPClient(proxyURL, "tcp", 6*time.Second)
-	defer client.CloseIdleConnections()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return PurityReport{}, err
+func clampRiskScore(score int) int {
+	if score < 0 {
+		return 0
 	}
-	req.Header.Set("User-Agent", defaultUserAgent)
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return PurityReport{}, err
+	if score > 100 {
+		return 100
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return PurityReport{}, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	if err != nil {
-		return PurityReport{}, err
-	}
-
-	var raw struct {
-		IP  string `json:"ip"`
-		ISP struct {
-			ASN string `json:"asn"`
-			Org string `json:"org"`
-			ISP string `json:"isp"`
-		} `json:"isp"`
-		Location struct {
-			Country     string `json:"country"`
-			CountryCode string `json:"country_code"`
-		} `json:"location"`
-		Risk struct {
-			IsMobile     bool `json:"is_mobile"`
-			IsVPN        bool `json:"is_vpn"`
-			IsTor        bool `json:"is_tor"`
-			IsProxy      bool `json:"is_proxy"`
-			IsDatacenter bool `json:"is_datacenter"`
-			RiskScore    int  `json:"risk_score"`
-		} `json:"risk"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return PurityReport{}, err
-	}
-	if raw.IP == "" {
-		return PurityReport{}, fmt.Errorf("empty ipquery payload")
-	}
-
-	org := firstNonEmpty(raw.ISP.Org, raw.ISP.ISP)
-	isDC := raw.Risk.IsDatacenter || looksLikeHostingOrg(org)
-	ipType := "residential"
-	if isDC {
-		ipType = "datacenter"
-	} else if raw.Risk.IsMobile {
-		ipType = "residential"
-	} else if org == "" {
-		ipType = "unknown"
-	}
-
-	riskLevel := classifyScoreRisk(
-		raw.Risk.IsTor,
-		raw.Risk.IsProxy,
-		raw.Risk.IsVPN,
-		isDC,
-		raw.Risk.RiskScore,
-	)
-
-	return PurityReport{
-		CheckedAt:    time.Now().UTC(),
-		IP:           raw.IP,
-		IPType:       ipType,
-		RiskLevel:    riskLevel,
-		RiskScore:    fmt.Sprintf("%d/100", raw.Risk.RiskScore),
-		IsDatacenter: isDC,
-		IsProxy:      raw.Risk.IsProxy,
-		IsVPN:        raw.Risk.IsVPN,
-		IsTor:        raw.Risk.IsTor,
-		IsAbuser:     raw.Risk.RiskScore >= 70,
-		ASN:          normalizeASN(raw.ISP.ASN),
-		Company:      org,
-		CountryCode:  normalizeCountryCode(raw.Location.CountryCode),
-		Country:      raw.Location.Country,
-		Source:       "ipquery.io",
-	}, nil
+	return score
 }
 
-func (p *Prober) fetchIPApiComFallback(ctx context.Context, ip, proxyURL string) (PurityReport, error) {
-	endpoint := fmt.Sprintf(p.purityFallbackTpl, url.PathEscape(ip))
-	client := newProbeHTTPClient(proxyURL, "tcp", 5*time.Second)
-	defer client.CloseIdleConnections()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return PurityReport{}, err
+func deriveFallbackRiskScore(isTor, isProxy, isVPN, isDC bool, riskLevel string) int {
+	if isTor {
+		return 90
 	}
-	req.Header.Set("User-Agent", defaultUserAgent)
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return PurityReport{}, err
+	if isProxy && isDC {
+		return 65
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return PurityReport{}, fmt.Errorf("HTTP %d", resp.StatusCode)
+	if isProxy || isVPN {
+		return 55
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 128*1024))
-	if err != nil {
-		return PurityReport{}, err
-	}
-
-	var raw struct {
-		Status      string `json:"status"`
-		Country     string `json:"country"`
-		CountryCode string `json:"countryCode"`
-		ISP         string `json:"isp"`
-		Org         string `json:"org"`
-		AS          string `json:"as"`
-		Mobile      bool   `json:"mobile"`
-		Proxy       bool   `json:"proxy"`
-		Hosting     bool   `json:"hosting"`
-		Query       string `json:"query"`
-	}
-	if err := json.Unmarshal(body, &raw); err != nil || raw.Status != "success" {
-		return PurityReport{}, fmt.Errorf("invalid ip-api response")
-	}
-
-	asn, asOrg := splitASNOrg(raw.AS)
-	company := firstNonEmpty(raw.Org, raw.ISP, asOrg)
-	isDC := raw.Hosting || looksLikeHostingOrg(company)
-	ipType := "residential"
 	if isDC {
-		ipType = "datacenter"
-	} else if company == "" {
-		ipType = "unknown"
+		return 40
 	}
-	riskLevel := "low"
-	if raw.Proxy {
-		riskLevel = "medium"
-	} else if isDC {
-		riskLevel = "medium"
+	switch riskLevel {
+	case "high":
+		return 75
+	case "medium":
+		return 40
+	case "low":
+		return 10
+	default:
+		return 0
 	}
-
-	return PurityReport{
-		CheckedAt:    time.Now().UTC(),
-		IP:           firstNonEmpty(raw.Query, ip),
-		IPType:       ipType,
-		RiskLevel:    riskLevel,
-		IsDatacenter: isDC,
-		IsProxy:      raw.Proxy,
-		ASN:          asn,
-		Company:      company,
-		CountryCode:  normalizeCountryCode(raw.CountryCode),
-		Country:      raw.Country,
-		Source:       "ip-api.com",
-	}, nil
 }
 
 func classifyScoreRisk(isTor, isProxy, isVPN, isDC bool, score int) string {

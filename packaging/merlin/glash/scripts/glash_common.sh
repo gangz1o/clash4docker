@@ -101,14 +101,13 @@ glash_load_config() {
 	local mem_mb
 	mem_mb="$(glash_mem_total_mb)"
 	local def_low_mem="0"
-	local def_glash_mem="32MiB"
-	local def_mihomo_mem="256MiB"
-	local def_mihomo_gogc="60"
+	# Leave memory limits empty by default so glashd memguard auto-scales cleanly from /proc/meminfo
+	# (explicit user dbus overrides remain honored).
+	local def_glash_mem=""
+	local def_mihomo_mem=""
+	local def_mihomo_gogc=""
 	if [ "${mem_mb:-512}" -lt 900 ]; then
 		def_low_mem="1"
-		def_glash_mem="20MiB"
-		def_mihomo_mem="128MiB"
-		def_mihomo_gogc="40"
 	fi
 
 	ENABLED="$(glash_db_get glash_enable 1)"
@@ -172,7 +171,7 @@ glash_load_config() {
 	case "$PROXY_MODE" in off|tun|redir-tproxy|tproxy|redir) ;; *) PROXY_MODE=off ;; esac
 	case "$DNS_MODE" in none|dnsmasq) ;; *) DNS_MODE=none ;; esac
 
-	TUN_DEVICE="$(printf '%s' "$TUN_DEVICE" | tr -cd 'a-zA-Z0-9_-')"
+	TUN_DEVICE="$(printf '%s\n' "$TUN_DEVICE" | awk 'NR==1 { gsub(/[^a-zA-Z0-9_-]/, ""); print substr($0, 1, 15) }')"
 	[ -n "$TUN_DEVICE" ] || TUN_DEVICE="glash0"
 
 	GLASH_MEM_LIMIT="$(printf '%s' "$GLASH_MEM_LIMIT" | tr -cd '0-9A-Za-z')"

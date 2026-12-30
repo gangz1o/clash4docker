@@ -16,12 +16,17 @@ import (
 )
 
 const (
-	defaultUserAgent   = "glash-netprobe/3.0"
-	egressCacheTTL     = 45 * time.Second
-	connectCacheTTL    = 30 * time.Second
-	purityCacheTTL     = 5 * time.Minute
-	maxPurityCacheSize = 500
-	singleProbeTimeout = 4500 * time.Millisecond
+	defaultUserAgent           = "glash-netprobe/3.0"
+	egressCacheTTL             = 45 * time.Second
+	connectCacheTTL            = 30 * time.Second
+	purityCacheTTL             = 5 * time.Minute
+	maxPurityCacheSize         = 500
+	singleProbeTimeout         = 4500 * time.Millisecond
+	purityCascadeTimeout       = 14 * time.Second
+	defaultPuritySelfURL       = "https://my.ippure.com/v1/info"
+	defaultPurityProxyCheckTpl = "https://proxycheck.io/v2/%s?vpn=1&asn=1&risk=1"
+	defaultPurityIPQueryTpl    = "https://api.ipquery.io/%s"
+	defaultPurityFallbackTpl   = "http://ip-api.com/json/%s?fields=status,country,countryCode,isp,org,as,mobile,proxy,hosting,query"
 )
 
 type sfCall struct {
@@ -67,13 +72,15 @@ type geoEndpoint struct {
 
 // Prober performs server-side direct & proxy egress, purity, and connectivity probes with TTL caching & singleflight.
 type Prober struct {
-	directV4Endpoints []geoEndpoint
-	proxyV4Endpoints  []geoEndpoint
-	ipv6Endpoints     []geoEndpoint
-	purityURLTemplate string
-	purityFallbackTpl string
-	geoBatchURL       string
-	connectTargets    []ConnectivityTarget
+	directV4Endpoints   []geoEndpoint
+	proxyV4Endpoints    []geoEndpoint
+	ipv6Endpoints       []geoEndpoint
+	puritySelfURL       string
+	purityProxyCheckTpl string
+	purityURLTemplate   string
+	purityFallbackTpl   string
+	geoBatchURL         string
+	connectTargets      []ConnectivityTarget
 
 	sf                     singleflightGroup
 	mu                     sync.Mutex
@@ -109,8 +116,10 @@ func NewProber() *Prober {
 			{name: "ip.sb", url: "https://api-ipv6.ip.sb/geoip", parser: "ipsb"},
 			{name: "ipify", url: "https://api6.ipify.org?format=json", parser: "ipify"},
 		},
-		purityURLTemplate: "https://api.ipquery.io/%s",
-		purityFallbackTpl: "http://ip-api.com/json/%s?fields=status,country,countryCode,isp,org,as,mobile,proxy,hosting,query",
+		puritySelfURL:       defaultPuritySelfURL,
+		purityProxyCheckTpl: defaultPurityProxyCheckTpl,
+		purityURLTemplate:   defaultPurityIPQueryTpl,
+		purityFallbackTpl:   defaultPurityFallbackTpl,
 		geoBatchURL:       defaultGeoBatchEP,
 		connectTargets:    defaultConnectivityTargets(),
 		purityCache:       make(map[string]PurityReport),

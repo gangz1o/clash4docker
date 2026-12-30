@@ -8,8 +8,8 @@ import { Card, CardHeader } from '@/components/ui/Card';
 import { Collapsible, CollapsiblePanel } from '@/components/ui/Collapsible';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { formatBytes } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
 import type { DiagnosticsReport, EffectivePorts, MihomoStatus, NavSection } from '@/types/glash';
 import type { TelemetrySnapshot } from '@/types/ops';
 
@@ -30,11 +30,15 @@ export const HostNetworkPanel = memo(function HostNetworkPanel({
 }: HostNetworkPanelProps) {
   const { push } = useToast();
   const [telemetry, setTelemetry] = useState<TelemetrySnapshot | null>(null);
-  const [copiedKey, setCopiedKey] = useState('');
+  const { copiedKey, copy } = useCopyFeedback(1400);
   const [showStderr, setShowStderr] = useState(false);
 
   useEffect(() => {
-    void opsApi.getTelemetry().then(setTelemetry).catch(() => {});
+    const ctrl = new AbortController();
+    void opsApi.getTelemetry(ctrl.signal).then((t) => {
+      if (!ctrl.signal.aborted) setTelemetry(t);
+    }).catch(() => {});
+    return () => ctrl.abort();
   }, []);
 
   const net = diagnostics.network;
@@ -58,10 +62,8 @@ export const HostNetworkPanel = memo(function HostNetworkPanel({
   ];
 
   const handleCopy = async (key: string, text: string) => {
-    if (await copyToClipboard(text)) {
-      setCopiedKey(key);
+    if (await copy(text, key)) {
       push('ok', '已复制');
-      window.setTimeout(() => setCopiedKey(''), 1400);
     }
   };
 
@@ -80,22 +82,22 @@ export const HostNetworkPanel = memo(function HostNetworkPanel({
               ) : null
             }
           />
-          <div className="flex flex-wrap gap-1.5">
-            <Badge variant="tag" size="xs" tone={net?.networkMode === 'host' ? 'ok' : 'info'}>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+            <Badge variant="tag" size="xs" tone={net?.networkMode === 'host' ? 'ok' : 'info'} className="whitespace-nowrap shrink-0">
               <Network className="w-3 h-3" />
               {net?.networkMode || 'unknown'}
             </Badge>
-            <Badge variant="tag" size="xs" tone={net?.ipv4Forward ? 'ok' : 'mute'}>
+            <Badge variant="tag" size="xs" tone={net?.ipv4Forward ? 'ok' : 'mute'} className="whitespace-nowrap shrink-0">
               IPv4 转发 {net?.ipv4Forward ? '开' : '关'}
             </Badge>
-            <Badge variant="tag" size="xs" tone={net?.hasNftables ? 'ok' : 'mute'}>
+            <Badge variant="tag" size="xs" tone={net?.hasNftables ? 'ok' : 'mute'} className="whitespace-nowrap shrink-0">
               nftables {net?.hasNftables ? '就绪' : '无'}
             </Badge>
-            <Badge variant="tag" size="xs" tone={net?.port53Occupied ? 'warn' : 'ok'}>
+            <Badge variant="tag" size="xs" tone={net?.port53Occupied ? 'warn' : 'ok'} className="whitespace-nowrap shrink-0">
               53 端口 {net?.port53Occupied ? '占用' : '空闲'}
             </Badge>
             {(mihomo.restartCount ?? 0) > 0 ? (
-              <Badge tone={mihomo.autoRestartPaused ? 'err' : 'warn'} dot>
+              <Badge tone={mihomo.autoRestartPaused ? 'err' : 'warn'} dot className="whitespace-nowrap shrink-0">
                 自愈 {mihomo.restartCount} 次{mihomo.autoRestartPaused ? '（已熔断）' : ''}
               </Badge>
             ) : null}

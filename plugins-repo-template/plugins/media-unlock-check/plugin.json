@@ -6,7 +6,7 @@
   "author": "gangz1o",
   "authorUrl": "https://github.com/gangz1o",
   "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/media-unlock-check",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minGlashVersion": "3.2.0",
   "labels": ["探测", "AI", "流媒体"],
   "capabilities": ["cron", "action", "view"],
@@ -20,6 +20,7 @@
     }
   ],
   "history": {
+    "1.1.0": "支持递归展开嵌套子策略组探测、补齐浏览器请求头与 YouTube 地区识别，并在探测通道未就绪时快速给出明确提示",
     "1.0.0": "首发：支持 ChatGPT / Claude / Netflix / YouTube 隔离探测与可视化解锁矩阵"
   },
   "configSchema": [

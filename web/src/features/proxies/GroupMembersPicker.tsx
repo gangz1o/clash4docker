@@ -68,15 +68,15 @@ export function GroupMembersPicker({
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink">添加成员</span>
+        <div className="flex items-center justify-between gap-2 flex-nowrap">
+          <span className="text-xs font-medium text-ink whitespace-nowrap shrink-0">添加成员</span>
           <SearchInput
             compact
             value={search}
             onValueChange={setSearch}
             placeholder="筛选..."
             aria-label="筛选成员"
-            wrapperClassName="w-36 sm:w-44"
+            wrapperClassName="w-36 sm:w-44 shrink-0"
           />
         </div>
         <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto overscroll-contain">

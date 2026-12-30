@@ -12,6 +12,7 @@ import {
   RuleProviderSearchResults,
 } from '@/features/rules/RuleProviderSearchResults';
 import { formatRelativeTime } from '@/lib/format';
+import { usePersistedSearch } from '@/hooks/usePersistedState';
 import type { RuleProvider } from '@/types/mihomo';
 import type { RuleProviderSearchResult } from '@/types/rulesets';
 
@@ -39,7 +40,7 @@ export function RuleProvidersCard({
   onUpdateAll,
 }: RuleProvidersCardProps) {
   const { push } = useToast();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistedSearch('glash-search-rule-providers');
   const [behaviorFilter, setBehaviorFilter] = useState('all');
   const [searchingContent, setSearchingContent] = useState(false);
   const [contentResult, setContentResult] = useState<RuleProviderSearchResult | null>(null);
@@ -89,7 +90,7 @@ export function RuleProvidersCard({
       <CardHeader
         title={`规则集（${providers.length}）`}
         actions={
-          <Button size="sm" disabled={updatingAll || Boolean(busyProvider)} onClick={() => void onUpdateAll()}>
+          <Button size="sm" className="shrink-0" disabled={updatingAll || Boolean(busyProvider)} onClick={() => void onUpdateAll()}>
             <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
             {updatingAll
               ? updateProgress
@@ -128,13 +129,14 @@ export function RuleProvidersCard({
         </form>
 
         {behaviors.length > 1 ? (
-          <div className="flex items-center gap-1 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
             {['all', ...behaviors].map((b) => (
               <PillChip
                 key={b}
                 tone="ink"
                 active={behaviorFilter === b}
                 onClick={() => setBehaviorFilter(b)}
+                className="shrink-0"
               >
                 {b === 'all' ? '全部' : b}
               </PillChip>
@@ -176,25 +178,24 @@ export function RuleProvidersCard({
                 }}
                 className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-card bg-well hover:bg-well-hover/70 transition-colors cursor-pointer group"
               >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-sm font-medium text-ink truncate">{p.name}</span>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="text-sm font-medium text-ink truncate">{p.name}</div>
+                  <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar text-xs text-quiet tabular whitespace-nowrap">
                     {pols.map((pol) => (
-                      <Badge key={pol} tone={policyTone(pol)}>
+                      <Badge key={pol} size="xs" tone={policyTone(pol)} className="shrink-0">
                         {pol}
                       </Badge>
                     ))}
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-wrap text-xs text-quiet tabular">
-                    <Badge variant="tag" size="xs" tone="info">{p.behavior}</Badge>
-                    <Badge variant="tag" size="xs" tone="mute">{p.ruleCount.toLocaleString()} 条</Badge>
-                    <span>{formatRelativeTime(p.updatedAt)}</span>
+                    <Badge variant="tag" size="xs" tone="info" className="shrink-0">{p.behavior}</Badge>
+                    <Badge variant="tag" size="xs" tone="mute" className="shrink-0">{p.ruleCount.toLocaleString()} 条</Badge>
+                    <span className="shrink-0">{formatRelativeTime(p.updatedAt)}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
                   <Button
                     size="sm"
                     variant="ghost"
+                    className="px-2 sm:px-3 shrink-0"
                     disabled={isBusy || updatingAll}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -206,7 +207,7 @@ export function RuleProvidersCard({
                     <RefreshCw className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
                     <span className="hidden sm:inline">更新</span>
                   </Button>
-                  <ChevronRight className="w-4 h-4 text-quiet group-hover:text-ink transition-colors" />
+                  <ChevronRight className="w-4 h-4 text-quiet group-hover:text-ink transition-colors shrink-0" />
                 </div>
               </div>
             );

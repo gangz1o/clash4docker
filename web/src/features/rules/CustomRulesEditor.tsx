@@ -6,9 +6,14 @@ import { Textarea } from '@/components/ui/Field';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { useToast } from '@/context/ToastContext';
 import { CustomRuleAddForm } from '@/features/rules/CustomRuleAddForm';
-import { CustomRuleRow } from '@/features/rules/CustomRuleRow';
+import {
+  createRuleEditDraft,
+  CustomRuleRow,
+  type CustomRuleEditDraft,
+} from '@/features/rules/CustomRuleRow';
 import { CustomRulesMobileList } from '@/features/rules/CustomRulesMobileList';
 import { parseBatchRules, ruleDedupKey } from '@/features/rules/customRuleHelpers';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { CustomRule, DiagnosticsReport } from '@/types/glash';
 
 interface CustomRulesEditorProps {
@@ -27,8 +32,15 @@ export function CustomRulesEditor({
   rules, targetOptions, diagnostics, isDirty, readOnly, saving, onChange, onDiscard, onSave,
 }: CustomRulesEditorProps) {
   const { push } = useToast();
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchText, setBatchText] = useState('');
+  const [editDraft, setEditDraft] = useState<CustomRuleEditDraft | null>(null);
+
+  const handleStartEdit = (rule: CustomRule) => {
+    setEditDraft(createRuleEditDraft(rule, targetOptions));
+  };
+  const handleCancelEdit = () => setEditDraft(null);
 
   const applyPTPreset = () => {
     const existingKeys = new Set(rules.map((r) => ruleDedupKey(r.type, r.payload)));
@@ -71,33 +83,33 @@ export function CustomRulesEditor({
         title="自定义置顶规则"
         actions={
           !readOnly ? (
-            <>
-              <Button size="sm" variant="secondary" onClick={() => setBatchOpen((v) => !v)}>
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
+              <Button size="sm" variant="secondary" className="px-2.5 sm:px-3.5 shrink-0" onClick={() => setBatchOpen((v) => !v)}>
                 <FileText className="w-3.5 h-3.5" />
                 批量导入
               </Button>
-              <Button size="sm" variant="secondary" onClick={applyPTPreset}>
+              <Button size="sm" variant="secondary" className="px-2.5 sm:px-3.5 shrink-0" onClick={applyPTPreset}>
                 <Sparkles className="w-3.5 h-3.5" />
                 PT 直连模板
               </Button>
-              <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>
+              <Button size="sm" variant="primary" className="px-2.5 sm:px-3.5 shrink-0" disabled={saving} onClick={onSave}>
                 <Save className="w-3.5 h-3.5" />
                 {saving ? '保存中...' : '保存'}
               </Button>
-            </>
+            </div>
           ) : null
         }
       />
 
       {isDirty && !readOnly ? (
-        <div className="mb-4 px-3.5 py-2.5 rounded-card bg-st-warn-bg flex flex-wrap items-center justify-between gap-2 text-xs text-st-warn-tx">
-          <span>有未保存改动</span>
-          <div className="flex items-center gap-1.5">
-            <Button size="sm" variant="ghost" disabled={saving} onClick={onDiscard}>
+        <div className="mb-4 px-3.5 py-2.5 rounded-card bg-st-warn-bg flex items-center justify-between gap-2 text-xs text-st-warn-tx">
+          <span className="whitespace-nowrap">有未保存改动</span>
+          <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
+            <Button size="sm" variant="ghost" className="shrink-0" disabled={saving} onClick={onDiscard}>
               <RotateCcw className="w-3.5 h-3.5" />
               放弃
             </Button>
-            <Button size="sm" variant="primary" disabled={saving} onClick={onSave}>
+            <Button size="sm" variant="primary" className="shrink-0" disabled={saving} onClick={onSave}>
               <Save className="w-3.5 h-3.5" />
               保存
             </Button>
@@ -132,38 +144,51 @@ export function CustomRulesEditor({
 
       {rules.length === 0 ? (
         <div className="text-sm text-quiet py-8 text-center rounded-card bg-well">暂无自定义规则</div>
+      ) : !isDesktop ? (
+        <CustomRulesMobileList
+          rules={rules}
+          targetOptions={targetOptions}
+          readOnly={readOnly}
+          editDraft={editDraft}
+          onStartEdit={handleStartEdit}
+          onChangeDraft={setEditDraft}
+          onCancelEdit={handleCancelEdit}
+          onToggle={(id) => onChange(rules.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x)))}
+          onMove={moveRule}
+          onUpdate={(next) => onChange(rules.map((x) => (x.id === next.id ? next : x)))}
+          onRemove={(id) => {
+            if (editDraft?.id === id) setEditDraft(null);
+            onChange(rules.filter((x) => x.id !== id));
+          }}
+        />
       ) : (
-        <>
-          <CustomRulesMobileList
-            rules={rules}
-            targetOptions={targetOptions}
-            readOnly={readOnly}
-            onToggle={(id) => onChange(rules.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x)))}
-            onMove={moveRule}
-            onUpdate={(next) => onChange(rules.map((x) => (x.id === next.id ? next : x)))}
-            onRemove={(id) => onChange(rules.filter((x) => x.id !== id))}
-          />
-          <Table wrapperClassName="hidden md:block">
-            <TableHeader>
-              <TableRow>
-                <TableHead>状态</TableHead><TableHead>规则表达式</TableHead><TableHead>备注</TableHead>
-                {!readOnly ? <TableHead className="text-right">操作</TableHead> : null}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rules.map((r, idx) => (
-                <CustomRuleRow
-                  key={r.id} rule={r} index={idx} total={rules.length}
-                  targetOptions={targetOptions} readOnly={readOnly}
-                  onToggle={() => onChange(rules.map((x) => (x.id === r.id ? { ...x, enabled: !x.enabled } : x)))}
-                  onMove={(delta) => moveRule(idx, delta)}
-                  onUpdate={(next) => onChange(rules.map((x) => (x.id === r.id ? next : x)))}
-                  onRemove={() => onChange(rules.filter((x) => x.id !== r.id))}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>状态</TableHead><TableHead>规则表达式</TableHead><TableHead>备注</TableHead>
+              {!readOnly ? <TableHead className="text-right">操作</TableHead> : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rules.map((r, idx) => (
+              <CustomRuleRow
+                key={r.id} rule={r} index={idx} total={rules.length}
+                targetOptions={targetOptions} readOnly={readOnly}
+                editDraft={editDraft}
+                onStartEdit={handleStartEdit}
+                onChangeDraft={setEditDraft}
+                onCancelEdit={handleCancelEdit}
+                onToggle={() => onChange(rules.map((x) => (x.id === r.id ? { ...x, enabled: !x.enabled } : x)))}
+                onMove={(delta) => moveRule(idx, delta)}
+                onUpdate={(next) => onChange(rules.map((x) => (x.id === r.id ? next : x)))}
+                onRemove={() => {
+                  if (editDraft?.id === r.id) setEditDraft(null);
+                  onChange(rules.filter((x) => x.id !== r.id));
+                }}
+              />
+            ))}
+          </TableBody>
+        </Table>
       )}
     </Card>
   );

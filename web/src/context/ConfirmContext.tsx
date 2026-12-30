@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
 export interface ConfirmOptions {
@@ -20,9 +28,27 @@ interface PendingRequest {
 
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<PendingRequest | null>(null);
+  const currentRef = useRef<PendingRequest | null>(null);
+  currentRef.current = current;
   const queueRef = useRef<PendingRequest[]>([]);
+  const shiftTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (shiftTimerRef.current !== null) {
+        window.clearTimeout(shiftTimerRef.current);
+        shiftTimerRef.current = null;
+      }
+      currentRef.current?.resolve(false);
+      currentRef.current = null;
+      const pending = queueRef.current;
+      queueRef.current = [];
+      for (const req of pending) req.resolve(false);
+    };
+  }, []);
 
   const shiftNext = useCallback(() => {
+    shiftTimerRef.current = null;
     const next = queueRef.current.shift() ?? null;
     setCurrent(next);
   }, []);
@@ -44,7 +70,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         prev?.resolve(accepted);
         return null;
       });
-      window.setTimeout(shiftNext, 0);
+      if (shiftTimerRef.current !== null) window.clearTimeout(shiftTimerRef.current);
+      shiftTimerRef.current = window.setTimeout(shiftNext, 0);
     },
     [shiftNext],
   );

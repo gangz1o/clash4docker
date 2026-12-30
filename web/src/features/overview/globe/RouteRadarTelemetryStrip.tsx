@@ -1,12 +1,11 @@
 import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { extractHost } from '@/features/overview/overviewHelpers';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import type { ConnectionsState } from '@/hooks/useMihomoConnections';
 import type { TrafficState } from '@/hooks/useMihomoTraffic';
-import { formatBytes, formatSpeed, formatUptime } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
+import { formatBytes, formatSpeed, formatUptime, hasValidTimestamp } from '@/lib/format';
 import type { BackendSummary, EffectivePorts, MihomoStatus, NavSection } from '@/types/glash';
 import type { MihomoConfig } from '@/types/mihomo';
 
@@ -32,7 +31,7 @@ export function RouteRadarTelemetryStrip({
   onNavigate,
 }: RouteRadarTelemetryStripProps) {
   const { push } = useToast();
-  const [copiedPort, setCopiedPort] = useState(false);
+  const { copied: copiedPort, copy } = useCopyFeedback(1200);
 
   let proxyConns = 0;
   let directConns = 0;
@@ -52,17 +51,15 @@ export function RouteRadarTelemetryStrip({
 
   const handleCopyPort = async () => {
     if (!portCopy) return;
-    if (await copyToClipboard(portCopy)) {
-      setCopiedPort(true);
+    if (await copy(portCopy)) {
       push('ok', `已复制 ${portCopy}`);
-      window.setTimeout(() => setCopiedPort(false), 1200);
     }
   };
 
   return (
     <div className="bg-map-strip grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-5 px-4 sm:px-6 py-3.5">
       <div className="min-w-0">
-        <div className="flex items-center gap-1.5 text-2xs font-medium text-quiet">
+        <div className="flex items-center gap-1.5 text-2xs font-medium text-quiet whitespace-nowrap">
           <span className={`status-dot ${traffic.connected ? 'is-ok' : 'is-mute'}`} />
           <span>实时下行</span>
         </div>
@@ -98,7 +95,7 @@ export function RouteRadarTelemetryStrip({
           {formatBytes(traffic.memory.inuse || conn.memory)}
         </div>
         <div className="text-2xs text-quiet tabular truncate">
-          {mihomo.running && mihomo.startedAt ? formatUptime(mihomo.startedAt) : isLocal ? '--' : '远端'}
+          {mihomo.running && hasValidTimestamp(mihomo.startedAt) ? formatUptime(mihomo.startedAt) : isLocal ? '--' : '远端'}
         </div>
       </div>
 
@@ -109,7 +106,7 @@ export function RouteRadarTelemetryStrip({
           onClick={() => void handleCopyPort()}
           className="min-w-0 text-left bg-transparent hover:opacity-80 disabled:opacity-60 disabled:cursor-default transition-opacity cursor-pointer p-0 border-0"
         >
-          <div className="flex items-center gap-1.5 text-2xs font-medium text-quiet">
+          <div className="flex items-center gap-1.5 text-2xs font-medium text-quiet whitespace-nowrap">
             <span>{portLabel}</span>
             {portCopy ? (
               copiedPort ? (

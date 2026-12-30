@@ -24,7 +24,8 @@ start_service() {
 	fi
 
 	procd_open_instance glashd
-	procd_set_param command /usr/bin/glashd
+	# Raise oom_score_adj (+300) before exec so kernel OOM prefers reaping proxy daemons over dnsmasq/netifd/hostapd.
+	procd_set_param command /bin/sh -c '[ -w /proc/self/oom_score_adj ] && printf "300\n" > /proc/self/oom_score_adj 2>/dev/null || true; exec /usr/bin/glashd'
 	procd_set_param env \
 		"GLASH_LISTEN=:${LISTEN_PORT}" \
 		"CONFIG_DIR=${CONFIG_DIR}" \

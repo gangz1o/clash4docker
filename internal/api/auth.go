@@ -185,8 +185,8 @@ func (a *authManager) recordScopedFailure(scope string, r *http.Request) {
 				a.fails[k] = kept
 			}
 		}
-		// If still above hard cap under distributed flood, evict oldest non-locked entries first.
-		if len(a.fails) > 4096 {
+		// If still above hard cap under distributed flood, evict non-locked entries first.
+		if len(a.fails) >= 4096 {
 			for k, list := range a.fails {
 				if len(list) < maxLoginFailuresInIP {
 					delete(a.fails, k)
@@ -194,6 +194,28 @@ func (a *authManager) recordScopedFailure(scope string, r *http.Request) {
 						break
 					}
 				}
+			}
+		}
+		// Enforce absolute hard cap (4096) even when all tracked entries are locked by evicting oldest entry.
+		if _, exists := a.fails[key]; !exists && len(a.fails) >= 4096 {
+			var (
+				oldestKey string
+				oldestTS  time.Time
+				found     bool
+			)
+			for k, list := range a.fails {
+				var ts time.Time
+				if len(list) > 0 {
+					ts = list[len(list)-1]
+				}
+				if !found || ts.Before(oldestTS) {
+					oldestKey = k
+					oldestTS = ts
+					found = true
+				}
+			}
+			if found {
+				delete(a.fails, oldestKey)
 			}
 		}
 	}

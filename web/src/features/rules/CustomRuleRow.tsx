@@ -1,16 +1,41 @@
 import { ArrowDown, ArrowUp, Check, Pencil, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox, Input, Select } from '@/components/ui/Field';
 import { useToast } from '@/context/ToastContext';
+import { NO_RESOLVE_TYPES, RULE_TYPES } from '@/features/rules/customRuleHelpers';
 import {
-  NO_RESOLVE_TYPES,
-  RULE_TYPES,
-} from '@/features/rules/customRuleHelpers';
-import { getRulePayloadPlaceholder, normalizeRulePayload, validateRulePayload } from '@/features/rules/customRuleMeta';
+  getRulePayloadPlaceholder,
+  normalizeRulePayload,
+  validateRulePayload,
+} from '@/features/rules/customRuleMeta';
 import { policyTone } from '@/features/rules/RuleProviderSearchResults';
 import type { CustomRule } from '@/types/glash';
+
+export interface CustomRuleEditDraft {
+  id: string;
+  type: string;
+  payload: string;
+  target: string;
+  customTarget: boolean;
+  noResolve: boolean;
+  comment: string;
+}
+
+export function createRuleEditDraft(
+  rule: CustomRule,
+  targetOptions: string[],
+): CustomRuleEditDraft {
+  return {
+    id: rule.id,
+    type: rule.type,
+    payload: rule.payload,
+    target: rule.target,
+    customTarget: !targetOptions.includes(rule.target),
+    noResolve: Boolean(rule.noResolve),
+    comment: rule.comment ?? '',
+  };
+}
 
 interface CustomRuleRowProps {
   rule: CustomRule;
@@ -18,6 +43,10 @@ interface CustomRuleRowProps {
   total: number;
   targetOptions: string[];
   readOnly: boolean;
+  editDraft: CustomRuleEditDraft | null;
+  onStartEdit: (rule: CustomRule) => void;
+  onChangeDraft: (next: CustomRuleEditDraft) => void;
+  onCancelEdit: () => void;
   onToggle: () => void;
   onMove: (delta: number) => void;
   onUpdate: (next: CustomRule) => void;
@@ -30,64 +59,59 @@ export function CustomRuleRow({
   total,
   targetOptions,
   readOnly,
+  editDraft,
+  onStartEdit,
+  onChangeDraft,
+  onCancelEdit,
   onToggle,
   onMove,
   onUpdate,
   onRemove,
 }: CustomRuleRowProps) {
   const { push } = useToast();
-  const [editing, setEditing] = useState(false);
-  const [type, setType] = useState(rule.type);
-  const [payload, setPayload] = useState(rule.payload);
-  const [target, setTarget] = useState(rule.target);
-  const [customTarget, setCustomTarget] = useState(false);
-  const [noResolve, setNoResolve] = useState(Boolean(rule.noResolve));
-  const [comment, setComment] = useState(rule.comment ?? '');
-
-  const startEdit = () => {
-    setType(rule.type);
-    setPayload(rule.payload);
-    setTarget(rule.target);
-    setCustomTarget(!targetOptions.includes(rule.target));
-    setNoResolve(Boolean(rule.noResolve));
-    setComment(rule.comment ?? '');
-    setEditing(true);
-  };
+  const draft = editDraft?.id === rule.id ? editDraft : null;
 
   const commitEdit = () => {
-    const normalizedPayload = normalizeRulePayload(type, payload);
+    if (!draft) return;
+    const normalizedPayload = normalizeRulePayload(draft.type, draft.payload);
     if (!normalizedPayload) {
       push('warn', '匹配内容不能为空');
       return;
     }
-    const payloadErr = validateRulePayload(type, normalizedPayload);
+    const payloadErr = validateRulePayload(draft.type, normalizedPayload);
     if (payloadErr) {
       push('warn', payloadErr);
       return;
     }
-    if (!target.trim()) {
+    if (!draft.target.trim()) {
       push('warn', '请输入或选择目标策略');
       return;
     }
     onUpdate({
       ...rule,
-      type,
+      type: draft.type,
       payload: normalizedPayload,
-      target: target.trim(),
-      noResolve: NO_RESOLVE_TYPES.has(type) ? noResolve : false,
-      comment: comment.trim(),
+      target: draft.target.trim(),
+      noResolve: NO_RESOLVE_TYPES.has(draft.type) ? draft.noResolve : false,
+      comment: draft.comment.trim(),
     });
-    setEditing(false);
+    onCancelEdit();
   };
 
-  if (editing) {
+  if (draft) {
     return (
       <tr>
         <td colSpan={readOnly ? 3 : 4}>
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 py-1 items-center">
             <div className="sm:col-span-2">
-              <Select variant="compact" value={type} onChange={(e) => setType(e.target.value)}>
-                {!RULE_TYPES.includes(type) ? <option value={type}>{type}</option> : null}
+              <Select
+                variant="compact"
+                value={draft.type}
+                onChange={(e) => onChangeDraft({ ...draft, type: e.target.value })}
+              >
+                {!RULE_TYPES.includes(draft.type) ? (
+                  <option value={draft.type}>{draft.type}</option>
+                ) : null}
                 {RULE_TYPES.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}
@@ -95,18 +119,18 @@ export function CustomRuleRow({
             </div>
             <div className="sm:col-span-3">
               <Input
-                value={payload}
-                onChange={(e) => setPayload(e.target.value)}
+                value={draft.payload}
+                onChange={(e) => onChangeDraft({ ...draft, payload: e.target.value })}
                 onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(); }}
-                placeholder={getRulePayloadPlaceholder(type)}
+                placeholder={getRulePayloadPlaceholder(draft.type)}
                 className="h-8 text-xs mono"
               />
             </div>
             <div className="sm:col-span-3">
-              {customTarget ? (
+              {draft.customTarget ? (
                 <Input
-                  value={target}
-                  onChange={(e) => setTarget(e.target.value)}
+                  value={draft.target}
+                  onChange={(e) => onChangeDraft({ ...draft, target: e.target.value })}
                   onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(); }}
                   placeholder="输入自定义策略名"
                   className="h-8 text-xs"
@@ -114,13 +138,12 @@ export function CustomRuleRow({
               ) : (
                 <Select
                   variant="compact"
-                  value={target}
+                  value={draft.target}
                   onChange={(e) => {
                     if (e.target.value === '__custom__') {
-                      setCustomTarget(true);
-                      setTarget('');
+                      onChangeDraft({ ...draft, customTarget: true, target: '' });
                     } else {
-                      setTarget(e.target.value);
+                      onChangeDraft({ ...draft, target: e.target.value });
                     }
                   }}
                 >
@@ -133,18 +156,18 @@ export function CustomRuleRow({
             </div>
             <div className="sm:col-span-2 flex items-center gap-2">
               <Input
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
+                value={draft.comment}
+                onChange={(e) => onChangeDraft({ ...draft, comment: e.target.value })}
                 onKeyDown={(e) => { if (e.key === 'Enter') commitEdit(); }}
                 placeholder="备注"
                 className="h-8 text-xs"
               />
             </div>
             <div className="sm:col-span-2 flex items-center justify-end gap-1">
-              {NO_RESOLVE_TYPES.has(type) ? (
+              {NO_RESOLVE_TYPES.has(draft.type) ? (
                 <Checkbox
-                  checked={noResolve}
-                  onCheckedChange={setNoResolve}
+                  checked={draft.noResolve}
+                  onCheckedChange={(noResolve) => onChangeDraft({ ...draft, noResolve })}
                   label={<span className="text-2xs text-ink-2 whitespace-nowrap">no-resolve</span>}
                   className="mr-1"
                 />
@@ -152,7 +175,7 @@ export function CustomRuleRow({
               <Button size="icon-xs" variant="primary" onClick={commitEdit} aria-label="保存行修改" tooltip="保存">
                 <Check className="w-3.5 h-3.5" />
               </Button>
-              <Button size="icon-xs" variant="ghost" onClick={() => setEditing(false)} aria-label="取消行修改" tooltip="取消">
+              <Button size="icon-xs" variant="ghost" onClick={onCancelEdit} aria-label="取消行修改" tooltip="取消">
                 <X className="w-3.5 h-3.5" />
               </Button>
             </div>
@@ -189,7 +212,7 @@ export function CustomRuleRow({
             <Button size="icon-xs" variant="ghost" disabled={index === total - 1} onClick={() => onMove(1)} aria-label="下移规则" tooltip="下移">
               <ArrowDown className="w-3.5 h-3.5" />
             </Button>
-            <Button size="icon-xs" variant="ghost" onClick={startEdit} aria-label="编辑规则" tooltip="编辑">
+            <Button size="icon-xs" variant="ghost" onClick={() => onStartEdit(rule)} aria-label="编辑规则" tooltip="编辑">
               <Pencil className="w-3.5 h-3.5" />
             </Button>
             <Button size="icon-xs" variant="ghost" onClick={onRemove} aria-label="删除规则" tooltip="删除">

@@ -13,6 +13,13 @@ const RECT_FLAG_CODES = new Set([
   'za', 'eg', 'ng', 'ch', 'se', 'no', 'fi', 'dk', 'ie', 'it', 'es', 'pt', 'pl', 'at', 'be', 'cz',
   'lu', 'ua', 'gr', 'hu', 'ro', 'bg', 'is', 'pk', 'kz', 'bd', 'kh', 'la', 'mm', 'np', 'lk', 'uy',
 ]);
+// Union of ISO flag codes referenced by flagRules.ts, iconCatalog.ts, geoCatalog.ts,
+// RECT_FLAG_CODES, plus common rare airport/VPS regions for emoji/GeoIP parity.
+const CIRCLE_FLAG_CODES = new Set([
+  ...RECT_FLAG_CODES,
+  'al', 'am', 'ba', 'by', 'cy', 'ee', 'ge', 'hr', 'ke', 'kw',
+  'lt', 'lv', 'md', 'mn', 'mt', 'pa', 'pe', 'qa', 'rs', 'si', 'sk', 'uz',
+]);
 
 function precompressEmbeddedAssets(): Plugin {
   let outDir = path.resolve(__dirname, 'dist');
@@ -60,7 +67,11 @@ function bundleCircleFlags(): Plugin {
     configureServer(server) {
       server.middlewares.use('/flags', (req, res, next) => {
         const clean = path.basename((req.url ?? '').split('?')[0]);
-        if (!ISO_FLAG_RE.test(clean)) return next();
+        if (!ISO_FLAG_RE.test(clean) || !CIRCLE_FLAG_CODES.has(clean.slice(0, 2))) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
         const filePath = path.join(srcDir, clean);
         if (!fs.existsSync(filePath)) return next();
         res.setHeader('Content-Type', 'image/svg+xml');
@@ -72,9 +83,10 @@ function bundleCircleFlags(): Plugin {
       if (!fs.existsSync(srcDir) || !fs.existsSync(outDir)) return;
       const targetDir = path.join(outDir, 'flags');
       fs.mkdirSync(targetDir, { recursive: true });
-      for (const file of fs.readdirSync(srcDir)) {
-        if (ISO_FLAG_RE.test(file)) {
-          fs.copyFileSync(path.join(srcDir, file), path.join(targetDir, file));
+      for (const code of CIRCLE_FLAG_CODES) {
+        const src = path.join(srcDir, `${code}.svg`);
+        if (fs.existsSync(src)) {
+          fs.copyFileSync(src, path.join(targetDir, `${code}.svg`));
         }
       }
     },
@@ -99,7 +111,11 @@ function bundleRectFlags(): Plugin {
     configureServer(server) {
       server.middlewares.use('/flags-rect', (req, res, next) => {
         const clean = path.basename((req.url ?? '').split('?')[0]);
-        if (!ISO_FLAG_RE.test(clean)) return next();
+        if (!ISO_FLAG_RE.test(clean) || !RECT_FLAG_CODES.has(clean.slice(0, 2))) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
         const filePath = path.join(srcDir, clean);
         if (!fs.existsSync(filePath)) return next();
         res.setHeader('Content-Type', 'image/svg+xml');

@@ -143,30 +143,30 @@ export function ProfilesPage() {
         title="订阅配置"
         subtitle={state.items.length > 0 ? `${state.items.length} 个配置源` : undefined}
         actions={
-          <>
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
             {!readOnly && hasRefreshable ? (
-              <Button size="sm" disabled={refreshingAll} onClick={() => void handleRefreshAll()}>
+              <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={refreshingAll} onClick={() => void handleRefreshAll()}>
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
                 {refreshingAll ? '更新中...' : '全部更新'}
               </Button>
             ) : null}
-            <Button size="sm" onClick={() => setSnapshotsOpen(true)}>
+            <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" onClick={() => setSnapshotsOpen(true)}>
               <History className="w-3.5 h-3.5" />
               快照
             </Button>
             {!readOnly ? (
               <>
-                <Button size="sm" variant="secondary" onClick={() => openEditor('nodes')}>
+                <Button size="sm" variant="secondary" className="px-2.5 sm:px-3.5 shrink-0" onClick={() => openEditor('nodes')}>
                   <Link2 className="w-3.5 h-3.5" />
                   自建节点
                 </Button>
-                <Button size="sm" variant="primary" onClick={() => openEditor('subscription')}>
+                <Button size="sm" variant="primary" className="px-2.5 sm:px-3.5 shrink-0" onClick={() => openEditor('subscription')}>
                   <Plus className="w-3.5 h-3.5" />
                   新增配置
                 </Button>
               </>
             ) : null}
-          </>
+          </div>
         }
       />
 

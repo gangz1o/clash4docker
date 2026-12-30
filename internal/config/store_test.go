@@ -2,6 +2,8 @@ package config
 
 import (
 	"bytes"
+	"errors"
+	"os"
 	"testing"
 )
 
@@ -114,5 +116,35 @@ func TestStoreCacheSessionKeyAndScopedOverrides(t *testing.T) {
 	st.PurgeMemoryCache()
 	if st.runtimeCached || st.runtimeCache != nil {
 		t.Fatal("expected PurgeMemoryCache to clear runtimeCache")
+	}
+}
+
+func TestStoreRemoveProfileYAMLPreservesOverrides(t *testing.T) {
+	st := NewStore(t.TempDir())
+	if err := st.Init(); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+	if err := st.WriteProfileContent("prof-comp", []byte("rules:\n  - MATCH,DIRECT\n")); err != nil {
+		t.Fatalf("WriteProfileContent failed: %v", err)
+	}
+	ov := DefaultOverrides()
+	ov.YAMLOverride = "mode: rule"
+	if err := st.SaveProfileOverrides("prof-comp", ov); err != nil {
+		t.Fatalf("SaveProfileOverrides failed: %v", err)
+	}
+
+	if err := st.RemoveProfileYAML("prof-comp"); err != nil {
+		t.Fatalf("RemoveProfileYAML failed: %v", err)
+	}
+	if _, err := st.ReadProfileContent("prof-comp"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expected ErrNotExist after RemoveProfileYAML, got %v", err)
+	}
+	// Removing again is idempotent.
+	if err := st.RemoveProfileYAML("prof-comp"); err != nil {
+		t.Fatalf("second RemoveProfileYAML should be idempotent, got %v", err)
+	}
+	gotOv, err := st.LoadProfileOverrides("prof-comp")
+	if err != nil || gotOv.YAMLOverride != "mode: rule" {
+		t.Fatalf("RemoveProfileYAML must preserve overrides, got %+v err=%v", gotOv, err)
 	}
 }

@@ -46,9 +46,10 @@ export const opsApi = {
       { method: 'DELETE', body: JSON.stringify({ id }) },
     ),
 
-  getScopedOverrides: (profileId = '') =>
+  getScopedOverrides: (profileId = '', signal?: AbortSignal) =>
     apiRequest<Overrides>(
       apiUrl(`api/glash/overrides${profileId ? `?profileId=${encodeURIComponent(profileId)}` : ''}`),
+      { signal },
     ),
 
   saveScopedOverrides: (overrides: Overrides, profileId = '') =>
@@ -71,11 +72,11 @@ export const opsApi = {
       body: JSON.stringify(input),
     }),
 
-  getTelemetry: () => apiRequest<TelemetrySnapshot>(apiUrl('api/glash/telemetry')),
+  getTelemetry: (signal?: AbortSignal) => apiRequest<TelemetrySnapshot>(apiUrl('api/glash/telemetry'), { signal }),
   resetTelemetry: () =>
     apiRequest<TelemetrySnapshot>(apiUrl('api/glash/telemetry'), { method: 'DELETE' }),
 
-  listDevices: () => apiRequest<{ items: DeviceAlias[] }>(apiUrl('api/glash/devices')),
+  listDevices: (signal?: AbortSignal) => apiRequest<{ items: DeviceAlias[] }>(apiUrl('api/glash/devices'), { signal }),
   saveDevice: (device: DeviceAlias) =>
     apiRequest<{ items: DeviceAlias[] }>(apiUrl('api/glash/devices'), {
       method: 'PUT',

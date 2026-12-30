@@ -53,6 +53,9 @@ func (s *Service) UpsertProxy(ctx context.Context, originalName, rawYAML string,
 
 	// If renaming an existing node, preserve its strategy group memberships instead of dropping it.
 	orig := strings.TrimSpace(originalName)
+	if orig == "GLOBAL" && name != "GLOBAL" {
+		return errors.New("内置策略组 GLOBAL 不支持重命名")
+	}
 	if orig != "" && orig != name {
 		delete(nextOv.ProxyPatches, orig)
 		nextOv.DeletedProxies = addUniqueString(nextOv.DeletedProxies, orig)
@@ -145,6 +148,9 @@ func (s *Service) UpsertGroup(ctx context.Context, originalName, rawYAML string)
 	nextOv := config.CloneOverrides(prevOv)
 
 	orig := strings.TrimSpace(originalName)
+	if orig == "GLOBAL" && name != "GLOBAL" {
+		return errors.New("内置策略组 GLOBAL 不支持重命名")
+	}
 	if orig != "" && orig != name {
 		delete(nextOv.GroupPatches, orig)
 		nextOv.DeletedGroups = addUniqueString(nextOv.DeletedGroups, orig)
@@ -192,6 +198,9 @@ func (s *Service) DeleteGroup(ctx context.Context, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return errors.New("策略组名称不能为空")
+	}
+	if name == "GLOBAL" {
+		return errors.New("GLOBAL 为内核内置策略组，无法删除；如需还原默认请使用恢复默认")
 	}
 
 	scopeID, prevOv := s.activeOverrideScope()
@@ -322,6 +331,9 @@ func (s *Service) syncAutoSwitchOnGroupChange(oldGroup, newGroup string) {
 	if changed {
 		cfg.Policies = nextPolicies
 		_ = s.store.SaveAutoSwitch(cfg)
+		if s.autoSwitch != nil {
+			s.autoSwitch.NotifyConfigChanged()
+		}
 	}
 }
 
@@ -343,6 +355,7 @@ func (s *Service) commitOverridesLocked(ctx context.Context, scopeID string, pre
 		}
 	}
 	s.audit.Info("inventory", reason+"已生效")
+	s.notifyWebDAVConfigChanged("inventory")
 	return nil
 }
 

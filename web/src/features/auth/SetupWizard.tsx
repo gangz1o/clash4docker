@@ -5,10 +5,12 @@ import { CommunityLinks } from '@/components/shell/CommunityLinks';
 import { Card } from '@/components/ui/Card';
 import { Field, PasswordInput } from '@/components/ui/Field';
 import { useAppSession } from '@/context/AppSessionContext';
+import { markJustInitialized } from '@/lib/platformRelease';
 import { AuthPixelMapBackdrop } from '@/features/auth/AuthPixelMapBackdrop';
 import { SetupFinishStep } from '@/features/auth/SetupFinishStep';
 import { SetupHeader } from '@/features/auth/SetupHeader';
 import { SetupSourceFields } from '@/features/auth/SetupSourceFields';
+import { SetupWebDAVForm } from '@/features/auth/SetupWebDAVForm';
 import { SetupWelcomeStep } from '@/features/auth/SetupWelcomeStep';
 import {
   MAX_SETUP_FILE_BYTES, parseBackupFile, validateOptionalPorts, validateSubUrl,
@@ -38,7 +40,7 @@ export function SetupWizard() {
   const [error, setError] = useState('');
 
   const tokenRequired = Boolean(auth?.setupTokenRequired);
-  const totalSteps = sourceMode === 'backup' && step !== 'welcome' ? 2 : 3;
+  const totalSteps = (sourceMode === 'backup' || sourceMode === 'webdav') && step !== 'welcome' ? 2 : 3;
   const activeStepIdx = step === 'welcome' ? 0 : step === 'source' ? 1 : 2;
 
   const ensureToken = (): boolean => {
@@ -75,12 +77,8 @@ export function SetupWizard() {
 
   const handleLoadBackupFile = async (file: File) => {
     if (file.size > MAX_SETUP_FILE_BYTES) return setError('备份文件过大，请上传不超过 16 MB 的文件');
-    try {
-      setBackup(await parseBackupFile(file));
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '读取备份文件失败');
-    }
+    try { setBackup(await parseBackupFile(file)); setError(''); }
+    catch (err) { setError(err instanceof Error ? err.message : '读取备份文件失败'); }
   };
 
   const handleSourceNext = () => {
@@ -96,9 +94,7 @@ export function SetupWizard() {
   };
 
   const handleApiError = (err: unknown, fallback: string) => {
-    if (err instanceof ApiError && err.status === 401 && tokenRequired) {
-      setTokenPromptOpen(true);
-    }
+    if (err instanceof ApiError && err.status === 401 && tokenRequired) setTokenPromptOpen(true);
     setError(err instanceof Error ? err.message : fallback);
   };
 
@@ -107,17 +103,11 @@ export function SetupWizard() {
     if (!ensureToken()) return;
     setBusy(true);
     try {
-      await glashApi.completeSetup({
-        skip: true,
-        setupToken: setupToken.trim() || undefined,
-        secret: secret.trim() || undefined,
-      });
+      await glashApi.completeSetup({ skip: true, setupToken: setupToken.trim() || undefined, secret: secret.trim() || undefined });
+      markJustInitialized();
       await refreshAll();
-    } catch (err) {
-      handleApiError(err, '跳过引导失败');
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) { handleApiError(err, '跳过引导失败'); }
+    finally { setBusy(false); }
   };
 
   const handleRestoreBackup = async () => {
@@ -127,12 +117,10 @@ export function SetupWizard() {
     setBusy(true);
     try {
       await glashApi.restoreSetupBackup(backup.bundle, setupToken);
+      markJustInitialized();
       await refreshAll();
-    } catch (err) {
-      handleApiError(err, '备份恢复失败');
-    } finally {
-      setBusy(false);
-    }
+    } catch (err) { handleApiError(err, '备份恢复失败'); }
+    finally { setBusy(false); }
   };
 
   const handleFinish = async () => {
@@ -158,6 +146,7 @@ export function SetupWizard() {
         socksPort: ports.socksPort,
         mixedPort: ports.mixedPort,
       });
+      markJustInitialized();
       await refreshAll();
     } catch (err) {
       handleApiError(err, '初始化失败，请检查配置');
@@ -196,7 +185,19 @@ export function SetupWizard() {
           />
         ) : null}
 
-        {step === 'source' ? (
+        {step === 'source' && sourceMode === 'webdav' ? (
+          <SetupWebDAVForm
+            setupToken={setupToken}
+            busy={busy}
+            onBusyChange={setBusy}
+            onError={handleApiError}
+            onClearError={() => setError('')}
+            onBack={() => { setError(''); setStep('welcome'); }}
+            onRestored={() => { markJustInitialized(); return refreshAll(); }}
+          />
+        ) : null}
+
+        {step === 'source' && sourceMode !== 'webdav' ? (
           <SetupSourceFields
             sourceMode={sourceMode}
             profileName={profileName}

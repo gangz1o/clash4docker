@@ -60,19 +60,26 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.taboption('memory', form.Value, 'glash_mem_limit', _('glashd 内存软上限 (GOMEMLIMIT)'));
-		o.default = '24MiB';
-		o.placeholder = '24MiB';
+		o = s.taboption('memory', form.Flag, 'geodata_lite', _('精简 GeoData 模式 (仅下载 geoip.metadb)'),
+			_('开启后仅下载 geoip.metadb，节省约 25MB 闪存与内存占用；如需完整 geosite.dat / ASN.mmdb 可关闭。'));
+		o.default = '1';
+		o.rmempty = false;
+
+		o = s.taboption('memory', form.Value, 'glash_mem_limit', _('glashd 内存软上限 (GOMEMLIMIT)'),
+			_('留空将由 memguard 根据路由器物理内存自动分层计算。'));
+		o.placeholder = _('自动');
+		o.rmempty = true;
 
 		o = s.taboption('memory', form.Value, 'mihomo_mem_limit', _('Mihomo 内存软上限 (GOMEMLIMIT)'),
-			_('根据路由器可用内存调整，例如 256MB 设备建议 96MiB–128MiB，512MB+ 可设 256MiB。'));
-		o.default = '128MiB';
-		o.placeholder = '128MiB';
+			_('留空自动按内存分层；手动覆盖示例：256MB 设备 96MiB–128MiB，512MB+ 设备 256MiB。'));
+		o.placeholder = _('自动');
+		o.rmempty = true;
 
 		o = s.taboption('memory', form.Value, 'mihomo_gogc', _('Mihomo GC 触发阈值 (GOGC)'),
-			_('数值越低内存占用越紧凑但 CPU 略增，推荐 30–60。'));
+			_('留空自动调整；手动覆盖建议 30–60（越低内存越紧）。'));
 		o.datatype = 'range(10,200)';
-		o.default = '40';
+		o.placeholder = _('自动');
+		o.rmempty = true;
 
 		/* ==================== 透明代理与 DNS (fw4) ==================== */
 		s = m.section(form.NamedSection, 'proxy', 'proxy', _('OpenWrt fw4 透明代理与 DNS 联动'));

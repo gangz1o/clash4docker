@@ -16,6 +16,21 @@
     outline-offset: 2px;
   }
 
+  .proxies-view-tabs .ui-tabs-list {
+    flex-wrap: nowrap;
+  }
+
+  .proxies-view-tabs .ui-tabs-tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 639px) {
+    .proxies-view-tabs .ui-tabs-tab {
+      padding: 0 10px;
+    }
+  }
+
   .proxy-group-card {
     box-shadow: var(--sh-card);
   }
@@ -56,6 +71,7 @@
     background: transparent;
     cursor: pointer;
     white-space: nowrap;
+    flex-shrink: 0;
     transition: background 0.14s var(--ease), color 0.14s var(--ease);
   }
   .delay-pill:hover {

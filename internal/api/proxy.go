@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bufio"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -12,6 +14,19 @@ import (
 	"github.com/gangz1o/clash4docker/internal/config"
 	"github.com/gangz1o/clash4docker/internal/netutil"
 )
+
+const (
+	maxRemoteProxyCacheEntries  = 16
+	maxConcurrentWSStreams      = 64
+	tightMaxConcurrentWSStreams = 32
+	wsTCPKeepAlivePeriod        = 30 * time.Second
+	wsWriteDeadline             = 30 * time.Second
+)
+
+type cachedRemoteProxy struct {
+	proxy    *httputil.ReverseProxy
+	lastUsed time.Time
+}
 
 // sharedProxyBufPool reuses 32KB copy buffers across concurrent ReverseProxy calls
 // (e.g. batch node delay probes and streaming controller endpoints) to cut GC churn.
@@ -80,7 +95,7 @@ func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Fast path for local Mihomo backend: reuse pre-built ReverseProxy with zero url.Parse / struct allocations.
 	if backendID == "" || backendID == "local" {
-		if !s.svc.Supervisor().Status().Running {
+		if !s.svc.Supervisor().IsRunning() {
 			if upstreamPath == "/version" {
 				writeJSON(w, http.StatusOK, map[string]any{
 					"version": "glash-standby",
@@ -95,8 +110,8 @@ func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 		if s.localProxy != nil {
 			r.URL.Path = upstreamPath
 			r.URL.RawPath = escapedUpstreamPath
-			if isStreamingMihomoPath(upstreamPath) {
-				s.localStreamProxy.ServeHTTP(w, r)
+			if isStreamingMihomoPath(upstreamPath) || isWebSocketUpgrade(r) {
+				s.serveWithStreamGuard(s.localStreamProxy, w, r)
 			} else {
 				s.localProxy.ServeHTTP(w, r)
 			}
@@ -110,7 +125,7 @@ func (s *Server) proxyMihomoHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serveReverseProxy(w, r, targetURL, targetSecret, upstreamPath, escapedUpstreamPath)
+	s.serveRemoteReverseProxy(w, r, targetURL, targetSecret, upstreamPath, escapedUpstreamPath)
 }
 
 func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +133,7 @@ func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
-	if !s.svc.Supervisor().Status().Running {
+	if !s.svc.Supervisor().IsRunning() {
 		if r.URL.Path == "/version" {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"version": "glash-standby",
@@ -132,8 +147,8 @@ func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request
 	}
 
 	if s.localProxy != nil {
-		if isStreamingMihomoPath(r.URL.Path) {
-			s.localStreamProxy.ServeHTTP(w, r)
+		if isStreamingMihomoPath(r.URL.Path) || isWebSocketUpgrade(r) {
+			s.serveWithStreamGuard(s.localStreamProxy, w, r)
 		} else {
 			s.localProxy.ServeHTTP(w, r)
 		}
@@ -145,7 +160,7 @@ func (s *Server) legacyMihomoProxyHandler(w http.ResponseWriter, r *http.Request
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	serveReverseProxy(w, r, targetURL, targetSecret, r.URL.Path, r.URL.EscapedPath())
+	s.serveRemoteReverseProxy(w, r, targetURL, targetSecret, r.URL.Path, r.URL.EscapedPath())
 }
 
 func (s *Server) resolveMihomoTarget(backendID string) (*url.URL, string, error) {
@@ -225,15 +240,130 @@ func buildReverseProxy(target *url.URL, targetSecret string, transport http.Roun
 	}
 }
 
-// serveReverseProxy reuses the shared DirectTransport and BufferPool for remote backends.
-func serveReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, targetSecret, upstreamPath, escapedUpstreamPath string) {
+// serveRemoteReverseProxy reuses cached per-backend ReverseProxy instances (bounded LRU)
+// backed by DirectTransport and sharedProxyBufPool.
+func (s *Server) serveRemoteReverseProxy(w http.ResponseWriter, r *http.Request, target *url.URL, targetSecret, upstreamPath, escapedUpstreamPath string) {
+	streaming := isStreamingMihomoPath(upstreamPath) || isWebSocketUpgrade(r)
 	var flushInterval time.Duration
-	if isStreamingMihomoPath(upstreamPath) {
+	if streaming {
 		flushInterval = -1
 	}
 	r.URL.Path = upstreamPath
 	r.URL.RawPath = escapedUpstreamPath
-	buildReverseProxy(target, targetSecret, netutil.DirectTransport(), flushInterval).ServeHTTP(w, r)
+	proxy := s.getOrCreateRemoteProxy(target, targetSecret, flushInterval)
+	if streaming {
+		s.serveWithStreamGuard(proxy, w, r)
+		return
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+func (s *Server) getOrCreateRemoteProxy(target *url.URL, targetSecret string, flushInterval time.Duration) *httputil.ReverseProxy {
+	streamTag := "0"
+	if flushInterval < 0 {
+		streamTag = "1"
+	}
+	key := target.String() + "\x00" + targetSecret + "\x00" + streamTag
+	now := time.Now()
+
+	s.remoteProxyMu.Lock()
+	defer s.remoteProxyMu.Unlock()
+	if s.remoteProxyCache == nil {
+		s.remoteProxyCache = map[string]*cachedRemoteProxy{}
+	}
+	if entry, ok := s.remoteProxyCache[key]; ok {
+		entry.lastUsed = now
+		return entry.proxy
+	}
+	if len(s.remoteProxyCache) >= maxRemoteProxyCacheEntries {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, entry := range s.remoteProxyCache {
+			if oldestKey == "" || entry.lastUsed.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = entry.lastUsed
+			}
+		}
+		if oldestKey != "" {
+			delete(s.remoteProxyCache, oldestKey)
+		}
+	}
+	targetCopy := *target
+	rp := buildReverseProxy(&targetCopy, targetSecret, netutil.DirectTransport(), flushInterval)
+	s.remoteProxyCache[key] = &cachedRemoteProxy{
+		proxy:    rp,
+		lastUsed: now,
+	}
+	return rp
+}
+
+// serveWithStreamGuard caps concurrent WebSocket / streaming connections and applies
+// TCP keepalive + bounded write deadlines on hijacked connections to prevent half-open leaks
+// without imposing a read deadline on unidirectional server-push WebSockets (/traffic, /logs, etc.).
+func (s *Server) serveWithStreamGuard(proxy *httputil.ReverseProxy, w http.ResponseWriter, r *http.Request) {
+	if s.wsSem != nil {
+		select {
+		case s.wsSem <- struct{}{}:
+			defer func() { <-s.wsSem }()
+		default:
+			writeJSONError(w, http.StatusServiceUnavailable, "实时流连接数已达上限，请关闭闲置页面后重试")
+			return
+		}
+	}
+	if isWebSocketUpgrade(r) {
+		proxy.ServeHTTP(&wsKeepAliveResponseWriter{ResponseWriter: w}, r)
+		return
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+type wsKeepAliveResponseWriter struct {
+	http.ResponseWriter
+}
+
+func (w *wsKeepAliveResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+func (w *wsKeepAliveResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *wsKeepAliveResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	conn, rw, err := h.Hijack()
+	if err != nil {
+		return nil, nil, err
+	}
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(wsTCPKeepAlivePeriod)
+	}
+	return &deadlineStreamConn{Conn: conn}, rw, nil
+}
+
+// deadlineStreamConn wraps hijacked WebSocket connections with bounded write deadlines
+// and forwards TCP half-close (CloseWrite) while intentionally leaving Read() deadline-free
+// so unidirectional server-push streams (/traffic, /connections, /memory, /logs) stay alive indefinitely.
+type deadlineStreamConn struct {
+	net.Conn
+}
+
+func (c *deadlineStreamConn) Write(p []byte) (int, error) {
+	_ = c.Conn.SetWriteDeadline(time.Now().Add(wsWriteDeadline))
+	return c.Conn.Write(p)
+}
+
+func (c *deadlineStreamConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return nil
 }
 
 func isWebSocketUpgrade(r *http.Request) bool {

@@ -118,6 +118,10 @@ export interface CountryRing {
 
 let cachedRings: CountryRing[] | null = null;
 
+export function releaseCountryRingsCache(): void {
+  cachedRings = null;
+}
+
 function shiftLon2D(lon: number): number {
   return (((lon + 30) % 360) + 360) % 360;
 }

@@ -182,12 +182,13 @@ export function PluginConfigDrawer({
                   }}
                   className="mono"
                 />
-                <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
                   {CRON_PRESETS.map((p) => (
                     <PillChip
                       key={p.label}
                       active={cron.trim() === p.value}
                       disabled={readOnly}
+                      className="shrink-0"
                       onClick={() => {
                         setCron(p.value);
                         setDirty(true);
@@ -204,12 +205,13 @@ export function PluginConfigDrawer({
           {(plugin.grantedPermissions?.length ?? 0) > 0 ? (
             <div className="rounded-card bg-well p-3.5 space-y-2">
               <div className="text-xs font-medium text-ink">已授予权限</div>
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
                 {plugin.grantedPermissions!.map((perm) => (
                   <Badge
                     key={perm}
                     tone={PERMISSION_META[perm]?.highRisk ? 'warn' : 'info'}
                     size="xs"
+                    className="shrink-0"
                   >
                     {PERMISSION_META[perm]?.label ?? perm}
                   </Badge>

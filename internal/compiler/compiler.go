@@ -32,6 +32,7 @@ type Options struct {
 	BeforeMihomoTest    func(ctx context.Context, renderedYAML []byte) error
 	EnableProbeListener bool
 	ProbePort           int
+	HomeGateway         *config.HomeGatewayConfig
 	ProfileName         string               // Passed as 2nd argument to JS override script main(config, profileName)
 	ScriptTimeout       time.Duration        // Optional per-script execution timeout (defaults to 5s)
 	PluginCompileHooks  []PluginCompileEntry // Enabled compile-capable plugins executed before custom JS scripts
@@ -133,114 +134,36 @@ func (c *Compiler) renderYAML(
 	if err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
-
-	if opts.EnsureDefaults {
-		if err := ensureMinimalScaffold(root); err != nil {
-			return nil, RuntimeMeta{}, nil, err
-		}
-	}
-
-	if err := applyGeneralAndPorts(root, settings, opts.EnsureDefaults); err != nil {
+	if err := applyCoreLayers(root, settings, overrides, opts); err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
-	if err := applyDNS(root, settings); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if err := applyTUN(root, settings, opts.ConfigDir); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if err := applySniffer(root, settings); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if _, err := ApplyProxyChains(root, overrides.Chains, opts.ProfileNodeLoader, opts.StrictChains); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if err := applySmartDefaults(root, settings.Smart); err != nil {
-		return nil, RuntimeMeta{}, nil, err
-	}
-	if err := ApplyRuleSetBindings(root, overrides.RuleSets); err != nil {
+	overrideFlags, err := mergeYAMLOverrides(root, overrides)
+	if err != nil {
 		return nil, RuntimeMeta{}, nil, err
 	}
 
-	rulesToPrepend := formatCustomRules(overrides.PrependRules)
-	prependRules(root, rulesToPrepend)
-
-	yamlParts := make([]string, 0, 1+len(overrides.ExtraYAMLOverrides))
-	if strings.TrimSpace(overrides.YAMLOverride) != "" {
-		yamlParts = append(yamlParts, overrides.YAMLOverride)
-	}
-	for _, extra := range overrides.ExtraYAMLOverrides {
-		if strings.TrimSpace(extra) != "" {
-			yamlParts = append(yamlParts, extra)
-		}
-	}
-	yamlSetFindProcessMode := false
-	for _, part := range yamlParts {
-		_, overrideRoot, err := parseMappingDoc([]byte(part))
-		if err != nil {
-			return nil, RuntimeMeta{}, nil, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
-		}
-		if _, idx := findMapValue(overrideRoot, "find-process-mode"); idx >= 0 {
-			yamlSetFindProcessMode = true
-		}
-		deepMergeMapping(root, overrideRoot)
+	var prePluginMembers map[string]struct{}
+	if HasGroupOverrides(overrides) {
+		prePluginMembers = collectDefinedMemberNames(root)
 	}
 
-	var scriptLogs []string
-	ranPluginOrScript := false
-
-	if len(opts.PluginCompileHooks) > 0 {
-		curJSON, err := yamlMappingNodeToJSON(root)
-		if err != nil {
-			return nil, RuntimeMeta{}, nil, fmt.Errorf("准备插件编译输入失败: %w", err)
-		}
-		for _, hook := range opts.PluginCompileHooks {
-			if hook.Run == nil {
-				continue
-			}
-			nextJSON, logs, err := hook.Run(ctx, curJSON, opts.ProfileName)
-			prefix := fmt.Sprintf("[插件:%s] ", hook.Name)
-			for _, line := range logs {
-				scriptLogs = append(scriptLogs, prefix+line)
-			}
-			if err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("插件「%s」(%s) 编译失败: %w", hook.Name, hook.ID, err)
-			}
-			curJSON = nextJSON
-			ranPluginOrScript = true
-		}
-		if ranPluginOrScript {
-			nextDoc, nextRoot, err := jsonToYAMLMappingDoc(curJSON)
-			if err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("转换插件输出为 YAML 失败: %w", err)
-			}
-			doc = nextDoc
-			root = nextRoot
-		}
+	doc, root, scriptLogs, ranPluginOrScript, err := runPluginsAndScripts(ctx, doc, root, overrides, opts)
+	if err != nil {
+		return nil, RuntimeMeta{}, scriptLogs, err
 	}
-
-	scripts := collectEnabledScripts(overrides)
-	if len(scripts) > 0 {
-		nextDoc, nextRoot, logs, err := applyOverrideScripts(ctx, root, scripts, scriptRunOptions{
-			ProfileName: opts.ProfileName,
-			Timeout:     opts.ScriptTimeout,
-		})
-		scriptLogs = append(scriptLogs, logs...)
-		if err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
-		}
-		doc = nextDoc
-		root = nextRoot
-		ranPluginOrScript = true
-	}
-
 	if ranPluginOrScript {
+		// Preserve user UI strategy-group overrides (including custom GLOBAL or edits to plugin-generated
+		// groups) when compile plugins such as region-auto-routing regenerate proxy-groups, while pruning
+		// member references to proxies/groups that compile plugins (e.g. node-cleaner) intentionally dropped.
+		if HasGroupOverrides(overrides) {
+			if err := ApplyGroupOverrides(root, overrides); err != nil {
+				return nil, RuntimeMeta{}, scriptLogs, err
+			}
+			postPluginMembers := collectDefinedMemberNames(root)
+			if dropped := diffDroppedMemberNames(prePluginMembers, postPluginMembers); len(dropped) > 0 {
+				pruneGroupMemberReferences(root, dropped)
+			}
+		}
 		// Re-enforce explicitly managed app settings after plugins / JS scripts (matching Clash Verge Rev's
 		// "app settings write-back" semantics) so scripts cannot break container ports,
 		// allow-lan, managed DNS/TUN/Sniffer, or Smart defaults.
@@ -248,71 +171,16 @@ func (c *Compiler) renderYAML(
 			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 	}
-
+	// Strip any dangling `rule-set:<name>` selectors in DNS policies/filters whose provider
+	// no longer exists in `rule-providers` (e.g. after downstream JS scripts or overrides replace providers).
+	pruneDanglingDNSRuleSets(root)
 	if opts.EnsureDefaults {
-		// Apply memory & CPU-saving Mihomo defaults only when not explicitly overridden by user/subscription:
-		// 1) geodata-loader: memconservative cuts GeoSite resident RAM by ~30-50MB.
-		// 2) find-process-mode: off eliminates per-connection /proc scanning in container/gateway deployments
-		//    unless the config explicitly uses PROCESS-* or UID rules.
-		// 3) keep-alive-idle / keep-alive-interval: 15s reaps half-open TCP sockets faster on gateways.
-		// 4) dns.cache-algorithm: arc improves DNS cache hit rate with bounded memory under bursts.
-		if _, idx := findMapValue(root, "geodata-loader"); idx < 0 {
-			if err := setMapScalar(root, "geodata-loader", "memconservative"); err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, err
-			}
-		}
-		if fpmNode, idx := findMapValue(root, "find-process-mode"); idx < 0 && !hasProcessBasedRules(root) {
-			if err := setMapScalar(root, "find-process-mode", "off"); err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, err
-			}
-		} else if idx >= 0 && fpmNode != nil && strings.EqualFold(strings.TrimSpace(fpmNode.Value), "off") &&
-			!yamlSetFindProcessMode && hasCustomProcessBasedRules(overrides.PrependRules) {
-			// When the user explicitly adds enabled PROCESS-*/UID custom rules while the base
-			// subscription shipped `find-process-mode: off`, upgrade to `strict` so the custom rule works.
-			if err := setMapScalar(root, "find-process-mode", "strict"); err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, err
-			}
-		}
-		if _, idx := findMapValue(root, "keep-alive-idle"); idx < 0 {
-			if err := setMapScalar(root, "keep-alive-idle", 15); err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, err
-			}
-		}
-		if _, idx := findMapValue(root, "keep-alive-interval"); idx < 0 {
-			if err := setMapScalar(root, "keep-alive-interval", 15); err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, err
-			}
-		}
-		if dnsNode, _ := findMapValue(root, "dns"); dnsNode != nil {
-			if dnsNode.Kind == yaml.AliasNode && dnsNode.Alias != nil {
-				dnsNode = cloneNode(dnsNode.Alias)
-				setMapValue(root, "dns", dnsNode)
-			}
-			if dnsNode.Kind == yaml.MappingNode {
-				if _, idx := findMapValue(dnsNode, "cache-algorithm"); idx < 0 {
-					if err := setMapScalar(dnsNode, "cache-algorithm", "arc"); err != nil {
-						return nil, RuntimeMeta{}, scriptLogs, err
-					}
-				}
-			}
+		if err := applyDefaultOptimizations(root, settings, overrides, overrideFlags); err != nil {
+			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 	}
-
-	if err := applyGatewayConstraints(root, settings, opts); err != nil {
+	if err := applyRuntimeInjections(root, settings, opts); err != nil {
 		return nil, RuntimeMeta{}, scriptLogs, err
-	}
-
-	if opts.EnableProbeListener {
-		if err := applyProbeListener(root, opts.ProbePort); err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("注入隔离探测监听器失败: %w", err)
-		}
-	}
-
-	if opts.InternalCtl != "" {
-		_ = setMapScalar(root, "external-controller", opts.InternalCtl)
-		_ = setMapScalar(root, "secret", opts.InternalSecret)
-	} else if settings.Secret != "" {
-		_ = setMapScalar(root, "secret", settings.Secret)
 	}
 
 	// Validate directly against the in-memory AST before encoding (zero extra YAML parses).
@@ -331,33 +199,184 @@ func (c *Compiler) renderYAML(
 	root = nil
 
 	if opts.RunHooks && opts.HooksDir != "" {
-		rendered, err = runHooksOnBytes(ctx, opts.HooksDir, rendered)
-		if err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
-		}
-		// Re-enforce internal controller & explicit mode after hooks so hooks cannot hijack control channel.
-		doc2, root2, err := parseMappingDoc(rendered)
-		if err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("Hook 执行后 YAML 解析失败: %w", err)
-		}
-		if settings.General.Mode != "" {
-			_ = setMapScalar(root2, "mode", settings.General.Mode)
-		}
-		if opts.InternalCtl != "" {
-			_ = setMapScalar(root2, "external-controller", opts.InternalCtl)
-			_ = setMapScalar(root2, "secret", opts.InternalSecret)
-		}
-		if err := validateRootBasic(root2); err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
-		}
-		meta = extractRuntimeMetaFromRoot(root2)
-		rendered, err = encodeDocWithHint(doc2, len(rendered)+1024)
+		rendered, meta, err = finalizePostHooks(ctx, rendered, settings, opts)
 		if err != nil {
 			return nil, RuntimeMeta{}, scriptLogs, err
 		}
 	}
-
 	return rendered, meta, scriptLogs, nil
+}
+
+func applyCoreLayers(root *yaml.Node, settings config.Settings, overrides config.Overrides, opts Options) error {
+	if opts.EnsureDefaults {
+		if err := ensureMinimalScaffold(root); err != nil {
+			return err
+		}
+	}
+	if err := applyGeneralAndPorts(root, settings, opts.EnsureDefaults); err != nil {
+		return err
+	}
+	if err := applyDNS(root, settings); err != nil {
+		return err
+	}
+	if err := applyTUN(root, settings, opts.ConfigDir); err != nil {
+		return err
+	}
+	if err := applySniffer(root, settings); err != nil {
+		return err
+	}
+	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
+		return err
+	}
+	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
+		return err
+	}
+	if _, err := ApplyProxyChains(root, overrides.Chains, opts.ProfileNodeLoader, opts.StrictChains); err != nil {
+		return err
+	}
+	if err := applySmartDefaults(root, settings.Smart); err != nil {
+		return err
+	}
+	if err := ApplyRuleSetBindings(root, overrides.RuleSets); err != nil {
+		return err
+	}
+	prependRules(root, formatCustomRules(overrides.PrependRules))
+	return nil
+}
+
+func mergeYAMLOverrides(root *yaml.Node, overrides config.Overrides) (yamlOverrideFlags, error) {
+	yamlParts := make([]string, 0, 1+len(overrides.ExtraYAMLOverrides))
+	if strings.TrimSpace(overrides.YAMLOverride) != "" {
+		yamlParts = append(yamlParts, overrides.YAMLOverride)
+	}
+	for _, extra := range overrides.ExtraYAMLOverrides {
+		if strings.TrimSpace(extra) != "" {
+			yamlParts = append(yamlParts, extra)
+		}
+	}
+	flags := newYAMLOverrideFlags()
+	for _, part := range yamlParts {
+		_, overrideRoot, err := parseMappingDoc([]byte(part))
+		if err != nil {
+			return flags, fmt.Errorf("高级 YAML 覆写语法错误: %w", err)
+		}
+		collectYAMLOverrideFlags(overrideRoot, &flags)
+		deepMergeMapping(root, overrideRoot)
+	}
+	return flags, nil
+}
+
+func runPluginsAndScripts(
+	ctx context.Context,
+	doc, root *yaml.Node,
+	overrides config.Overrides,
+	opts Options,
+) (*yaml.Node, *yaml.Node, []string, bool, error) {
+	hasActivePluginHooks := false
+	for _, hook := range opts.PluginCompileHooks {
+		if hook.Run != nil {
+			hasActivePluginHooks = true
+			break
+		}
+	}
+	scripts := collectEnabledScripts(overrides)
+	if !hasActivePluginHooks && len(scripts) == 0 {
+		return doc, root, nil, false, nil
+	}
+
+	curJSON, err := yamlMappingNodeToJSON(root)
+	if err != nil {
+		return nil, nil, nil, false, fmt.Errorf("准备插件/脚本编译输入失败: %w", err)
+	}
+	// Release the YAML AST before executing plugins / JS VMs to avoid 4-6x peak heap amplification.
+	doc = nil
+	root = nil
+
+	var scriptLogs []string
+	for _, hook := range opts.PluginCompileHooks {
+		if hook.Run == nil {
+			continue
+		}
+		nextJSON, logs, err := hook.Run(ctx, curJSON, opts.ProfileName)
+		prefix := fmt.Sprintf("[插件:%s] ", hook.Name)
+		for _, line := range logs {
+			scriptLogs = append(scriptLogs, prefix+line)
+		}
+		if err != nil {
+			return nil, nil, scriptLogs, false, fmt.Errorf("插件「%s」(%s) 编译失败: %w", hook.Name, hook.ID, err)
+		}
+		curJSON = nextJSON
+	}
+
+	if len(scripts) > 0 {
+		nextJSON, logs, err := applyOverrideScriptsJSON(ctx, curJSON, scripts, scriptRunOptions{
+			ProfileName: opts.ProfileName,
+			Timeout:     opts.ScriptTimeout,
+		})
+		scriptLogs = append(scriptLogs, logs...)
+		if err != nil {
+			return nil, nil, scriptLogs, false, err
+		}
+		curJSON = nextJSON
+	}
+
+	nextDoc, nextRoot, err := jsonToYAMLMappingDoc(curJSON)
+	curJSON = nil
+	if err != nil {
+		return nil, nil, scriptLogs, false, fmt.Errorf("转换插件/脚本输出为 YAML 失败: %w", err)
+	}
+	return nextDoc, nextRoot, scriptLogs, true, nil
+}
+
+func applyRuntimeInjections(root *yaml.Node, settings config.Settings, opts Options) error {
+	if err := applyGatewayConstraints(root, settings, opts); err != nil {
+		return err
+	}
+	if opts.HomeGateway != nil {
+		if err := applyHomeGateway(root, opts.HomeGateway, opts); err != nil {
+			return fmt.Errorf("注入回家网关配置失败: %w", err)
+		}
+	}
+	if opts.EnableProbeListener {
+		if err := applyProbeListener(root, opts.ProbePort); err != nil {
+			return fmt.Errorf("注入隔离探测监听器失败: %w", err)
+		}
+	}
+	if opts.InternalCtl != "" {
+		_ = setMapScalar(root, "external-controller", opts.InternalCtl)
+		_ = setMapScalar(root, "secret", opts.InternalSecret)
+	} else if settings.Secret != "" {
+		_ = setMapScalar(root, "secret", settings.Secret)
+	}
+	return nil
+}
+
+func finalizePostHooks(ctx context.Context, rendered []byte, settings config.Settings, opts Options) ([]byte, RuntimeMeta, error) {
+	rendered, err := runHooksOnBytes(ctx, opts.HooksDir, rendered)
+	if err != nil {
+		return nil, RuntimeMeta{}, err
+	}
+	// Re-enforce internal controller & explicit mode after hooks so hooks cannot hijack control channel.
+	doc2, root2, err := parseMappingDoc(rendered)
+	if err != nil {
+		return nil, RuntimeMeta{}, fmt.Errorf("Hook 执行后 YAML 解析失败: %w", err)
+	}
+	if settings.General.Mode != "" {
+		_ = setMapScalar(root2, "mode", settings.General.Mode)
+	}
+	if opts.InternalCtl != "" {
+		_ = setMapScalar(root2, "external-controller", opts.InternalCtl)
+		_ = setMapScalar(root2, "secret", opts.InternalSecret)
+	}
+	if err := validateRootBasic(root2); err != nil {
+		return nil, RuntimeMeta{}, err
+	}
+	meta := extractRuntimeMetaFromRoot(root2)
+	rendered, err = encodeDocWithHint(doc2, len(rendered)+1024)
+	if err != nil {
+		return nil, RuntimeMeta{}, err
+	}
+	return rendered, meta, nil
 }
 
 func collectEnabledScripts(overrides config.Overrides) []string {
@@ -371,25 +390,6 @@ func collectEnabledScripts(overrides config.Overrides) []string {
 		}
 	}
 	return out
-}
-
-func applyManagedSettingsWriteback(root *yaml.Node, settings config.Settings, ensureDefaults bool, configDir string) error {
-	if err := applyGeneralAndPorts(root, settings, ensureDefaults); err != nil {
-		return err
-	}
-	if err := applyDNSWriteback(root, settings); err != nil {
-		return err
-	}
-	if err := applyTUN(root, settings, configDir); err != nil {
-		return err
-	}
-	if err := applySniffer(root, settings); err != nil {
-		return err
-	}
-	if err := applyIPv6(root, settings.General.IPv6, settings.DNS.Override); err != nil {
-		return err
-	}
-	return applySmartDefaults(root, settings.Smart)
 }
 
 // hasProcessBasedRules reports whether the YAML AST contains any PROCESS-* or UID rules
@@ -411,336 +411,6 @@ func hasProcessBasedRules(root *yaml.Node) bool {
 		}
 	}
 	return false
-}
-
-func applyGeneralAndPorts(root *yaml.Node, s config.Settings, ensureDefaults bool) error {
-	if s.Ports.HTTPPort > 0 {
-		if err := setMapScalar(root, "port", s.Ports.HTTPPort); err != nil {
-			return err
-		}
-	}
-	if s.Ports.SocksPort > 0 {
-		if err := setMapScalar(root, "socks-port", s.Ports.SocksPort); err != nil {
-			return err
-		}
-	}
-	if s.Ports.MixedPort > 0 {
-		if err := setMapScalar(root, "mixed-port", s.Ports.MixedPort); err != nil {
-			return err
-		}
-	}
-	if s.Ports.RedirPort > 0 {
-		if err := setMapScalar(root, "redir-port", s.Ports.RedirPort); err != nil {
-			return err
-		}
-	}
-	if s.Ports.TProxyPort > 0 {
-		if err := setMapScalar(root, "tproxy-port", s.Ports.TProxyPort); err != nil {
-			return err
-		}
-	}
-	if s.General.AllowLAN != nil {
-		if err := setMapScalar(root, "allow-lan", *s.General.AllowLAN); err != nil {
-			return err
-		}
-	}
-	if s.General.Mode != "" {
-		if err := setMapScalar(root, "mode", s.General.Mode); err != nil {
-			return err
-		}
-	}
-	if s.General.LogLevel != "" {
-		if err := setMapScalar(root, "log-level", s.General.LogLevel); err != nil {
-			return err
-		}
-	}
-	if len(s.Authentication) > 0 {
-		if err := setMapScalar(root, "authentication", s.Authentication); err != nil {
-			return err
-		}
-	}
-	if ensureDefaults {
-		for _, k := range []string{"unified-delay", "tcp-concurrent"} {
-			_, idx := findMapValue(root, k)
-			if idx < 0 || s.ForceUnifiedDelayAndTCPConcurr {
-				if err := setMapScalar(root, k, true); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	return nil
-}
-
-func applyDNS(root *yaml.Node, s config.Settings) error {
-	if !s.DNS.Override {
-		return nil
-	}
-	return writeDNSBlock(root, s.DNS)
-}
-
-// applyDNSWriteback re-enforces managed DNS settings after plugins/scripts while preserving
-// safe plugin-injected nameserver-policy rules (built-in rcode:// blocks and whitelist entries
-// pointing strictly to the user's own configured upstream nameservers).
-func applyDNSWriteback(root *yaml.Node, s config.Settings) error {
-	if !s.DNS.Override {
-		return nil
-	}
-	preserved := extractSafePluginNameserverPolicies(root, s.DNS)
-	return writeDNSBlockWithPolicies(root, s.DNS, preserved)
-}
-
-func extractSafePluginNameserverPolicies(root *yaml.Node, d config.DNSSettings) map[string]any {
-	dnsNode, _ := findMapValue(root, "dns")
-	if dnsNode == nil || dnsNode.Kind != yaml.MappingNode {
-		return nil
-	}
-	polNode, _ := findMapValue(dnsNode, "nameserver-policy")
-	if polNode == nil || polNode.Kind != yaml.MappingNode {
-		return nil
-	}
-	var raw map[string]any
-	if err := polNode.Decode(&raw); err != nil || len(raw) == 0 {
-		return nil
-	}
-	allowedServers := map[string]bool{
-		"system":            true,
-		"rcode://success":   true,
-		"rcode://name_error": true,
-		"rcode://refused":   true,
-	}
-	for _, ns := range d.Nameserver {
-		allowedServers[strings.TrimSpace(ns)] = true
-	}
-	for _, ns := range d.DefaultNameserver {
-		allowedServers[strings.TrimSpace(ns)] = true
-	}
-	safe := map[string]any{}
-	for k, v := range raw {
-		if isAllowedPolicyTarget(v, allowedServers) {
-			safe[k] = v
-		}
-	}
-	return safe
-}
-
-func isAllowedPolicyTarget(v any, allowed map[string]bool) bool {
-	switch val := v.(type) {
-	case string:
-		return allowed[strings.TrimSpace(val)]
-	case []any:
-		if len(val) == 0 {
-			return false
-		}
-		for _, item := range val {
-			s, ok := item.(string)
-			if !ok || !allowed[strings.TrimSpace(s)] {
-				return false
-			}
-		}
-		return true
-	case []string:
-		if len(val) == 0 {
-			return false
-		}
-		for _, s := range val {
-			if !allowed[strings.TrimSpace(s)] {
-				return false
-			}
-		}
-		return true
-	default:
-		return false
-	}
-}
-
-func writeDNSBlock(root *yaml.Node, d config.DNSSettings) error {
-	return writeDNSBlockWithPolicies(root, d, nil)
-}
-
-func writeDNSBlockWithPolicies(root *yaml.Node, d config.DNSSettings, preservedPolicies map[string]any) error {
-	dnsMap := map[string]any{
-		"enable":                  true,
-		"listen":                  d.Listen,
-		"prefer-h3":               d.PreferH3,
-		"use-hosts":               d.UseHosts,
-		"use-system-hosts":        d.UseSystemHosts,
-		"respect-rules":           d.RespectRules,
-		"ipv6":                    d.IPv6,
-		"enhanced-mode":           d.EnhancedMode,
-		"fake-ip-range":           d.FakeIPRange,
-		"fake-ip-filter":          d.FakeIPFilter,
-		"default-nameserver":      d.DefaultNameserver,
-		"nameserver":              d.Nameserver,
-		"fallback":                d.Fallback,
-		"proxy-server-nameserver": d.ProxyServerNameserver,
-		"fallback-filter": map[string]any{
-			"geoip":      d.FallbackFilterGeoIP,
-			"geoip-code": d.FallbackFilterCode,
-			"ipcidr":     d.FallbackFilterIPCIDR,
-		},
-	}
-	if len(preservedPolicies) > 0 || len(d.NameserverPolicy) > 0 {
-		merged := make(map[string]any, len(preservedPolicies)+len(d.NameserverPolicy))
-		for k, v := range preservedPolicies {
-			merged[k] = v
-		}
-		for k, v := range d.NameserverPolicy {
-			merged[k] = v
-		}
-		dnsMap["nameserver-policy"] = merged
-	}
-	return setMapScalar(root, "dns", dnsMap)
-}
-
-func hasEnabledDNS(root *yaml.Node) bool {
-	dnsNode, _ := findMapValue(root, "dns")
-	if dnsNode == nil || dnsNode.Kind != yaml.MappingNode {
-		return false
-	}
-	en, _ := findMapValue(dnsNode, "enable")
-	return en != nil && strings.EqualFold(strings.TrimSpace(en.Value), "true")
-}
-
-func applyTUN(root *yaml.Node, s config.Settings, configDir string) error {
-	tun := s.TUN
-	if !tun.Managed {
-		return nil
-	}
-	if !tun.Enable {
-		return setMapScalar(root, "tun", map[string]any{"enable": false})
-	}
-	// Mihomo TUN mode requires dns.enable: true; synthesize defaults if the profile lacks one.
-	if !hasEnabledDNS(root) {
-		dnsCfg := s.DNS
-		if len(dnsCfg.Nameserver) == 0 {
-			dnsCfg = config.DefaultDNSSettings()
-		}
-		dnsCfg = sanitizeSynthesizedDNS(dnsCfg, configDir)
-		if err := writeDNSBlock(root, dnsCfg); err != nil {
-			return err
-		}
-	}
-	stack := tun.Stack
-	if stack == "" {
-		stack = "mixed"
-	}
-	m := map[string]any{
-		"enable":                true,
-		"stack":                 stack,
-		"auto-route":            tun.AutoRoute,
-		"auto-redirect":         tun.AutoRedirect,
-		"auto-detect-interface": tun.AutoDetectInterface,
-		"dns-hijack":            []string{"any:53", "tcp://any:53"},
-	}
-	if dev := strings.TrimSpace(tun.Device); dev != "" {
-		m["device"] = dev
-	}
-	if tun.StrictRoute {
-		m["strict-route"] = true
-	}
-	if tun.MTU > 0 {
-		m["mtu"] = tun.MTU
-	}
-	if cleaned := cleanStringList(tun.RouteExcludeAddress); len(cleaned) > 0 {
-		m["route-exclude-address"] = cleaned
-	}
-	if cleaned := cleanStringList(tun.ExcludeInterface); len(cleaned) > 0 {
-		m["exclude-interface"] = cleaned
-	}
-	return setMapScalar(root, "tun", m)
-}
-
-func applySniffer(root *yaml.Node, s config.Settings) error {
-	sn := s.Sniffer
-	if !sn.Override {
-		return nil
-	}
-	if !sn.Enable {
-		return setMapScalar(root, "sniffer", map[string]any{"enable": false})
-	}
-	sniffMap := map[string]any{}
-	if sn.SniffHTTP {
-		sniffMap["HTTP"] = map[string]any{
-			"ports":                []any{80, "8080-8880"},
-			"override-destination": sn.OverrideDestination,
-		}
-	}
-	if sn.SniffTLS {
-		sniffMap["TLS"] = map[string]any{
-			"ports": []any{443, 8443},
-		}
-	}
-	if sn.SniffQUIC {
-		sniffMap["QUIC"] = map[string]any{
-			"ports": []any{443, 8443},
-		}
-	}
-	payload := map[string]any{
-		"enable":               true,
-		"force-dns-mapping":    sn.ForceDNSMapping,
-		"parse-pure-ip":        sn.ParsePureIP,
-		"override-destination": sn.OverrideDestination,
-		"sniff":                sniffMap,
-	}
-	if skip := cleanStringList(sn.SkipDomain); len(skip) > 0 {
-		payload["skip-domain"] = skip
-	}
-	return setMapScalar(root, "sniffer", payload)
-}
-
-func applySmartDefaults(root *yaml.Node, smart config.SmartSettings) error {
-	if !smart.Override {
-		return nil
-	}
-	groupsNode, _ := findMapValue(root, "proxy-groups")
-	if groupsNode == nil || groupsNode.Kind != yaml.SequenceNode {
-		return nil
-	}
-	for _, item := range groupsNode.Content {
-		if item.Kind != yaml.MappingNode {
-			continue
-		}
-		if !strings.EqualFold(readStrKey(item, "type"), "smart") {
-			continue
-		}
-		if err := setMapScalar(item, "uselightgbm", smart.UseLightGBM); err != nil {
-			return err
-		}
-		if err := setMapScalar(item, "collectdata", smart.CollectData); err != nil {
-			return err
-		}
-		if st := strings.TrimSpace(smart.Strategy); st == "sticky-sessions" || st == "round-robin" {
-			if err := setMapScalar(item, "strategy", st); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func applyIPv6(root *yaml.Node, ipv6 *bool, preserveDNSIPv6 bool) error {
-	if ipv6 == nil {
-		return nil
-	}
-	if err := setMapScalar(root, "ipv6", *ipv6); err != nil {
-		return err
-	}
-	if preserveDNSIPv6 {
-		return nil
-	}
-	dnsNode, _ := findMapValue(root, "dns")
-	if dnsNode == nil {
-		return setMapScalar(root, "dns", map[string]any{"ipv6": *ipv6})
-	}
-	if dnsNode.Kind == yaml.AliasNode && dnsNode.Alias != nil {
-		dnsNode = cloneNode(dnsNode.Alias)
-		setMapValue(root, "dns", dnsNode)
-	}
-	if dnsNode.Kind != yaml.MappingNode {
-		return setMapScalar(root, "dns", map[string]any{"ipv6": *ipv6})
-	}
-	return setMapScalar(dnsNode, "ipv6", *ipv6)
 }
 
 // hasCustomProcessBasedRules reports whether any enabled custom prepend rule uses PROCESS-* or UID.

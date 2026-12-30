@@ -55,6 +55,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
     setYamlBaseline(editing?.yaml ?? '');
   }, [open, editing]);
 
+  const isBuiltinGlobal = editing?.name === 'GLOBAL';
   const baseYaml = editing?.yaml ?? '';
   const advancedFields = useMemo(() => detectAdvancedGroupFields(baseYaml), [baseYaml]);
 
@@ -144,7 +145,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
     setBusy(true);
     try {
       const inv = await glashApi.resetGroup(editing.name);
-      push('ok', `已恢复策略组「${editing.name}」为订阅默认`);
+      push('ok', isBuiltinGlobal ? '已恢复策略组「GLOBAL」为默认配置' : `已恢复策略组「${editing.name}」为订阅默认`);
       await onUpdated(inv);
       onClose();
     } catch (err) {
@@ -161,25 +162,25 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
       title={editing ? `编辑组：${editing.name}` : '新增策略组'}
       onClose={onClose}
       footer={
-        <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            {editing ? (
-              <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>
-                <Trash2 className="w-3.5 h-3.5" />
+        <div className="w-full flex items-center justify-between gap-2 flex-nowrap overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
+            {editing && !isBuiltinGlobal ? (
+              <Button size="sm" variant="danger" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" disabled={busy} onClick={() => void handleDelete()}>
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 删除
               </Button>
             ) : null}
             {editing?.customized ? (
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void handleReset()}>
-                <RotateCcw className="w-3.5 h-3.5" />
+              <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" disabled={busy} onClick={() => void handleReset()}>
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                 恢复默认
               </Button>
             ) : null}
           </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onClose}>取消</Button>
-            <Button size="sm" variant="primary" type="submit" form="group-editor-form" disabled={busy}>
-              <Save className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
+            <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" onClick={onClose}>取消</Button>
+            <Button size="sm" variant="primary" className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5" type="submit" form="group-editor-form" disabled={busy}>
+              <Save className="w-3.5 h-3.5 shrink-0" />
               {busy ? '保存中...' : '保存'}
             </Button>
           </div>
@@ -187,10 +188,19 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
       }
     >
       <form id="group-editor-form" onSubmit={handleSave} className="space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">自定义覆写</Badge> : <span />}
-          <SegmentedControl options={MODE_OPTIONS} value={mode} onChange={(next) => void switchMode(next)} soft />
+        <div className="flex items-center justify-between gap-2 flex-nowrap">
+          {editing?.customized ? <Badge variant="tag" size="xs" tone="ai" className="shrink-0 whitespace-nowrap">自定义覆写</Badge> : <span />}
+          <SegmentedControl options={MODE_OPTIONS} value={mode} onChange={(next) => void switchMode(next)} soft className="proxies-view-tabs shrink-0" />
         </div>
+
+        {isBuiltinGlobal ? (
+          <div className="p-3 rounded-card bg-st-info-bg text-st-info-tx text-xs flex items-start gap-2">
+            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <div>
+              GLOBAL 为内核内置全局策略组，名称固定；保存后将覆盖默认自动列表，可随时恢复默认。
+            </div>
+          </div>
+        ) : null}
 
         {mode === 'visual' && advancedFields.length > 0 ? (
           <div className="p-3 rounded-card bg-st-info-bg text-st-info-tx text-xs flex items-start gap-2">
@@ -210,6 +220,7 @@ export function GroupEditorDrawer({ open, editing, availableMembers, onClose, on
             draft={draft}
             availableMembers={availableMembers}
             isSmartCore={isSmartCore}
+            lockName={isBuiltinGlobal}
             onPatch={(patch) => setDraft((prev) => ({ ...prev, ...patch }))}
           />
         )}

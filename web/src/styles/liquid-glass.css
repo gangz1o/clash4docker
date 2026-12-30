@@ -1,0 +1,214 @@
+@layer components {
+  /* iOS 26 Floating Liquid Glass Dock (Detached Capsule + Detached Action Orb) */
+  .lg-dock-wrap {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 35;
+    contain: layout style;
+    pointer-events: none;
+    display: flex;
+    justify-content: center;
+    padding: 0 16px calc(12px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  }
+
+  .lg-dock {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    max-width: 372px;
+  }
+
+  .lg-capsule {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 60px;
+    padding: 4px;
+    border-radius: var(--r-pill);
+    border: 0.5px solid var(--lg-border);
+    background: var(--lg-surface);
+    box-shadow: var(--lg-shadow);
+    backdrop-filter: blur(18px) saturate(195%) brightness(1.03);
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    isolation: isolate;
+    transition: transform 0.24s var(--ease-spring);
+  }
+
+  /* Fresnel specular glass bevel rim */
+  .lg-capsule::before,
+  .lg-orb::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: var(--lg-rim);
+    pointer-events: none;
+    -webkit-mask: linear-gradient(var(--canvas) 0 0) content-box, linear-gradient(var(--canvas) 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(var(--canvas) 0 0) content-box, linear-gradient(var(--canvas) 0 0);
+    mask-composite: exclude;
+  }
+
+  .lg-capsule.is-pressing {
+    transform: scale(1.015);
+  }
+
+  /* Draggable Refractive Liquid Lens */
+  .lg-lens {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    border-radius: var(--r-pill);
+    background: var(--lg-lens-bg);
+    box-shadow: var(--lg-lens-shadow);
+    pointer-events: none;
+    z-index: 0;
+    transition:
+      transform 0.38s var(--ease-spring),
+      opacity 0.2s var(--ease),
+      background 0.18s var(--ease),
+      box-shadow 0.18s var(--ease);
+  }
+
+  .lg-capsule.is-pressing .lg-lens,
+  .lg-lens.is-dragging {
+    will-change: transform;
+  }
+
+  .lg-lens.is-hidden {
+    opacity: 0;
+  }
+
+  .lg-lens.is-dragging {
+    transition: background 0.14s var(--ease), box-shadow 0.14s var(--ease);
+    background: var(--lg-lens-drag-bg);
+    box-shadow: var(--lg-lens-drag-shadow);
+  }
+
+  .lg-tab-btn {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 0;
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--ink-2);
+    cursor: pointer;
+    padding: 4px 2px;
+    transition: color 0.18s var(--ease), transform 0.22s var(--ease-spring);
+  }
+
+  .lg-tab-btn.is-active {
+    color: var(--brand-ink);
+  }
+
+  .lg-tab-btn.is-hovered {
+    transform: scale(1.07);
+    color: var(--brand-ink);
+  }
+
+  .lg-tab-btn:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: -2px;
+  }
+
+  /* Detached Circular Liquid Glass Orb (iOS 26 More / Secondary Hub) */
+  .lg-orb {
+    position: relative;
+    width: 60px;
+    height: 60px;
+    flex-shrink: 0;
+    border-radius: var(--r-pill);
+    border: 0.5px solid var(--lg-border);
+    background: var(--lg-orb-surface);
+    box-shadow: var(--lg-shadow);
+    backdrop-filter: blur(18px) saturate(195%) brightness(1.03);
+    color: var(--ink);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    isolation: isolate;
+    transition:
+      transform 0.28s var(--ease-spring),
+      color 0.18s var(--ease),
+      box-shadow 0.2s var(--ease);
+  }
+
+  .lg-orb:active {
+    transform: scale(0.92);
+  }
+
+  .lg-orb.is-active {
+    color: var(--brand-ink);
+    box-shadow: var(--lg-shadow), 0 0 0 1.5px var(--brand-bd);
+  }
+
+  .lg-orb-dot {
+    position: absolute;
+    top: 10px;
+    right: 11px;
+    width: 6px;
+    height: 6px;
+    border-radius: var(--r-pill);
+    background: var(--brand);
+    box-shadow: 0 0 8px var(--brand-glow);
+  }
+
+  html[data-platform="android"] .lg-capsule,
+  html[data-platform="android"] .lg-orb {
+    backdrop-filter: none;
+    background: color-mix(in srgb, var(--card) 96%, var(--well));
+    border-color: var(--line-strong);
+    box-shadow: var(--sh-popover);
+  }
+
+  html[data-platform="android"] .lg-capsule::before,
+  html[data-platform="android"] .lg-orb::before {
+    display: none;
+  }
+
+  html[data-platform="android"] .lg-lens {
+    background: var(--well);
+    box-shadow: var(--sh-thumb);
+  }
+
+  html[data-platform="android"] .lg-lens.is-dragging {
+    background: var(--well-hover);
+    box-shadow: var(--sh-rail);
+  }
+
+  @media (min-width: 1024px) {
+    .lg-dock-wrap {
+      display: none;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-capsule,
+  .lg-lens,
+  .lg-tab-btn,
+  .lg-orb {
+    transition: none !important;
+  }
+}

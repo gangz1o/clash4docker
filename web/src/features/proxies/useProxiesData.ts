@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
+import { ApiError } from '@/api/http';
 import { mihomoApi } from '@/api/mihomo';
 import { opsApi } from '@/api/ops';
 import { useToast } from '@/context/ToastContext';
+import { clearStaleGroupDelays, mergeGroupDelayResults } from '@/features/proxies/proxyDelay';
 import {
   DEFAULT_TEST_OPTS,
   EMPTY_INVENTORY,
   GROUP_TYPES,
   HIDDEN_INTERNAL_GROUPS,
   loadTestOpts,
-  NON_TESTABLE_BUILTINS,
   saveTestOpts,
   type DelayTestOptions,
 } from '@/features/proxies/proxyTestOpts';
@@ -116,7 +117,7 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
     () => [
       'DIRECT',
       'REJECT',
-      ...inventory.groups.map((g) => g.name),
+      ...inventory.groups.filter((g) => g.name !== 'GLOBAL').map((g) => g.name),
       ...inventory.proxies.filter((p) => p.chainRole !== 'internal').map((p) => p.name),
     ],
     [inventory.groups, inventory.proxies],
@@ -127,6 +128,7 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
       try {
         await mihomoApi.selectProxy(backendId, groupName, nodeName);
         setProxies((prev) => ({ ...prev, [groupName]: { ...prev[groupName], now: nodeName } }));
+        setDelays((prev) => clearStaleGroupDelays(prev, groupName, proxiesRef.current));
         push('ok', `${groupName} → ${nodeName}`);
       } catch (err) {
         push('err', err instanceof Error ? err.message : '切换节点失败');
@@ -157,16 +159,12 @@ export function useProxiesData(backendId: string, mihomoMode?: string) {
       const opts = testOptsRef.current;
       try {
         const res = await mihomoApi.testGroupDelay(backendId, groupName, opts.url, opts.timeout);
-        const members = proxiesRef.current[groupName]?.all ?? [];
-        setDelays((prev) => {
-          const next = { ...prev, ...res };
-          for (const m of members) {
-            if (!NON_TESTABLE_BUILTINS.has(m) && !(m in res)) next[m] = 0;
-          }
-          return next;
-        });
+        setDelays((prev) => mergeGroupDelayResults(prev, groupName, res, proxiesRef.current));
         if (!silent) push('ok', `代理组「${groupName}」测速完成`);
       } catch (err) {
+        if (err instanceof ApiError && err.status === 504) {
+          setDelays((prev) => mergeGroupDelayResults(prev, groupName, {}, proxiesRef.current));
+        }
         if (!silent) push('err', err instanceof Error ? err.message : '测速失败');
       } finally {
         setTestingGroups((prev) => ({ ...prev, [groupName]: false }));

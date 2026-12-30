@@ -314,6 +314,7 @@ func (s *Service) commitOverridesStrictChainsLocked(ctx context.Context, scopeID
 		}
 	}
 	s.audit.Info("chain", reason+"已生效")
+	s.notifyWebDAVConfigChanged("chain")
 	return nil
 }
 

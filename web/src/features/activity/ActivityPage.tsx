@@ -20,7 +20,15 @@ export function ActivityPage() {
     <div className="space-y-4">
       <PageHeader
         title="连接与日志"
-        actions={<SegmentedControl options={OPTIONS} value={tab} onChange={setTab} />}
+        actions={
+          <SegmentedControl
+            options={OPTIONS}
+            value={tab}
+            onChange={setTab}
+            aria-label="连接与日志切换"
+            className="max-w-full"
+          />
+        }
       />
 
       {tab === 'connections' ? <ConnectionsTable /> : null}

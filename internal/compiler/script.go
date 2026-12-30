@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -123,21 +124,40 @@ func applyOverrideScripts(
 	if len(scripts) == 0 {
 		return nil, root, nil, nil
 	}
-	timeout := opts.Timeout
-	if timeout <= 0 {
-		timeout = defaultScriptTimeout
-	}
-
 	curJSON, err := yamlMappingNodeToJSON(root)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("准备扩展脚本输入失败: %w", err)
+	}
+	nextJSON, allLogs, err := applyOverrideScriptsJSON(ctx, curJSON, scripts, opts)
+	if err != nil {
+		return nil, nil, allLogs, err
+	}
+	doc, nextRoot, err := jsonToYAMLMappingDoc(nextJSON)
+	if err != nil {
+		return nil, nil, allLogs, fmt.Errorf("转换扩展脚本输出为 YAML 失败: %w", err)
+	}
+	return doc, nextRoot, allLogs, nil
+}
+
+func applyOverrideScriptsJSON(
+	ctx context.Context,
+	curJSON []byte,
+	scripts []string,
+	opts scriptRunOptions,
+) ([]byte, []string, error) {
+	if len(scripts) == 0 {
+		return curJSON, nil, nil
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = defaultScriptTimeout
 	}
 
 	var allLogs []string
 	multi := len(scripts) > 1
 	for idx, src := range scripts {
 		if len(src) > maxScriptBytes {
-			return nil, nil, allLogs, fmt.Errorf("JS 扩展脚本体积超出上限（最大 %d KB）", maxScriptBytes/1024)
+			return nil, allLogs, fmt.Errorf("JS 扩展脚本体积超出上限（最大 %d KB）", maxScriptBytes/1024)
 		}
 		scriptName := "override.js"
 		if multi {
@@ -154,18 +174,13 @@ func applyOverrideScripts(
 		}
 		if err != nil {
 			if multi {
-				return nil, nil, allLogs, fmt.Errorf("第 %d 段 %w", idx+1, err)
+				return nil, allLogs, fmt.Errorf("第 %d 段 %w", idx+1, err)
 			}
-			return nil, nil, allLogs, err
+			return nil, allLogs, err
 		}
 		curJSON = nextJSON
 	}
-
-	doc, nextRoot, err := jsonToYAMLMappingDoc(curJSON)
-	if err != nil {
-		return nil, nil, allLogs, fmt.Errorf("转换扩展脚本输出为 YAML 失败: %w", err)
-	}
-	return doc, nextRoot, allLogs, nil
+	return curJSON, allLogs, nil
 }
 
 func runSingleOverrideScript(
@@ -366,58 +381,109 @@ func normalizeYAMLForJSON(v any) any {
 	}
 }
 
+const maxJSONYAMLDepth = 64
+
 func jsonToYAMLMappingDoc(raw []byte) (*yaml.Node, *yaml.Node, error) {
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
-	var parsed any
-	if err := dec.Decode(&parsed); err != nil {
+	tok, err := dec.Token()
+	if err != nil {
 		return nil, nil, err
 	}
-	m, ok := parsed.(map[string]any)
-	if !ok {
-		return nil, nil, errors.New("脚本输出根节点必须是对象")
-	}
-	converted := normalizeJSONNumbers(m)
-	var root yaml.Node
-	if err := root.Encode(converted); err != nil {
+	root, err := decodeJSONTokenToYAMLNode(dec, tok, 0)
+	if err != nil {
 		return nil, nil, err
 	}
 	if root.Kind != yaml.MappingNode {
-		return nil, nil, errors.New("编码后的 YAML 根节点必须是 Mapping")
+		return nil, nil, errors.New("脚本输出根节点必须是对象")
 	}
 	doc := &yaml.Node{
 		Kind:    yaml.DocumentNode,
-		Content: []*yaml.Node{&root},
+		Content: []*yaml.Node{root},
 	}
-	return doc, &root, nil
+	return doc, root, nil
 }
 
-func normalizeJSONNumbers(v any) any {
-	switch val := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(val))
-		for k, item := range val {
-			out[k] = normalizeJSONNumbers(item)
-		}
-		return out
-	case []any:
-		out := make([]any, len(val))
-		for i, item := range val {
-			out[i] = normalizeJSONNumbers(item)
-		}
-		return out
-	case json.Number:
-		s := val.String()
-		if !strings.ContainsAny(s, ".eE") {
-			if i, err := val.Int64(); err == nil {
-				return i
+// decodeJSONTokenToYAMLNode streams JSON directly into yaml.Node while preserving
+// exact JavaScript property insertion order (critical for ordered Mihomo maps like
+// dns.nameserver-policy where top entries take precedence).
+func decodeJSONTokenToYAMLNode(dec *json.Decoder, tok json.Token, depth int) (*yaml.Node, error) {
+	if depth > maxJSONYAMLDepth {
+		return nil, fmt.Errorf("脚本输出 JSON 嵌套层级超过上限 (%d)", maxJSONYAMLDepth)
+	}
+	switch t := tok.(type) {
+	case json.Delim:
+		switch t {
+		case '{':
+			m := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+			for dec.More() {
+				kTok, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				kStr, ok := kTok.(string)
+				if !ok {
+					return nil, fmt.Errorf("JSON 对象键必须为字符串: %v", kTok)
+				}
+				vTok, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				vNode, err := decodeJSONTokenToYAMLNode(dec, vTok, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				m.Content = append(m.Content,
+					&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: kStr},
+					vNode,
+				)
 			}
+			if _, err := dec.Token(); err != nil {
+				return nil, err
+			}
+			return m, nil
+		case '[':
+			seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+			for dec.More() {
+				itemTok, err := dec.Token()
+				if err != nil {
+					return nil, err
+				}
+				itemNode, err := decodeJSONTokenToYAMLNode(dec, itemTok, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				seq.Content = append(seq.Content, itemNode)
+			}
+			if _, err := dec.Token(); err != nil {
+				return nil, err
+			}
+			return seq, nil
+		default:
+			return nil, fmt.Errorf("意外的 JSON 分隔符: %v", t)
 		}
-		if f, err := val.Float64(); err == nil {
-			return f
+	case json.Number:
+		s := t.String()
+		var val any = s
+		if !strings.ContainsAny(s, ".eE") {
+			if i, err := t.Int64(); err == nil {
+				val = i
+			} else if f, err := t.Float64(); err == nil {
+				val = f
+			}
+		} else if f, err := t.Float64(); err == nil {
+			val = f
 		}
-		return s
+		var n yaml.Node
+		if err := n.Encode(val); err != nil {
+			return nil, err
+		}
+		return &n, nil
 	default:
-		return val
+		var n yaml.Node
+		if err := n.Encode(t); err != nil {
+			return nil, err
+		}
+		return &n, nil
 	}
 }

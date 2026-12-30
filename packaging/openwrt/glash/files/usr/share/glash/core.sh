@@ -123,9 +123,14 @@ download_core() {
 	mv -f "$tmp_bin" "$dest_bin"
 	glash_log info "Mihomo 内核下载并验证成功: ${ver}"
 
-	# Download GeoData files if missing (or when explicitly updating).
+	# Download GeoData files (geodata_lite=1 downloads geoip.metadb only to save flash/RAM on routers).
+	local geo_list="geoip.metadb geosite.dat country.mmdb ASN.mmdb"
+	if [ "${GEODATA_LITE:-1}" = "1" ]; then
+		geo_list="geoip.metadb"
+		glash_log info "精简 GeoData 模式：仅下载 geoip.metadb（如需完整 geosite.dat / country.mmdb / ASN.mmdb 请关闭 geodata_lite）"
+	fi
 	local f src_f geo_url geo_tmp
-	for f in geoip.metadb geosite.dat country.mmdb ASN.mmdb; do
+	for f in $geo_list; do
 		src_f="$f"
 		[ "$f" = "ASN.mmdb" ] && src_f="GeoLite2-ASN.mmdb"
 		if [ ! -s "${GLASH_GEODATA_DIR}/${f}" ] && [ ! -s "${CONFIG_DIR}/${f}" ]; then

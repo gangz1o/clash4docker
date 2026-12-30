@@ -205,7 +205,7 @@ export function HeroTelemetryChart({ history, metric, connected }: HeroTelemetry
 
           {activePoint ? (
             <div
-              className="pointer-events-none absolute top-1.5 px-2.5 py-1.5 rounded-card bg-card/95 backdrop-blur-md shadow-popover text-xs tabular z-10"
+              className="android-solid-surface pointer-events-none absolute top-1.5 px-2.5 py-1.5 rounded-card bg-card/95 backdrop-blur-md shadow-popover text-xs tabular z-10"
               style={{
                 left: hoverIdx !== null && hoverIdx > points.length * 0.65 ? undefined : '10px',
                 right: hoverIdx !== null && hoverIdx > points.length * 0.65 ? '10px' : undefined,

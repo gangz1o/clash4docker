@@ -11,6 +11,12 @@ import {
 import { glashApi } from '@/api/glash';
 import { ApiError, setUnauthorizedHandler } from '@/api/http';
 import { mihomoApi } from '@/api/mihomo';
+import {
+  configFetchKey,
+  resolveValidBackendId,
+  UNAUTHORIZED_FALLBACK_AUTH,
+} from '@/context/sessionHelpers';
+import { useSessionPolling } from '@/context/useSessionPolling';
 import type { AuthStatus, Overview } from '@/types/glash';
 import type { MihomoConfig } from '@/types/mihomo';
 
@@ -45,36 +51,92 @@ export function AppSessionProvider({ children }: { children: ReactNode }) {
   activeBackendRef.current = activeBackendId;
   const configSeqRef = useRef(0);
   const allSeqRef = useRef(0);
+  const overviewSigRef = useRef('');
+  const configSigRef = useRef('');
+  const fetchedConfigKeyRef = useRef('');
+
+  const setOverviewIfChanged = useCallback((next: Overview | null) => {
+    const sig = next ? JSON.stringify(next) : '';
+    if (sig === overviewSigRef.current) return;
+    overviewSigRef.current = sig;
+    setOverview(next);
+  }, []);
+
+  const setConfigIfChanged = useCallback((next: MihomoConfig | null) => {
+    const sig = next ? JSON.stringify(next) : '';
+    if (sig === configSigRef.current) return;
+    configSigRef.current = sig;
+    setMihomoConfig(next);
+  }, []);
 
   const notifySettingsChanged = useCallback(() => {
     setSettingsVersion((v) => v + 1);
   }, []);
 
   const patchMihomoConfigLocal = useCallback((patch: Partial<MihomoConfig>) => {
-    setMihomoConfig((prev) => (prev ? { ...prev, ...patch } : prev));
+    setMihomoConfig((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      configSigRef.current = JSON.stringify(next);
+      return next;
+    });
   }, []);
 
-  const refreshMihomoConfig = useCallback(async (backendId?: string) => {
-    const target = backendId ?? activeBackendRef.current;
-    const seq = ++configSeqRef.current;
-    try {
-      const cfg = await mihomoApi.getConfigs(target);
-      if (seq !== configSeqRef.current || target !== activeBackendRef.current) return;
-      setMihomoConfig(cfg);
-    } catch {
-      if (seq !== configSeqRef.current || target !== activeBackendRef.current) return;
-      setMihomoConfig(null);
-    }
-  }, []);
+  const refreshMihomoConfigFor = useCallback(
+    async (backendId?: string, signal?: AbortSignal) => {
+      const target = backendId ?? activeBackendRef.current;
+      const seq = ++configSeqRef.current;
+      try {
+        const cfg = await mihomoApi.getConfigs(target, signal);
+        if (signal?.aborted || seq !== configSeqRef.current || target !== activeBackendRef.current) {
+          return;
+        }
+        setConfigIfChanged(cfg);
+      } catch {
+        if (signal?.aborted || seq !== configSeqRef.current || target !== activeBackendRef.current) {
+          return;
+        }
+        setConfigIfChanged(null);
+      }
+    },
+    [setConfigIfChanged],
+  );
 
-  const setActiveBackendId = useCallback((id: string) => {
-    const next = id || 'local';
-    if (next === activeBackendRef.current) return;
-    activeBackendRef.current = next;
-    configSeqRef.current += 1;
-    setMihomoConfig(null);
-    setActiveBackendIdState(next);
-  }, []);
+  const refreshMihomoConfig = useCallback(
+    () => refreshMihomoConfigFor(activeBackendRef.current),
+    [refreshMihomoConfigFor],
+  );
+
+  const setActiveBackendId = useCallback(
+    (id: string) => {
+      const next = id || 'local';
+      if (next === activeBackendRef.current) return;
+      activeBackendRef.current = next;
+      fetchedConfigKeyRef.current = '';
+      configSeqRef.current += 1;
+      setConfigIfChanged(null);
+      setActiveBackendIdState(next);
+    },
+    [setConfigIfChanged],
+  );
+
+  const syncBackendAndConfig = useCallback(
+    async (ov: Overview, signal?: AbortSignal) => {
+      const target = resolveValidBackendId(activeBackendRef.current, ov);
+      if (target !== activeBackendRef.current) {
+        activeBackendRef.current = target;
+        setActiveBackendIdState(target);
+      }
+      fetchedConfigKeyRef.current = configFetchKey(target, Boolean(ov.mihomo.running));
+      if (ov.mihomo.running || target !== 'local') {
+        await refreshMihomoConfigFor(target, signal);
+      } else {
+        configSeqRef.current += 1;
+        setConfigIfChanged(null);
+      }
+    },
+    [refreshMihomoConfigFor, setConfigIfChanged],
+  );
 
   const refreshAll = useCallback(async () => {
     const seq = ++allSeqRef.current;
@@ -84,63 +146,40 @@ export function AppSessionProvider({ children }: { children: ReactNode }) {
       setInitError(null);
       setAuth(status);
       if (!status.authenticated || !status.initialized) {
-        setOverview(null);
-        setMihomoConfig(null);
+        fetchedConfigKeyRef.current = '';
+        setOverviewIfChanged(null);
+        setConfigIfChanged(null);
         return;
       }
       const ov = await glashApi.overview();
       if (seq !== allSeqRef.current) return;
-      setOverview(ov);
-
-      let target = activeBackendRef.current;
-      if (target !== 'local' && !ov.remoteBackends.some((b) => b.id === target)) {
-        target = 'local';
-        activeBackendRef.current = 'local';
-        setActiveBackendIdState('local');
-      }
-
-      if (ov.mihomo.running || target !== 'local') {
-        await refreshMihomoConfig(target);
-      } else {
-        configSeqRef.current += 1;
-        setMihomoConfig(null);
-      }
+      setOverviewIfChanged(ov);
+      await syncBackendAndConfig(ov);
     } catch (err) {
       if (seq !== allSeqRef.current) return;
       if (err instanceof ApiError && err.status === 401) {
+        fetchedConfigKeyRef.current = '';
         setAuth((prev) => (prev ? { ...prev, authenticated: false } : prev));
-        setOverview(null);
-        setMihomoConfig(null);
+        setOverviewIfChanged(null);
+        setConfigIfChanged(null);
       } else {
         setInitError(err instanceof Error ? err.message : '无法连接到 glash 控制面');
       }
     } finally {
-      if (seq === allSeqRef.current) {
-        setLoading(false);
-      }
+      if (seq === allSeqRef.current) setLoading(false);
     }
-  }, [refreshMihomoConfig]);
+  }, [setConfigIfChanged, setOverviewIfChanged, syncBackendAndConfig]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
       configSeqRef.current += 1;
-      setOverview(null);
-      setMihomoConfig(null);
-      setAuth((prev) =>
-        prev
-          ? { ...prev, authenticated: false }
-          : {
-              authEnabled: true,
-              authenticated: false,
-              initialized: true,
-              mode: 'managed',
-              readOnly: false,
-              version: '',
-            },
-      );
+      fetchedConfigKeyRef.current = '';
+      setOverviewIfChanged(null);
+      setConfigIfChanged(null);
+      setAuth((prev) => (prev ? { ...prev, authenticated: false } : UNAUTHORIZED_FALLBACK_AUTH));
     });
     return () => setUnauthorizedHandler(null);
-  }, []);
+  }, [setConfigIfChanged, setOverviewIfChanged]);
 
   useEffect(() => {
     void refreshAll();
@@ -148,88 +187,52 @@ export function AppSessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!auth?.authenticated || !auth?.initialized) return;
-    if (activeBackendId !== 'local' || overview?.mihomo.running) {
-      void refreshMihomoConfig(activeBackendId);
+    const running = Boolean(overview?.mihomo.running);
+    const key = configFetchKey(activeBackendId, running);
+    if (fetchedConfigKeyRef.current === key) return;
+    fetchedConfigKeyRef.current = key;
+    if (activeBackendId !== 'local' || running) {
+      void refreshMihomoConfigFor(activeBackendId);
     } else {
-      setMihomoConfig(null);
+      setConfigIfChanged(null);
     }
-  }, [activeBackendId, auth?.authenticated, auth?.initialized, overview?.mihomo.running, refreshMihomoConfig]);
+  }, [
+    activeBackendId,
+    auth?.authenticated,
+    auth?.initialized,
+    overview?.mihomo.running,
+    refreshMihomoConfigFor,
+    setConfigIfChanged,
+  ]);
 
-  useEffect(() => {
-    if (!auth?.authenticated || !auth?.initialized) return;
-    const poll = async () => {
-      if (document.visibilityState === 'hidden') return;
-      try {
-        const ov = await glashApi.overview();
-        setOverview(ov);
-        let target = activeBackendRef.current;
-        if (target !== 'local' && !ov.remoteBackends.some((b) => b.id === target)) {
-          target = 'local';
-          activeBackendRef.current = 'local';
-          setActiveBackendIdState('local');
-        }
-        if (ov.mihomo.running || target !== 'local') {
-          await refreshMihomoConfig(target);
-        } else {
-          configSeqRef.current += 1;
-          setMihomoConfig(null);
-        }
-      } catch {
-        // 401 is handled globally by http.ts; transient errors ignored during background poll
-      }
-    };
-    const timer = window.setInterval(() => void poll(), 10000);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void poll();
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [auth?.authenticated, auth?.initialized, refreshMihomoConfig]);
+  useSessionPolling(
+    Boolean(auth?.authenticated && auth?.initialized),
+    setOverviewIfChanged,
+    syncBackendAndConfig,
+  );
 
   const logout = useCallback(async () => {
     try {
       await glashApi.logout();
     } finally {
       configSeqRef.current += 1;
-      setOverview(null);
-      setMihomoConfig(null);
+      fetchedConfigKeyRef.current = '';
+      setOverviewIfChanged(null);
+      setConfigIfChanged(null);
       await refreshAll();
     }
-  }, [refreshAll]);
+  }, [refreshAll, setConfigIfChanged, setOverviewIfChanged]);
 
   const value = useMemo(
     () => ({
-      loading,
-      initError,
-      auth,
-      overview,
-      activeBackendId,
-      setActiveBackendId,
-      mihomoConfig,
-      patchMihomoConfigLocal,
-      settingsVersion,
-      notifySettingsChanged,
-      refreshAll,
-      refreshMihomoConfig: () => refreshMihomoConfig(activeBackendRef.current),
-      logout,
+      loading, initError, auth, overview, activeBackendId, setActiveBackendId, mihomoConfig,
+      patchMihomoConfigLocal, settingsVersion, notifySettingsChanged, refreshAll,
+      refreshMihomoConfig, logout,
     }),
     [
-      loading,
-      initError,
-      auth,
-      overview,
-      activeBackendId,
-      setActiveBackendId,
-      mihomoConfig,
-      patchMihomoConfigLocal,
-      settingsVersion,
-      notifySettingsChanged,
-      refreshAll,
-      refreshMihomoConfig,
-      logout,
+      loading, initError, auth, overview, activeBackendId, setActiveBackendId, mihomoConfig,
+      patchMihomoConfigLocal, settingsVersion, notifySettingsChanged, refreshAll,
+      refreshMihomoConfig, logout,
     ],
   );
 

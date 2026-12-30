@@ -381,23 +381,24 @@ func ExtractSecret(raw []byte) string {
 	return node.Value
 }
 
-// RuntimeMeta aggregates ports, summary flags, and first auth credentials in a single YAML parse.
+// RuntimeMeta aggregates ports, bind-address, summary flags, and first auth credentials in a single YAML parse.
 type RuntimeMeta struct {
-	HTTPPort  int
-	SocksPort int
-	MixedPort int
-	Summary   RuntimeSummary
-	AuthUser  string
-	AuthPass  string
-	HasAuth   bool
+	HTTPPort    int
+	SocksPort   int
+	MixedPort   int
+	BindAddress string
+	Summary     RuntimeSummary
+	AuthUser    string
+	AuthPass    string
+	HasAuth     bool
 }
 
 var runtimeMetaKeys = []string{
 	"port", "socks-port", "mixed-port", "redir-port", "tproxy-port",
-	"authentication", "dns", "sniffer",
+	"bind-address", "allow-lan", "authentication", "dns", "sniffer",
 }
 
-// ExtractRuntimeMeta extracts ports, summary, and first proxy authentication entry in one lightweight pass.
+// ExtractRuntimeMeta extracts ports, bind-address, summary, and first proxy authentication entry in one lightweight pass.
 func ExtractRuntimeMeta(raw []byte) RuntimeMeta {
 	_, root, err := parseSelectedMappingDoc(raw, runtimeMetaKeys...)
 	if err != nil {
@@ -411,6 +412,15 @@ func extractRuntimeMetaFromRoot(root *yaml.Node) RuntimeMeta {
 	meta.HTTPPort = readIntKey(root, "port")
 	meta.SocksPort = readIntKey(root, "socks-port")
 	meta.MixedPort = readIntKey(root, "mixed-port")
+	if ba := strings.TrimSpace(readStrKey(root, "bind-address")); ba != "" {
+		meta.BindAddress = ba
+	} else if alNode, _ := findMapValue(root, "allow-lan"); alNode != nil && alNode.Kind == yaml.ScalarNode {
+		if strings.EqualFold(strings.TrimSpace(alNode.Value), "true") {
+			meta.BindAddress = "*"
+		} else {
+			meta.BindAddress = "127.0.0.1"
+		}
+	}
 	meta.Summary = extractRuntimeSummaryFromRoot(root)
 	meta.AuthUser, meta.AuthPass, meta.HasAuth = extractFirstAuthFromRoot(root)
 	return meta

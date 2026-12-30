@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import type { MouseEvent } from 'react';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cn } from '@/lib/cn';
+import { DELAY_FAST_MAX, DELAY_GOOD_MAX, DELAY_WARN_MAX } from '@/lib/delayTone';
 
 export interface DelayPillProps {
   delay?: number;
@@ -15,10 +16,10 @@ export interface DelayPillProps {
 
 function resolveDelayState(testing: boolean, delay?: number) {
   if (testing) return { cls: 'is-testing', mode: 'testing' as const };
-  if (delay !== undefined && delay > 0) {
-    if (delay < 150) return { cls: 'is-fast', mode: 'value' as const };
-    if (delay < 260) return { cls: 'is-good', mode: 'value' as const };
-    if (delay < 450) return { cls: 'is-warn', mode: 'value' as const };
+  if (typeof delay === 'number' && Number.isFinite(delay) && delay > 0) {
+    if (delay < DELAY_FAST_MAX) return { cls: 'is-fast', mode: 'value' as const };
+    if (delay < DELAY_GOOD_MAX) return { cls: 'is-good', mode: 'value' as const };
+    if (delay < DELAY_WARN_MAX) return { cls: 'is-warn', mode: 'value' as const };
     return { cls: 'is-err', mode: 'value' as const };
   }
   if (delay === 0) return { cls: 'is-err', mode: 'timeout' as const };

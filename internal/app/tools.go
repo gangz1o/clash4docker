@@ -41,6 +41,7 @@ func (s *Service) SaveAutoSwitchPolicy(ctx context.Context, policy config.AutoSw
 		s.applyMu.Unlock()
 	}
 	s.audit.Info("autoswitch", fmt.Sprintf("智能选路策略「%s」已保存（目标组：%s）", saved.Name, saved.Group))
+	s.notifyWebDAVConfigChanged("autoswitch-save")
 	st, err := s.autoSwitch.Status()
 	return saved, st, err
 }
@@ -59,6 +60,7 @@ func (s *Service) DeleteAutoSwitchPolicy(ctx context.Context, policyID string) (
 		s.applyMu.Unlock()
 	}
 	s.audit.Info("autoswitch", "已删除智能选路策略 "+policyID)
+	s.notifyWebDAVConfigChanged("autoswitch-delete")
 	return s.autoSwitch.Status()
 }
 
@@ -299,6 +301,7 @@ func (s *Service) UpsertDevice(ctx context.Context, dev config.DeviceAlias) ([]c
 	if err := s.syncDeviceRouteRule(ctx, dev); err != nil {
 		return items, err
 	}
+	s.notifyWebDAVConfigChanged("device-upsert")
 	return items, nil
 }
 
@@ -326,6 +329,7 @@ func (s *Service) DeleteDevice(ctx context.Context, ip string) ([]config.DeviceA
 	s.deviceMu.Unlock()
 
 	_ = s.syncDeviceRouteRule(ctx, config.DeviceAlias{IP: ip, Target: ""})
+	s.notifyWebDAVConfigChanged("device-delete")
 	return next, nil
 }
 

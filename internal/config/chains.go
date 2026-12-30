@@ -1,5 +1,7 @@
 package config
 
+import "encoding/json"
+
 type ChainHopMode string
 
 const (
@@ -38,8 +40,17 @@ type ProxyChain struct {
 	Entry       ChainHop `yaml:"entry" json:"entry"`
 	Relay       ChainHop `yaml:"relay" json:"relay"`
 	Exit        ChainHop `yaml:"exit" json:"exit"`
-	AddToGroups []string `yaml:"add_to_groups,omitempty" json:"addToGroups,omitempty"`
+	AddToGroups []string `yaml:"add_to_groups,omitempty" json:"addToGroups"`
 	Note        string   `yaml:"note,omitempty" json:"note,omitempty"`
+}
+
+func (c ProxyChain) MarshalJSON() ([]byte, error) {
+	type alias ProxyChain
+	out := alias(c)
+	if out.AddToGroups == nil {
+		out.AddToGroups = []string{}
+	}
+	return json.Marshal(out)
 }
 
 // ReferencesProfile reports whether any hop in this chain references a node from the given profileID.

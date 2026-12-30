@@ -18,6 +18,7 @@ const DEFAULT_NOTIFY: NotifySettings = {
     coreCrash: true,
     subFail: true,
     autoSwitch: false,
+    webdavFail: true,
     subExpireDays: 3,
     trafficPercent: 85,
   },
@@ -97,7 +98,7 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
             className="rounded-card bg-well px-3.5 py-2.5"
           />
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             <Switch
               disabled={readOnly}
               checked={notify.events.coreCrash}
@@ -117,6 +118,13 @@ export function NotifySettingsForm({ settings, readOnly, onChange }: NotifySetti
               checked={notify.events.autoSwitch}
               onChange={(autoSwitch) => patchEvents({ autoSwitch })}
               label="智能选路切换"
+              className="rounded-card bg-well px-3.5 py-2.5"
+            />
+            <Switch
+              disabled={readOnly}
+              checked={notify.events.webdavFail ?? true}
+              onChange={(webdavFail) => patchEvents({ webdavFail })}
+              label="WebDAV 同步失败"
               className="rounded-card bg-well px-3.5 py-2.5"
             />
           </div>

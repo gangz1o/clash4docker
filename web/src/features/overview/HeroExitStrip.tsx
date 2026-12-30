@@ -1,14 +1,18 @@
 import { ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react';
+import { memo, useCallback, useMemo, type ChangeEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { DelayPill } from '@/components/ui/DelayPill';
 import { ProtocolTag, ProxyAvatar } from '@/components/ui/ProxyAvatar';
-import { Select } from '@/components/ui/Select';
+import { Select, type SelectOptionItem } from '@/components/ui/Select';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { latestNodeDelay, resolveExitChain } from '@/features/overview/overviewHelpers';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { NavSection } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
 import type { ConnectivityReport, ConnectivityTarget } from '@/types/network';
+
+const SM_UP_QUERY = '(min-width: 640px)';
 
 function probeLatencyTone(item: ConnectivityTarget, running: boolean): { dot: string; text: string } {
   if (!running) return { dot: 'is-mute', text: 'text-quiet' };
@@ -36,7 +40,7 @@ interface HeroExitStripProps {
   onNavigate: (section: NavSection) => void;
 }
 
-export function HeroExitStrip({
+export const HeroExitStrip = memo(function HeroExitStrip({
   isLocal,
   proxyRunning,
   proxies,
@@ -52,11 +56,39 @@ export function HeroExitStrip({
   onRefreshConnect,
   onNavigate,
 }: HeroExitStripProps) {
+  const isSmUp = useMediaQuery(SM_UP_QUERY, true);
   const activeGroup = activeGroupName ? proxies[activeGroupName] : undefined;
-  const chain = activeGroupName ? resolveExitChain(proxies, activeGroupName) : [];
+  const chain = useMemo(
+    () => (activeGroupName ? resolveExitChain(proxies, activeGroupName) : []),
+    [proxies, activeGroupName],
+  );
   const leafNode = chain.length > 0 ? chain[chain.length - 1] : undefined;
   const leafDelay = leafNode ? latestNodeDelay(leafNode, delays[leafNode.name]) : undefined;
   const canSwitch = activeGroup?.type === 'Selector' && Array.isArray(activeGroup.all);
+
+  const groupOptions = useMemo<SelectOptionItem[]>(
+    () => groups.map((g) => ({ value: g.name, label: g.name })),
+    [groups],
+  );
+  const nodeOptions = useMemo<SelectOptionItem[]>(
+    () => (activeGroup?.all ?? []).map((member) => ({ value: member, label: member })),
+    [activeGroup?.all],
+  );
+
+  const handleGroupChange = useCallback(
+    (e: ChangeEvent<HTMLSelectElement>) => onPinGroup(e.target.value),
+    [onPinGroup],
+  );
+  const handleNodeChange = useCallback(
+    (e: ChangeEvent<HTMLSelectElement>) => {
+      if (activeGroup) onSelectNode(activeGroup.name, e.target.value);
+    },
+    [activeGroup, onSelectNode],
+  );
+  const handleTestLeaf = useCallback(() => {
+    if (leafNode) onTestNode(leafNode.name);
+  }, [leafNode, onTestNode]);
+  const handleGoProxies = useCallback(() => onNavigate('proxies'), [onNavigate]);
 
   const probeItems = connectivity?.items ?? [];
   const directProbes = probeItems.filter((i) => i.group === 'direct');
@@ -69,10 +101,10 @@ export function HeroExitStrip({
       : item.error || '不可达';
     return (
       <Tooltip key={item.id} content={tip}>
-        <span className="inline-flex items-center gap-1.5 text-xs">
+        <span className="inline-flex items-center gap-1.5 text-xs whitespace-nowrap shrink-0">
           <span className={`status-dot ${tone.dot}`} />
           <span className="font-medium text-ink">{item.name}</span>
-          <span className={`mono text-xs ${tone.text}`}>
+          <span className={`mono text-xs tabular ${tone.text}`}>
             {!proxyRunning ? '--' : item.reachable ? `${item.latencyMs ?? 0}ms` : '失败'}
           </span>
         </span>
@@ -82,88 +114,107 @@ export function HeroExitStrip({
 
   return (
     <div className="bg-well rounded-card px-3.5 py-3 space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 flex-wrap flex-1">
-          <span className="text-xs font-medium text-quiet shrink-0">出站</span>
-          {activeGroup && leafNode ? (
-            <>
-              <Select
-                variant="compact"
-                value={activeGroupName}
-                onChange={(e) => onPinGroup(e.target.value)}
-                aria-label="选择关注策略组"
-                className="w-auto max-w-[140px]"
-              >
-                {groups.map((g) => (
-                  <option key={g.name} value={g.name}>
-                    {g.name}
-                  </option>
-                ))}
-              </Select>
-              <ChevronRight className="w-3.5 h-3.5 text-faint shrink-0 hidden sm:inline" />
-              <div className="flex items-center gap-1.5 min-w-0 max-w-full">
-                <ProxyAvatar name={leafNode.name} nodeType={leafNode.type} size="sm" />
-                <span className="text-sm font-medium text-ink truncate max-w-[160px] sm:max-w-[190px]">
-                  {leafNode.name}
-                </span>
-                <ProtocolTag type={leafNode.type} />
-              </div>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-nowrap">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <span className="text-xs font-medium text-quiet whitespace-nowrap shrink-0">出站</span>
+            {activeGroup && leafNode ? (
+              <>
+                <Select
+                  variant="compact"
+                  value={activeGroupName}
+                  onChange={handleGroupChange}
+                  aria-label="选择关注策略组"
+                  className="w-auto max-w-[140px] min-w-0"
+                  options={groupOptions}
+                />
+                {isSmUp ? (
+                  <>
+                    <ChevronRight className="w-3.5 h-3.5 text-faint shrink-0" />
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <ProxyAvatar name={leafNode.name} nodeType={leafNode.type} size="sm" />
+                      <span className="text-sm font-medium text-ink truncate max-w-[190px]">
+                        {leafNode.name}
+                      </span>
+                      <ProtocolTag type={leafNode.type} />
+                    </div>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <span className="text-xs text-quiet">--</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {activeGroup && leafNode ? (
               <DelayPill
                 delay={leafDelay}
                 testing={testingNode}
                 disabled={testingNode}
                 tooltip="重测延迟"
-                onClick={() => onTestNode(leafNode.name)}
+                onClick={handleTestLeaf}
               />
-            </>
-          ) : (
-            <span className="text-xs text-quiet">--</span>
-          )}
+            ) : null}
+            {isSmUp && canSwitch && activeGroup ? (
+              <Select
+                variant="compact"
+                align="right"
+                value={activeGroup.now || ''}
+                onChange={handleNodeChange}
+                aria-label="切换当前节点"
+                className="w-auto max-w-[176px] min-w-0"
+                options={nodeOptions}
+              />
+            ) : null}
+            <Button size="xs" variant="ghost" onClick={handleGoProxies} className="text-brand-ink hover:text-brand-ink shrink-0">
+              节点
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Button>
+          </div>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto shrink-0">
-          {canSwitch && activeGroup ? (
-            <Select
-              variant="compact"
-              align="right"
-              value={activeGroup.now || ''}
-              onChange={(e) => onSelectNode(activeGroup.name, e.target.value)}
-              aria-label="切换当前节点"
-              className="flex-1 sm:flex-none sm:w-auto sm:max-w-[176px] min-w-0"
-            >
-              {activeGroup.all?.map((member) => (
-                <option key={member} value={member}>
-                  {member}
-                </option>
-              ))}
-            </Select>
-          ) : null}
-          <Button size="xs" variant="ghost" onClick={() => onNavigate('proxies')} className="text-brand-ink hover:text-brand-ink">
-            节点
-            <ArrowUpRight className="w-3.5 h-3.5" />
-          </Button>
-        </div>
+        {!isSmUp && activeGroup && leafNode ? (
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+              <ProxyAvatar name={leafNode.name} nodeType={leafNode.type} size="sm" />
+              <span className="text-sm font-medium text-ink truncate">{leafNode.name}</span>
+            </div>
+            <ProtocolTag type={leafNode.type} />
+          </div>
+        ) : null}
+
+        {!isSmUp && canSwitch && activeGroup ? (
+          <Select
+            variant="compact"
+            value={activeGroup.now || ''}
+            onChange={handleNodeChange}
+            aria-label="切换当前节点"
+            className="w-full"
+            options={nodeOptions}
+          />
+        ) : null}
       </div>
 
       {isLocal ? (
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 pt-0.5">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+        <div className="flex items-center justify-between gap-2 pt-0.5 flex-nowrap">
+          <div className="flex items-center gap-3 flex-nowrap overflow-x-auto no-scrollbar min-w-0 flex-1">
             {loadingConnect && probeItems.length === 0 ? (
               <Skeleton className="h-3.5 w-44 max-w-full" />
             ) : probeItems.length === 0 ? (
-              <span className="text-xs text-quiet">{proxyRunning ? '点击重测连通性' : '--'}</span>
+              <span className="text-xs text-quiet whitespace-nowrap">{proxyRunning ? '点击重测连通性' : '--'}</span>
             ) : (
               <>
                 {directProbes.map(renderProbe)}
                 {directProbes.length > 0 && proxyProbes.length > 0 ? (
-                  <span className="text-faint hidden sm:inline">·</span>
+                  <span className="text-faint shrink-0">·</span>
                 ) : null}
                 {proxyProbes.map(renderProbe)}
               </>
             )}
           </div>
 
-          <Button size="xs" variant="ghost" disabled={loadingConnect || !proxyRunning} onClick={onRefreshConnect}>
+          <Button size="xs" variant="ghost" disabled={loadingConnect || !proxyRunning} onClick={onRefreshConnect} className="shrink-0">
             <RefreshCw className={`w-3 h-3 ${loadingConnect ? 'animate-spin' : ''}`} />
             重测
           </Button>
@@ -171,4 +222,4 @@ export function HeroExitStrip({
       ) : null}
     </div>
   );
-}
+});

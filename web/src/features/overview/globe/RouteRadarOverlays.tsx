@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronUp, Compass, MapPin, Plus, Power, Settings } from 'lucide-react';
+import { ArrowRight, ChevronUp, Compass, MapPin, Plus, Power, RefreshCw, Settings } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -46,27 +46,14 @@ interface RouteRadarOverlaysProps {
   onChangeOrigin: (coord: GeoCoord | null) => void;
   onStartProxy: () => void;
   onNavigate: (section: NavSection) => void;
+  onRefreshProbe?: () => void;
+  refreshingProbe?: boolean;
 }
 
 export function RouteRadarOverlays({
-  isLocal,
-  proxyRunning,
-  readOnly,
-  activeProfile,
-  mihomo,
-  egress,
-  purity,
-  model,
-  viewMode,
-  manualOrigin,
-  maskedIp,
-  busyPower,
-  onModeChange,
-  onRecenter,
-  onCollapse,
-  onChangeOrigin,
-  onStartProxy,
-  onNavigate,
+  isLocal, proxyRunning, readOnly, activeProfile, mihomo, egress, purity, model,
+  viewMode, manualOrigin, maskedIp, busyPower, onModeChange, onRecenter, onCollapse,
+  onChangeOrigin, onStartProxy, onNavigate, onRefreshProbe, refreshingProbe,
 }: RouteRadarOverlaysProps) {
   const [originOpen, setOriginOpen] = useState(false);
   const originBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -90,7 +77,7 @@ export function RouteRadarOverlays({
 
   return (
     <>
-      <div className="absolute top-3 left-3 sm:top-4 sm:left-4 z-10 flex items-center gap-1.5 max-w-[calc(100%-178px)] sm:max-w-[calc(100%-188px)]">
+      <div className="absolute top-3 left-3.5 sm:top-4 sm:left-4 z-10 flex items-center gap-1.5 max-w-[calc(100%-208px)] lg:max-w-[calc(100%-188px)]">
         <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-pill bg-card/95 shadow-card text-xs min-w-0 max-w-full">
           <span className={`status-dot ${statusDot}`} />
           {proxyRunning || !isLocal ? (
@@ -129,48 +116,45 @@ export function RouteRadarOverlays({
         </div>
       </div>
 
-      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 inline-flex items-center gap-1 p-1 rounded-pill bg-card/95 shadow-card">
-        <div className="inline-flex items-center rounded-pill bg-well/80 p-0.5" role="group" aria-label="地图视图">
-          {(['3d', '2d'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => onModeChange(m)}
-              className={`px-2.5 py-0.5 rounded-pill border-0 text-2xs font-semibold uppercase transition-colors cursor-pointer ${
-                viewMode === m
-                  ? 'bg-card text-ink shadow-card'
-                  : 'bg-transparent text-quiet hover:text-ink'
-              }`}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
-        {viewMode === '3d' ? (
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            onClick={onRecenter}
-            tooltip="归位视角"
-            aria-label="归位视角"
-            className="h-6 w-6 text-quiet hover:text-ink"
+      <div className="absolute top-3 right-3.5 sm:top-4 sm:right-4 z-10 inline-flex items-center gap-1.5">
+        {onRefreshProbe ? (
+          <button
+            type="button"
+            onClick={onRefreshProbe}
+            disabled={refreshingProbe}
+            aria-label={refreshingProbe ? '探测中' : '刷新探测'}
+            className="lg:hidden inline-flex items-center justify-center w-7 h-7 rounded-pill bg-card/95 shadow-card text-ink-2 hover:text-ink active:scale-95 transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
           >
-            <Compass className="w-3.5 h-3.5" />
-          </Button>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshingProbe ? 'animate-spin' : ''}`} />
+          </button>
         ) : null}
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          onClick={onCollapse}
-          tooltip="收起雷达"
-          aria-label="收起雷达"
-          className="h-6 w-6 text-quiet hover:text-ink"
-        >
-          <ChevronUp className="w-3.5 h-3.5" />
-        </Button>
+        <div className="inline-flex items-center gap-1 p-1 rounded-pill bg-card/95 shadow-card">
+          <div className="inline-flex items-center rounded-pill bg-well/80 p-0.5" role="group" aria-label="地图视图">
+            {(['3d', '2d'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onModeChange(m)}
+                className={`px-2.5 py-0.5 rounded-pill border-0 text-2xs font-semibold uppercase transition-colors cursor-pointer ${
+                  viewMode === m ? 'bg-card text-ink shadow-card' : 'bg-transparent text-quiet hover:text-ink'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+          {viewMode === '3d' ? (
+            <Button size="icon-xs" variant="ghost" onClick={onRecenter} tooltip="归位视角" aria-label="归位视角" className="h-6 w-6 text-quiet hover:text-ink">
+              <Compass className="w-3.5 h-3.5" />
+            </Button>
+          ) : null}
+          <Button size="icon-xs" variant="ghost" onClick={onCollapse} tooltip="收起雷达" aria-label="收起雷达" className="h-6 w-6 text-quiet hover:text-ink">
+            <ChevronUp className="w-3.5 h-3.5" />
+          </Button>
+        </div>
       </div>
 
-      <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-4 z-10 max-w-[calc(100%-24px)] sm:max-w-[300px]">
+      <div className="absolute bottom-3 right-3.5 sm:bottom-4 sm:right-4 z-10 flex justify-end max-w-[calc(100%-28px)] sm:max-w-[300px]">
         {noProfile ? (
           <div className="rounded-card bg-card/95 shadow-popover px-3.5 py-3 space-y-2.5">
             <div className="flex items-center gap-2">
@@ -208,17 +192,11 @@ export function RouteRadarOverlays({
             ) : null}
           </div>
         ) : proxyMain ? (
-          <div className="rounded-card bg-card/95 shadow-card px-3 py-2 flex items-center gap-2.5 text-xs">
-            <FlagRect code={proxyMain.countryCode} size="sm" />
-            <div className="min-w-0">
-              <div className="mono font-semibold text-ink truncate">
-                {maskedIp ? maskIP(proxyMain.ip) : proxyMain.ip}
-              </div>
-              <div className="text-2xs text-quiet truncate">
-                {shortPlaceName(proxyMain.city || proxyMain.country || '', proxyMain.countryCode)}
-                {model.routes.length > 0 && !model.isStandby ? ` · ${model.routes.length} 条链路` : ''}
-              </div>
-            </div>
+          <div className="android-solid-surface inline-flex items-center gap-1.5 h-7 px-2.5 rounded-pill bg-card/90 backdrop-blur-sm shadow-card text-2xs tabular max-w-full">
+            <FlagRect code={proxyMain.countryCode} size="xs" />
+            <span className="mono font-medium text-ink truncate">
+              {maskedIp ? maskIP(proxyMain.ip) : proxyMain.ip}
+            </span>
             {purity && !purity.error ? (
               <Badge variant="tag" size="xs" tone={RISK_TONE[purity.riskLevel]} className="shrink-0">
                 {PURITY_SHORT[purity.ipType]}
@@ -226,9 +204,9 @@ export function RouteRadarOverlays({
             ) : null}
           </div>
         ) : (
-          <div className="rounded-pill bg-card/95 shadow-card px-3 py-1.5 inline-flex items-center gap-2 text-2xs tabular text-ink-2">
+          <div className="android-solid-surface inline-flex items-center gap-1.5 h-7 px-2.5 rounded-pill bg-card/90 backdrop-blur-sm shadow-card text-2xs tabular text-ink-2">
             <span className={`status-dot ${liveActive ? 'is-ok' : 'is-info'}`} />
-            <span>
+            <span className="whitespace-nowrap">
               {liveActive ? `${model.routes.length} 条链路 · 代理 ${model.proxyConns}` : '监听中'}
             </span>
           </div>

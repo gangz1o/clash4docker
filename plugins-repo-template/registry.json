@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "repoName": "Glash 官方插件仓",
   "description": "Glash 官方精选与社区共创插件仓库，自动经 CI 校验与 SHA256 哈希签名",
-  "updatedAt": "2026-12-29T14:38:57.852Z",
+  "updatedAt": "2026-12-30T14:40:56.527Z",
   "plugins": [
     {
       "$schema": "../../schemas/plugin.schema.json",
@@ -13,7 +13,7 @@
       "author": "gangz1o",
       "authorUrl": "https://github.com/gangz1o",
       "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/adguard-adblock",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "minGlashVersion": "3.2.0",
       "labels": [
         "去广告",
@@ -26,6 +26,7 @@
       ],
       "permissions": [],
       "history": {
+        "1.2.0": "修复精简/标准规则源（切换至真实 8,480 条 Adblock Lite .mrs 与 AWAvenue .mrs、Privacy_Domain 完整库），并置顶 DNS 0ms 拦截策略优先级避免被 GFW/CN 策略短路",
         "1.1.0": "新增 DNS 层 0ms 极速拦截 (rcode://success)，带防断网安全护栏（仅在有效 DNS 启用时生效，且白名单自动双层放行）",
         "1.0.0": "首发：支持 AdGuard DNS Filter (.mrs) + 秋风 AWAvenue 三档去广告、白/黑名单及可选 AdGuard Home 上游 DNS 联动"
       },
@@ -122,8 +123,8 @@
       "mainPath": "plugins/adguard-adblock/main.js",
       "readmePath": "plugins/adguard-adblock/README.md",
       "iconPath": "plugins/adguard-adblock/icon.svg",
-      "sha256": "e88497776253f314b33b8ffd8963e274bb08b9ba14972757f6f48cd55f5c7a7d",
-      "updatedAt": "2026-12-29T14:38:33.956Z"
+      "sha256": "5519457496fb41ec17cf5ca09e763dcfd076de5c77261b373d16d2fb124b9dbf",
+      "updatedAt": "2026-12-30T11:50:49.768Z"
     },
     {
       "id": "ai-chain-proxy",
@@ -133,7 +134,7 @@
       "author": "gangz1o",
       "authorUrl": "https://github.com/gangz1o",
       "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/ai-chain-proxy",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minGlashVersion": "3.2.0",
       "labels": [
         "AI",
@@ -145,6 +146,7 @@
       ],
       "permissions": [],
       "history": {
+        "1.1.0": "校验前置中转组存在性与防自环保护（切换订阅或配合地区分组插件不再报错），自动剔除广告拦截/直连等非代理候选组",
         "1.0.0": "首发：支持 AI 全家桶规则前置注入与家宽落地节点 dialer-proxy 一键链式绑定"
       },
       "configSchema": [
@@ -181,8 +183,8 @@
       "mainPath": "plugins/ai-chain-proxy/main.js",
       "readmePath": "plugins/ai-chain-proxy/README.md",
       "iconPath": "plugins/ai-chain-proxy/icon.svg",
-      "sha256": "0cd2036876fb3af2ac1746e115770dd3aeb3d4250f74c8a7050beaae322ca50a",
-      "updatedAt": "2026-12-29T13:44:11.693Z"
+      "sha256": "002f1c688f7b8277e844cfe94432e97a14383c539e59e8ba0e9ab7dd8af703e6",
+      "updatedAt": "2026-12-30T11:50:49.856Z"
     },
     {
       "id": "media-unlock-check",
@@ -192,7 +194,7 @@
       "author": "gangz1o",
       "authorUrl": "https://github.com/gangz1o",
       "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/media-unlock-check",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minGlashVersion": "3.2.0",
       "labels": [
         "探测",
@@ -219,6 +221,7 @@
         }
       ],
       "history": {
+        "1.1.0": "支持递归展开嵌套子策略组探测、补齐浏览器请求头与 YouTube 地区识别，并在探测通道未就绪时快速给出明确提示",
         "1.0.0": "首发：支持 ChatGPT / Claude / Netflix / YouTube 隔离探测与可视化解锁矩阵"
       },
       "configSchema": [
@@ -276,8 +279,8 @@
       "mainPath": "plugins/media-unlock-check/main.js",
       "readmePath": "plugins/media-unlock-check/README.md",
       "iconPath": "plugins/media-unlock-check/icon.svg",
-      "sha256": "0e75dd355f4c83363e60fed28476bc43bfe8a00bac28b8f2523db955230e35be",
-      "updatedAt": "2026-12-29T13:44:55.009Z"
+      "sha256": "5bd5afa757e809acad25f831370e5826c03849015e3d699170f6006569f7db94",
+      "updatedAt": "2026-12-30T14:40:46.150Z"
     },
     {
       "id": "node-cleaner",
@@ -399,7 +402,7 @@
       "author": "gangz1o",
       "authorUrl": "https://github.com/gangz1o",
       "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/region-auto-routing",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minGlashVersion": "3.2.0",
       "labels": [
         "分流",
@@ -411,6 +414,7 @@
       ],
       "permissions": [],
       "history": {
+        "1.1.0": "兼容与其他编译插件串联：重建规则时自动保留前置去广告/REJECT 规则，避免插件顺序导致规则被覆盖",
         "1.0.0": "首发：支持全地区正则动态建组、排除无效节点、UDP 开关与主流服务分流"
       },
       "configSchema": [
@@ -452,8 +456,8 @@
       "mainPath": "plugins/region-auto-routing/main.js",
       "readmePath": "plugins/region-auto-routing/README.md",
       "iconPath": "plugins/region-auto-routing/icon.svg",
-      "sha256": "fde14c71e681ea103f76e3e5e9e248676c36a187df7c6121aeec42825fc41b91",
-      "updatedAt": "2026-12-29T13:44:11.586Z"
+      "sha256": "879f8a1666c09da7d7268e74e28aba1c7fcc0b6bcf3c35a76f28d1db99095e4e",
+      "updatedAt": "2026-12-30T11:50:49.834Z"
     },
     {
       "id": "sub-expiry-digest",
@@ -463,7 +467,7 @@
       "author": "gangz1o",
       "authorUrl": "https://github.com/gangz1o",
       "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/sub-expiry-digest",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "minGlashVersion": "3.2.0",
       "labels": [
         "巡检",
@@ -489,6 +493,7 @@
         }
       ],
       "history": {
+        "1.1.0": "支持递归展开嵌套子策略组（含 LoadBalance）自动发现底层节点，避免嵌套分组巡检结果为 0/0",
         "1.0.0": "首发：支持策略组节点存活率巡检、低存活阈值告警与状态页报表"
       },
       "configSchema": [
@@ -517,8 +522,8 @@
       "mainPath": "plugins/sub-expiry-digest/main.js",
       "readmePath": "plugins/sub-expiry-digest/README.md",
       "iconPath": "plugins/sub-expiry-digest/icon.svg",
-      "sha256": "54647892ab16c55fca6b6215deff2cf474f458a99357f9474e7dee996a9ad01f",
-      "updatedAt": "2026-12-29T13:44:55.154Z"
+      "sha256": "8322c8723357e80541b18da73e167af404ddd0924584fc7a3ec742d84ac0e9be",
+      "updatedAt": "2026-12-30T11:50:49.810Z"
     }
   ]
 }

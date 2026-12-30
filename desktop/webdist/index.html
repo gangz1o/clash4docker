@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glash Desktop</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    .card {
+      max-width: 460px;
+      padding: 28px;
+      border-radius: 16px;
+      background: rgba(30, 41, 59, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      line-height: 1.6;
+    }
+    code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.8);
+      color: #38bdf8;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Glash Desktop 前端资源未构建</h2>
+    <p>未检测到 <code>desktop/webdist</code> 或 <code>../web/dist</code> 的构建产物。</p>
+    <p>请在项目根目录运行 <code>pnpm --dir web build</code> 或执行 <code>./desktop/build.sh</code> 后重新启动。</p>
+  </div>
+</body>
+</html>

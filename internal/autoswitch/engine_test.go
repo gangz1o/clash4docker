@@ -3,12 +3,14 @@ package autoswitch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -402,5 +404,166 @@ func TestTopKRiskNoOscillationAndConflictRejection(t *testing.T) {
 		Name: "P2-disabled", Enabled: false, Group: "AI", Mode: config.AutoSwitchRiskFirst,
 	}); err != nil {
 		t.Fatalf("disabled second policy should be allowed: %v", err)
+	}
+}
+
+func TestEngineZeroPolicyParkEventWakeStopWaitAndScoreCap(t *testing.T) {
+	// 1. Score capping keeps top 50 alive + current node (<=51) for large subscriptions.
+	evals := make([]config.NodeEvaluation, 120)
+	for i := range evals {
+		evals[i] = config.NodeEvaluation{
+			Node:       fmt.Sprintf("Node-%03d", i),
+			Alive:      i < 90,
+			TotalScore: float64(100 - i),
+		}
+	}
+	trimmed := trimPersistedScores(evals, "Node-075", maxPersistedScores)
+	if len(trimmed) != 51 {
+		t.Fatalf("expected 50 top alive + 1 current node = 51, got %d", len(trimmed))
+	}
+	if trimmed[50].Node != "Node-075" {
+		t.Fatalf("expected current node appended, got %q", trimmed[50].Node)
+	}
+	// If current node is already in top 50, total stays 50.
+	trimmed2 := trimPersistedScores(evals, "Node-005", maxPersistedScores)
+	if len(trimmed2) != 50 {
+		t.Fatalf("expected 50 when current node is already in top 50, got %d", len(trimmed2))
+	}
+
+	// 2. Event-driven loop parks with 0 polls when 0 policies enabled or paused or stopped,
+	//    wakes on NotifyConfigChanged/NotifyCoreState, and Stop() waits for in-flight RunPolicy.
+	var proxyHits atomic.Int32
+	inFlightStarted := make(chan struct{}, 1)
+	releaseRun := make(chan struct{})
+
+	mihomoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/proxies" {
+			proxyHits.Add(1)
+			select {
+			case inFlightStarted <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseRun:
+			case <-r.Context().Done():
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"proxies": map[string]any{
+					"PROXY": map[string]any{"name": "PROXY", "type": "Selector", "now": "N1", "all": []string{"N1"}},
+					"N1":    map[string]any{"name": "N1", "type": "Vless"},
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]int{"delay": 50})
+	}))
+	defer mihomoSrv.Close()
+
+	store := config.NewStore(t.TempDir())
+	if err := store.Init(); err != nil {
+		t.Fatalf("store init: %v", err)
+	}
+	ctrl := fakeController{running: true, client: mihomo.NewClient(mihomoSrv.URL, "")}
+	eng := newEngineWithController(store, ctrl, netprobe.NewProber(), audit.NewLogger(""))
+	eng.NotifyCoreState(true)
+
+	// 0 enabled policies -> nextDueDelay reports no work (parks indefinitely).
+	if _, hasWork := eng.nextDueDelay(); hasWork {
+		t.Fatal("expected hasWork=false with 0 enabled policies")
+	}
+	eng.Start()
+	time.Sleep(50 * time.Millisecond)
+	if proxyHits.Load() != 0 {
+		t.Fatalf("expected 0 proxy hits with 0 policies, got %d", proxyHits.Load())
+	}
+
+	// Pause engine, add enabled policy -> still parks with 0 hits while paused.
+	eng.SetPaused(true)
+	if _, _, err := eng.SavePolicy(config.AutoSwitchPolicy{
+		Name: "Auto", Enabled: true, Group: "PROXY", Mode: config.AutoSwitchLatencyFirst, IntervalMinutes: 10,
+	}); err != nil {
+		t.Fatalf("SavePolicy failed: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if proxyHits.Load() != 0 {
+		t.Fatalf("expected 0 proxy hits while paused, got %d", proxyHits.Load())
+	}
+
+	// Unpause -> wakes immediately and dispatches RunPolicy.
+	eng.SetPaused(false)
+	select {
+	case <-inFlightStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected RunPolicy to wake and start after SetPaused(false)")
+	}
+
+	// Engine.Stop() cancels runCtx and waits until the in-flight RunPolicy goroutine finishes.
+	stopDone := make(chan struct{})
+	go func() {
+		eng.Stop()
+		close(stopDone)
+	}()
+	close(releaseRun)
+	select {
+	case <-stopDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Engine.Stop() did not finish waiting for in-flight RunPolicy goroutine")
+	}
+}
+
+func TestParsePurityScoreZeroGuardAndPing0IsIDC(t *testing.T) {
+	// Guard against datacenter/proxy reports carrying bogus "0/100".
+	if got := parsePurityScore(netprobe.PurityReport{
+		IPType:       "datacenter",
+		RiskLevel:    "medium",
+		RiskScore:    "0/100",
+		IsDatacenter: true,
+	}); got != 40 {
+		t.Fatalf("expected datacenter 0/100 guarded to 40, got %d", got)
+	}
+	if got := parsePurityScore(netprobe.PurityReport{
+		IPType:       "datacenter",
+		RiskLevel:    "medium",
+		RiskScore:    "0/100",
+		IsDatacenter: true,
+		IsProxy:      true,
+	}); got != 65 {
+		t.Fatalf("expected proxy+datacenter 0/100 guarded to 65, got %d", got)
+	}
+	// Clean residential 0/100 must be preserved.
+	if got := parsePurityScore(netprobe.PurityReport{
+		IPType:    "residential",
+		RiskLevel: "low",
+		RiskScore: "0/100",
+	}); got != 0 {
+		t.Fatalf("expected clean residential 0/100 preserved, got %d", got)
+	}
+
+	// Verify modern ping0.cc JSON payload with boolean `isidc` and Chinese province/country fields.
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ip":       "103.42.183.106",
+			"country":  "中国",
+			"province": "香港",
+			"city":     "香港",
+			"asn":      "AS62468",
+			"org":      "HK UNITE TELECOMMUNICATIONS",
+			"isidc":    true,
+			"iprisk":   16,
+		})
+	}))
+	defer proxySrv.Close()
+
+	origPing0 := ping0GeoURL
+	t.Cleanup(func() { ping0GeoURL = origPing0 })
+	ping0GeoURL = "http://ping0.invalid/geo/json"
+
+	res, err := fetchPing0Risk(context.Background(), proxySrv.URL)
+	if err != nil {
+		t.Fatalf("fetchPing0Risk failed: %v", err)
+	}
+	if res.IP != "103.42.183.106" || res.IPType != "datacenter" || res.CountryCode != "HK" || res.RiskScore != 16 || res.RiskLevel != "medium" {
+		t.Fatalf("unexpected modern ping0 result: %+v", res)
 	}
 }

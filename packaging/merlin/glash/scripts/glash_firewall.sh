@@ -120,7 +120,17 @@ cleanup_firewall() {
 }
 
 sanitize_cidr_list() {
-	printf '%s' "$1" | tr ',;\t\r\n' '     ' | tr -cd '0-9a-fA-F.:/ ' | awk '{ for (i=1; i<=NF; i++) if (!seen[$i]++) print $i }'
+	printf '%s\n' "$1" | awk '
+		{
+			gsub(/[,;\t\r\n]+/, " ")
+			n = split($0, parts, " ")
+			for (i = 1; i <= n; i++) {
+				v = parts[i]
+				gsub(/^["'\'']+|["'\'']+$/, "", v)
+				if ((v ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ || ((v ~ /::/ || v ~ /[0-9a-fA-F]:[0-9a-fA-F]/) && v ~ /^[0-9a-fA-F:.]+(\/[0-9]+)?$/)) && !seen[v]++) print v
+			}
+		}
+	'
 }
 
 collect_wan_ipv4() {

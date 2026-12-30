@@ -53,15 +53,15 @@ export function NotifyChannelRow({
             ))}
           </Select>
         </div>
-        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto flex-nowrap">
           <Switch
             disabled={readOnly}
             checked={ch.enabled}
             onChange={(enabled) => onUpdate({ enabled })}
             label="启用"
           />
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button size="sm" variant="secondary" disabled={testing} onClick={onTest}>
+          <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
+            <Button size="sm" variant="secondary" disabled={testing} onClick={onTest} className="shrink-0">
               <Send className="w-3.5 h-3.5" />
               {testing ? '发送中...' : '测试'}
             </Button>

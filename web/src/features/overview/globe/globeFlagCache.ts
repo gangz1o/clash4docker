@@ -4,8 +4,22 @@ interface FlagCacheEntry {
 }
 
 const ISO_RE = /^[a-z]{2}$/;
+const MAX_FLAG_CACHE = 48;
 const flagCache = new Map<string, FlagCacheEntry>();
 const listeners = new Set<() => void>();
+
+function disposeEntry(entry: FlagCacheEntry) {
+  entry.img.onload = null;
+  entry.img.onerror = null;
+  entry.img.src = '';
+}
+
+export function clearFlagCache(): void {
+  for (const entry of flagCache.values()) {
+    disposeEntry(entry);
+  }
+  flagCache.clear();
+}
 
 export function subscribeFlagLoaded(cb: () => void): () => void {
   listeners.add(cb);
@@ -24,7 +38,19 @@ export function getFlagImage(code?: string): HTMLImageElement | null {
 
   const existing = flagCache.get(lower);
   if (existing) {
+    // Refresh LRU order.
+    flagCache.delete(lower);
+    flagCache.set(lower, existing);
     return existing.status === 'ready' ? existing.img : null;
+  }
+
+  if (flagCache.size >= MAX_FLAG_CACHE) {
+    const oldestKey = flagCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = flagCache.get(oldestKey);
+      if (oldest) disposeEntry(oldest);
+      flagCache.delete(oldestKey);
+    }
   }
 
   const img = new Image();

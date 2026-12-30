@@ -103,10 +103,19 @@ export function ChainsPanel({
         const hasRelay = chain.relay.mode !== 'none';
         const isBusy = busyId === chain.id;
 
+        const statusBadge =
+          item.status === 'active' ? (
+            <Badge variant="pill" size="xs" dot tone="ok" className="shrink-0 whitespace-nowrap">运行中</Badge>
+          ) : item.status === 'degraded' ? (
+            <Badge variant="pill" size="xs" dot tone="err" className="shrink-0 whitespace-nowrap">已降级</Badge>
+          ) : (
+            <Badge variant="pill" size="xs" tone="mute" className="shrink-0 whitespace-nowrap">已停用</Badge>
+          );
+
         return (
-          <Card key={chain.id} className="p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap">
+          <Card key={chain.id} className="p-3.5 sm:p-4 space-y-2.5 sm:space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-nowrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1 flex-nowrap">
                 {canEdit ? (
                   <Switch
                     checked={chain.enabled}
@@ -115,31 +124,28 @@ export function ChainsPanel({
                     aria-label={`启停链式代理 ${chain.name}`}
                   />
                 ) : null}
-                <h3 className="text-sm font-semibold text-ink m-0 truncate max-w-full">{chain.name}</h3>
-                {item.status === 'active' ? (
-                  <Badge variant="pill" size="xs" dot tone="ok">运行中</Badge>
-                ) : item.status === 'degraded' ? (
-                  <Badge variant="pill" size="xs" dot tone="err">已降级</Badge>
-                ) : (
-                  <Badge variant="pill" size="xs" tone="mute">已停用</Badge>
-                )}
-                {chain.note ? <span className="text-xs text-quiet break-words">{chain.note}</span> : null}
+                <h3 className="text-sm font-semibold text-ink m-0 truncate min-w-0">{chain.name}</h3>
+                <span className="hidden sm:inline-flex items-center gap-2 shrink-0">
+                  {statusBadge}
+                  {chain.note ? <span className="text-xs text-quiet truncate max-w-[240px]">{chain.note}</span> : null}
+                </span>
               </div>
 
-              <div className="flex items-center gap-1.5 ml-auto shrink-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 flex-nowrap">
                 {item.status === 'active' ? (
                   <DelayPill
                     delay={delay}
                     testing={isTesting}
+                    className="shrink-0"
                     onClick={() => onTestNode(chain.name)}
                   />
                 ) : null}
                 {canEdit ? (
                   <>
-                    <Button size="icon-sm" variant="ghost" disabled={isBusy} tooltip="编辑链式代理" aria-label="编辑链式代理" onClick={() => onEdit(chain)}>
+                    <Button size="icon-sm" variant="ghost" className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" disabled={isBusy} tooltip="编辑链式代理" aria-label="编辑链式代理" onClick={() => onEdit(chain)}>
                       <Pencil className="w-3.5 h-3.5" />
                     </Button>
-                    <Button size="icon-sm" variant="danger" disabled={isBusy} tooltip="删除链式代理" aria-label="删除链式代理" onClick={() => void handleDelete(item)}>
+                    <Button size="icon-sm" variant="danger" className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" disabled={isBusy} tooltip="删除链式代理" aria-label="删除链式代理" onClick={() => void handleDelete(item)}>
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
                   </>
@@ -147,13 +153,18 @@ export function ChainsPanel({
               </div>
             </div>
 
+            <div className="flex items-center gap-2 min-w-0 sm:hidden">
+              {statusBadge}
+              {chain.note ? <span className="text-xs text-quiet truncate min-w-0 flex-1">{chain.note}</span> : null}
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2">
               <div className="p-3 rounded-card bg-well min-w-0">
-                <div className="flex items-center justify-between gap-1 text-2xs text-quiet mb-1">
-                  <span>入口</span>
-                  <Badge variant="tag" size="xs" tone="info">{hopModeLabel(chain.entry.mode)}</Badge>
+                <div className="flex items-center justify-between gap-2 flex-nowrap text-2xs text-quiet mb-1">
+                  <span className="whitespace-nowrap shrink-0">入口</span>
+                  <Badge variant="tag" size="xs" tone="info" className="shrink-0 whitespace-nowrap">{hopModeLabel(chain.entry.mode)}</Badge>
                 </div>
-                <div className="text-xs font-medium text-ink truncate">
+                <div className="text-xs font-medium text-ink break-words md:truncate">
                   {hopSummaryText(chain.entry, item.resolvedEntry)}
                 </div>
               </div>
@@ -161,11 +172,11 @@ export function ChainsPanel({
               <ArrowRight className="w-4 h-4 text-quiet hidden md:block shrink-0" />
 
               <div className={`p-3 rounded-card min-w-0 ${hasRelay ? 'bg-well' : 'bg-well/45 opacity-75'}`}>
-                <div className="flex items-center justify-between gap-1 text-2xs text-quiet mb-1">
-                  <span>中转</span>
-                  <Badge variant="tag" size="xs" tone={hasRelay ? 'warn' : 'mute'}>{hopModeLabel(chain.relay.mode)}</Badge>
+                <div className="flex items-center justify-between gap-2 flex-nowrap text-2xs text-quiet mb-1">
+                  <span className="whitespace-nowrap shrink-0">中转</span>
+                  <Badge variant="tag" size="xs" tone={hasRelay ? 'warn' : 'mute'} className="shrink-0 whitespace-nowrap">{hopModeLabel(chain.relay.mode)}</Badge>
                 </div>
-                <div className={`text-xs truncate ${hasRelay ? 'font-medium text-ink' : 'text-quiet'}`}>
+                <div className={`text-xs break-words md:truncate ${hasRelay ? 'font-medium text-ink' : 'text-quiet'}`}>
                   {hasRelay ? hopSummaryText(chain.relay, item.resolvedRelay) : '跳过（直连出口）'}
                 </div>
               </div>
@@ -173,11 +184,11 @@ export function ChainsPanel({
               <ArrowRight className="w-4 h-4 text-quiet hidden md:block shrink-0" />
 
               <div className="p-3 rounded-card bg-well min-w-0">
-                <div className="flex items-center justify-between gap-1 text-2xs text-quiet mb-1">
-                  <span>出口</span>
-                  <Badge variant="tag" size="xs" tone="ok">{hopModeLabel(chain.exit.mode)}</Badge>
+                <div className="flex items-center justify-between gap-2 flex-nowrap text-2xs text-quiet mb-1">
+                  <span className="whitespace-nowrap shrink-0">出口</span>
+                  <Badge variant="tag" size="xs" tone="ok" className="shrink-0 whitespace-nowrap">{hopModeLabel(chain.exit.mode)}</Badge>
                 </div>
-                <div className="text-xs font-medium text-ink truncate">
+                <div className="text-xs font-medium text-ink break-words md:truncate">
                   {hopSummaryText(chain.exit, item.resolvedExit)}
                 </div>
               </div>
@@ -200,19 +211,17 @@ export function ChainsPanel({
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-quiet pt-0.5">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span>策略组</span>
-                {chain.addToGroups && chain.addToGroups.length > 0 ? (
-                  chain.addToGroups.map((g) => (
-                    <Badge key={g} variant="tag" size="xs" tone="mute" className="max-w-full">
-                      <span className="truncate">{g}</span>
-                    </Badge>
-                  ))
-                ) : (
-                  <span>未加入</span>
-                )}
-              </div>
+            <div className="flex items-center gap-1.5 text-xs text-quiet pt-0.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+              <span className="whitespace-nowrap shrink-0">策略组</span>
+              {chain.addToGroups && chain.addToGroups.length > 0 ? (
+                chain.addToGroups.map((g) => (
+                  <Badge key={g} variant="tag" size="xs" tone="mute" className="shrink-0 whitespace-nowrap">
+                    {g}
+                  </Badge>
+                ))
+              ) : (
+                <span className="whitespace-nowrap shrink-0">未加入</span>
+              )}
             </div>
           </Card>
         );

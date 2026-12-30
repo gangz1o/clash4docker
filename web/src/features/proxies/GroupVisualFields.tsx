@@ -43,6 +43,7 @@ interface GroupVisualFieldsProps {
   draft: GroupVisualDraft;
   availableMembers: string[];
   isSmartCore: boolean;
+  lockName?: boolean;
   onPatch: (patch: Partial<GroupVisualDraft>) => void;
 }
 
@@ -50,6 +51,7 @@ export function GroupVisualFields({
   draft,
   availableMembers,
   isSmartCore,
+  lockName = false,
   onPatch,
 }: GroupVisualFieldsProps) {
   const { name, type, strategy, url, interval, tolerance, members } = draft;
@@ -74,7 +76,7 @@ export function GroupVisualFields({
       <div className="space-y-1.5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="名称">
-            <Input value={name} onChange={(e) => onPatch({ name: e.target.value })} required />
+            <Input value={name} disabled={lockName} onChange={(e) => onPatch({ name: e.target.value })} required />
           </Field>
           <Field label="类型">
             <Select value={type} onChange={(e) => handleTypeChange(e.target.value)}>

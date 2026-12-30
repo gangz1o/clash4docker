@@ -13,8 +13,8 @@ function base(backendId: string): string {
 }
 
 export const mihomoApi = {
-  getConfigs: (backendId: string) =>
-    apiRequest<MihomoConfig>(`${base(backendId)}/configs`),
+  getConfigs: (backendId: string, signal?: AbortSignal) =>
+    apiRequest<MihomoConfig>(`${base(backendId)}/configs`, { signal }),
 
   patchConfigs: (backendId: string, patch: Record<string, unknown>) =>
     apiRequest<void>(`${base(backendId)}/configs`, {
@@ -22,8 +22,8 @@ export const mihomoApi = {
       body: JSON.stringify(patch),
     }),
 
-  getProxies: (backendId: string) =>
-    apiRequest<ProxiesResponse>(`${base(backendId)}/proxies`),
+  getProxies: (backendId: string, signal?: AbortSignal) =>
+    apiRequest<ProxiesResponse>(`${base(backendId)}/proxies`, { signal }),
 
   selectProxy: (backendId: string, group: string, name: string) =>
     apiRequest<void>(`${base(backendId)}/proxies/${encodeURIComponent(group)}`, {
@@ -41,23 +41,24 @@ export const mihomoApi = {
       `${base(backendId)}/group/${encodeURIComponent(group)}/delay?url=${encodeURIComponent(testUrl)}&timeout=${timeout}`,
     ),
 
-  getProxyProviders: (backendId: string) =>
-    apiRequest<ProxyProvidersResponse>(`${base(backendId)}/providers/proxies`),
+  getProxyProviders: (backendId: string, signal?: AbortSignal) =>
+    apiRequest<ProxyProvidersResponse>(`${base(backendId)}/providers/proxies`, { signal }),
 
   updateProxyProvider: (backendId: string, name: string) =>
     apiRequest<void>(`${base(backendId)}/providers/proxies/${encodeURIComponent(name)}`, {
       method: 'PUT',
     }),
 
-  getRules: (backendId: string) =>
-    apiRequest<RulesResponse>(`${base(backendId)}/rules`),
+  getRules: (backendId: string, signal?: AbortSignal) =>
+    apiRequest<RulesResponse>(`${base(backendId)}/rules`, { signal }),
 
-  getRuleProviders: (backendId: string) =>
-    apiRequest<RuleProvidersResponse>(`${base(backendId)}/providers/rules`),
+  getRuleProviders: (backendId: string, signal?: AbortSignal) =>
+    apiRequest<RuleProvidersResponse>(`${base(backendId)}/providers/rules`, { signal }),
 
-  updateRuleProvider: (backendId: string, name: string) =>
+  updateRuleProvider: (backendId: string, name: string, signal?: AbortSignal) =>
     apiRequest<void>(`${base(backendId)}/providers/rules/${encodeURIComponent(name)}`, {
       method: 'PUT',
+      signal,
     }),
 
   closeConnection: (backendId: string, id: string) =>

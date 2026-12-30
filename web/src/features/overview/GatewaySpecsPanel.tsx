@@ -1,17 +1,17 @@
 import { ArrowUpRight, Check, Copy, RefreshCw } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
 import { buildPortItems, extractHost, resolveQuota } from '@/features/overview/overviewHelpers';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import {
   formatBytes,
   formatRelativeTime,
   formatRemainingDays,
   formatUnixDate,
 } from '@/lib/format';
-import { copyToClipboard } from '@/lib/theme';
 import type {
   BackendSummary,
   EffectivePorts,
@@ -59,7 +59,7 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
   onOpenTunSettings,
 }: GatewaySpecsPanelProps) {
   const { push } = useToast();
-  const [copiedKey, setCopiedKey] = useState('');
+  const { copiedKey, copy } = useCopyFeedback(1400);
 
   const host = isLocal ? window.location.hostname || '127.0.0.1' : extractHost(remoteBackend?.url);
   const portItems = buildPortItems(
@@ -93,10 +93,8 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
   ];
 
   const handleCopy = async (key: string, value: string) => {
-    if (await copyToClipboard(value)) {
-      setCopiedKey(key);
+    if (await copy(value, key)) {
       push('ok', '已复制');
-      window.setTimeout(() => setCopiedKey(''), 1400);
     }
   };
 
@@ -141,12 +139,12 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
 
         {quota ? (
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs tabular">
-              <span className="text-ink font-medium">
+            <div className="flex items-center justify-between gap-2 text-xs tabular">
+              <span className="text-ink font-medium whitespace-nowrap truncate">
                 剩余 {formatBytes(remaining)}
                 <span className="text-quiet font-normal"> / {formatBytes(quota.total)}</span>
               </span>
-              <Badge variant="tag" size="xs" tone={expireTone}>
+              <Badge variant="tag" size="xs" tone={expireTone} className="whitespace-nowrap shrink-0">
                 {expireMeta.label} · {formatUnixDate(quota.expire)}
               </Badge>
             </div>
@@ -175,32 +173,33 @@ export const GatewaySpecsPanel = memo(function GatewaySpecsPanel({
       </div>
 
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="tag" size="xs" tone={allowLan ? 'ok' : 'mute'}>
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+          <Badge variant="tag" size="xs" tone={allowLan ? 'ok' : 'mute'} className="whitespace-nowrap shrink-0">
             LAN {allowLan ? '开放' : allowLan === false ? '本机' : '--'}
           </Badge>
           <Badge
             variant="tag"
             size="xs"
             tone={tunOn ? 'ok' : 'mute'}
+            className="whitespace-nowrap shrink-0"
             onClick={isLocal ? onOpenTunSettings : undefined}
             disabled={!isLocal || !onOpenTunSettings}
           >
             TUN {tunOn ? mihomoConfig?.tun?.stack || '开' : '关'}
           </Badge>
           {isLocal ? (
-            <Badge variant="tag" size="xs" tone={runtime?.dnsEnabled ? 'info' : 'mute'}>
+            <Badge variant="tag" size="xs" tone={runtime?.dnsEnabled ? 'info' : 'mute'} className="whitespace-nowrap shrink-0">
               DNS {dnsText}
             </Badge>
           ) : null}
           {isLocal && runtime?.snifferEnabled ? (
-            <Badge variant="tag" size="xs" tone="ok">Sniffer</Badge>
+            <Badge variant="tag" size="xs" tone="ok" className="whitespace-nowrap shrink-0">Sniffer</Badge>
           ) : null}
-          <Badge variant="tag" size="xs" tone={ipv6On ? 'ai' : 'mute'}>
+          <Badge variant="tag" size="xs" tone={ipv6On ? 'ai' : 'mute'} className="whitespace-nowrap shrink-0">
             IPv6 {ipv6On ? 'on' : 'off'}
           </Badge>
           {isLocal && runtime?.proxyAuth ? (
-            <Badge variant="tag" size="xs" tone="warn">Auth</Badge>
+            <Badge variant="tag" size="xs" tone="warn" className="whitespace-nowrap shrink-0">Auth</Badge>
           ) : null}
         </div>
 

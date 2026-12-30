@@ -7,7 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -187,5 +189,89 @@ func TestSupervisorStartTimeoutEnvOverride(t *testing.T) {
 	t.Setenv("GLASH_START_TIMEOUT", "35")
 	if got := sup.startTimeout(); got != 35*time.Second {
 		t.Fatalf("expected 35s from integer GLASH_START_TIMEOUT, got %v", got)
+	}
+}
+
+func TestSupervisorLockedSpawnStartStopAndStateListener(t *testing.T) {
+	t.Setenv("GLASH_LOG_MIHOMO_STDIO", "0")
+	ctl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(VersionInfo{Version: "v1.19.33", Meta: true})
+	}))
+	defer ctl.Close()
+
+	dir := t.TempDir()
+	fakeBin := filepath.Join(dir, "long-mihomo.sh")
+	script := "#!/bin/sh\necho 'ready-line' >&2\ntrap 'exit 0' TERM INT\nwhile true; do sleep 0.05; done\n"
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake binary: %v", err)
+	}
+
+	var mu sync.Mutex
+	var transitions []bool
+	sup := NewSupervisor(SupervisorConfig{
+		BinaryPath:     fakeBin,
+		ConfigDir:      dir,
+		ConfigFile:     filepath.Join(dir, "config.yaml"),
+		InternalCtl:    ctl.URL,
+		DisableAutoRun: true,
+	})
+	unsub := sup.AddStateListener(func(running bool) {
+		mu.Lock()
+		transitions = append(transitions, running)
+		mu.Unlock()
+	})
+	defer unsub()
+
+	if err := sup.Start(context.Background()); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+
+	// Exercise GC + scheduler churn to ensure locked OS thread keeps Pdeathsig from firing prematurely on Linux.
+	for i := 0; i < 6; i++ {
+		runtime.GC()
+		runtime.Gosched()
+		time.Sleep(40 * time.Millisecond)
+		if !sup.IsRunning() {
+			t.Fatalf("child exited prematurely during run iteration %d: %+v", i, sup.Status())
+		}
+	}
+
+	// QuickStatus must report running/PID without cloning RecentStderr.
+	qs := sup.QuickStatus()
+	if !qs.Running || qs.PID <= 0 || len(qs.RecentStderr) != 0 {
+		t.Fatalf("unexpected QuickStatus: %+v", qs)
+	}
+	// Wait briefly for child shell to flush stderr under heavy parallel test load.
+	deadline := time.Now().Add(2 * time.Second)
+	for len(sup.Status().RecentStderr) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if full := sup.Status(); len(full.RecentStderr) == 0 {
+		t.Fatalf("expected stderr ring to still capture child output when stdio tee is disabled")
+	}
+
+	if err := sup.Stop(); err != nil {
+		t.Fatalf("Stop failed: %v", err)
+	}
+	if sup.IsRunning() {
+		t.Fatal("expected IsRunning=false after Stop")
+	}
+
+	mu.Lock()
+	got := append([]bool(nil), transitions...)
+	mu.Unlock()
+	if len(got) != 2 || !got[0] || got[1] {
+		t.Fatalf("expected state transitions [true, false], got %v", got)
+	}
+
+	// Verify GLASH_LOG_MIHOMO_STDIO env overrides work cleanly.
+	t.Setenv("GLASH_MANAGED_BY", "merlin-pkg")
+	t.Setenv("GLASH_LOG_MIHOMO_STDIO", "")
+	if shouldTeeMihomoStdio() {
+		t.Fatal("expected merlin-pkg to disable Mihomo stdio teeing by default")
+	}
+	t.Setenv("GLASH_LOG_MIHOMO_STDIO", "1")
+	if !shouldTeeMihomoStdio() {
+		t.Fatal("expected GLASH_LOG_MIHOMO_STDIO=1 to enable stdio teeing")
 	}
 }

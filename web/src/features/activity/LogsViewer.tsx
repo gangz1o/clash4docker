@@ -10,6 +10,7 @@ import { useAppSession } from '@/context/AppSessionContext';
 import { useToast } from '@/context/ToastContext';
 import { LogEntryRow } from '@/features/activity/LogEntryRow';
 import { useMihomoLogs } from '@/hooks/useMihomoLogs';
+import { usePersistedSearch } from '@/hooks/usePersistedState';
 import { formatRelativeTime } from '@/lib/format';
 import { copyToClipboard } from '@/lib/theme';
 import type { AuditEvent } from '@/types/glash';
@@ -27,7 +28,7 @@ export function LogsViewer() {
   const [source, setSource] = useState<LogSource>('kernel');
   const [level, setLevel] = useState('info');
   const [paused, setPaused] = useState(false);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistedSearch('glash-search-logs');
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(false);
 
@@ -107,17 +108,17 @@ export function LogsViewer() {
 
   return (
     <Card className="p-0 overflow-hidden">
-      <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <SegmentedControl options={SOURCE_OPTIONS} value={source} onChange={setSource} soft />
+      <div className="px-4 pt-4 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
+          <SegmentedControl options={SOURCE_OPTIONS} value={source} onChange={setSource} soft className="shrink-0" />
           {source === 'kernel' ? (
-            <Badge tone={!canStream ? 'warn' : kernel.connected ? 'ok' : 'mute'} dot>
-              {!canStream ? '代理已停' : kernel.connected ? 'WS 实时' : '连接中'}
+            <Badge tone={!canStream ? 'warn' : paused ? 'mute' : kernel.connected ? 'ok' : 'mute'} dot className="shrink-0">
+              {!canStream ? '代理已停' : paused ? '已暂停' : kernel.connected ? 'WS 实时' : '连接中'}
             </Badge>
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           <SearchInput
             compact
             aria-label="搜索日志"
@@ -127,51 +128,55 @@ export function LogsViewer() {
             wrapperClassName="w-full sm:w-48"
           />
 
-          {source === 'kernel' ? (
-            <>
-              <Select
-                variant="compact"
-                aria-label="日志级别"
-                value={level}
-                onChange={(e) => setLevel(e.target.value)}
-                className="w-24 h-8"
-              >
-                <option value="debug">debug</option>
-                <option value="info">info</option>
-                <option value="warning">warning</option>
-                <option value="error">error</option>
-              </Select>
-              <Button size="sm" disabled={!canStream} onClick={() => setPaused((v) => !v)}>
-                {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                {paused ? '继续' : '暂停'}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar w-full sm:w-auto">
+            {source === 'kernel' ? (
+              <>
+                <Select
+                  variant="compact"
+                  aria-label="日志级别"
+                  value={level}
+                  onChange={(e) => setLevel(e.target.value)}
+                  className="w-[84px] sm:w-24 h-8 shrink-0"
+                >
+                  <option value="debug">debug</option>
+                  <option value="info">info</option>
+                  <option value="warning">warning</option>
+                  <option value="error">error</option>
+                </Select>
+                <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={!canStream} onClick={() => setPaused((v) => !v)}>
+                  {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                  {paused ? '继续' : '暂停'}
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="shrink-0"
+                  aria-label="清空日志"
+                  tooltip="清空日志"
+                  onClick={kernel.clear}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" className="px-2.5 sm:px-3.5 shrink-0" disabled={loadingAudit} onClick={() => void loadAudit()}>
+                <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
+                {loadingAudit ? '刷新中...' : '刷新'}
               </Button>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                aria-label="清空日志"
-                tooltip="清空日志"
-                onClick={kernel.clear}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" disabled={loadingAudit} onClick={() => void loadAudit()}>
-              <RefreshCw className={`w-3.5 h-3.5 ${loadingAudit ? 'animate-spin' : ''}`} />
-              {loadingAudit ? '刷新中...' : '刷新'}
-            </Button>
-          )}
+            )}
 
-          <Button
-            size="sm"
-            variant="secondary"
-            aria-label="复制全部日志"
-            disabled={source === 'kernel' ? filteredKernel.length === 0 : filteredAudit.length === 0}
-            onClick={() => void copyAll()}
-          >
-            <Copy className="w-3.5 h-3.5" />
-            复制全部
-          </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              className="px-2.5 sm:px-3.5 shrink-0 ml-auto sm:ml-0"
+              aria-label="复制全部日志"
+              disabled={source === 'kernel' ? filteredKernel.length === 0 : filteredAudit.length === 0}
+              onClick={() => void copyAll()}
+            >
+              <Copy className="w-3.5 h-3.5" />
+              复制全部
+            </Button>
+          </div>
         </div>
       </div>
 

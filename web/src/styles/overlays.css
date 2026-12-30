@@ -1,6 +1,7 @@
 @layer components {
   /* Base UI Backdrop & Dialog/AlertDialog */
   .ui-backdrop { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(4px); transition: opacity 0.16s var(--ease); }
+  html[data-platform="android"] .ui-backdrop { backdrop-filter: none; }
   .ui-backdrop[data-starting-style], .ui-backdrop[data-ending-style] { opacity: 0; }
 
   .ui-dialog-popup { background: var(--canvas); border: 0; border-radius: var(--r-panel); box-shadow: var(--sh-dialog); transition: opacity 0.16s var(--ease), transform 0.16s var(--ease); }

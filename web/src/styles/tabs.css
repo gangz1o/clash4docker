@@ -4,12 +4,19 @@
     position: relative;
     z-index: 0;
     display: inline-flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
     padding: 3px;
     border: 0;
     border-radius: var(--r-pill);
     background: var(--seg-track);
+  }
+  .ui-tabs-list::-webkit-scrollbar {
+    display: none;
   }
 
   .ui-tabs-list.is-full {
@@ -48,6 +55,7 @@
     font-size: var(--fs-xs);
     font-weight: var(--fw-medium);
     white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: color 0.15s var(--ease);
   }
@@ -80,13 +88,20 @@
     position: relative;
     z-index: 0;
     display: inline-flex;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
     height: var(--h-ctrl-bar);
     padding: 3px;
     border-radius: var(--r-pill);
     background: var(--seg-track);
     border: 0;
+  }
+  .mode-seg::-webkit-scrollbar {
+    display: none;
   }
   .mode-seg-indicator {
     position: absolute;
@@ -119,6 +134,7 @@
     font-size: var(--fs-xs);
     font-weight: var(--fw-medium);
     white-space: nowrap;
+    flex-shrink: 0;
     cursor: pointer;
     transition: color 0.15s var(--ease);
   }

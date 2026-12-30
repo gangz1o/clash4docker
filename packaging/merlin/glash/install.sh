@@ -22,7 +22,7 @@ install_now() {
 	local DESCR="一体化 Mihomo 代理控制中心与梅林透明网关"
 	local PLVER
 	PLVER="$(tr -d ' \r\n' < "${DIR}/version" 2>/dev/null)"
-	[ -n "${PLVER}" ] || PLVER="3.5.0"
+	[ -n "${PLVER}" ] || PLVER="3.9.0"
 
 	if [ ! -f "${DIR}/bin/glashd" ]; then
 		echo_date "错误：安装包缺少 bin/glashd 二进制文件！"
@@ -131,14 +131,8 @@ install_now() {
 	set_default_db glash_watchdog_cron "1"
 	if [ "${mem_mb:-512}" -lt 900 ]; then
 		set_default_db glash_low_memory "1"
-		set_default_db glash_mem_limit "20MiB"
-		set_default_db glash_mihomo_mem_limit "128MiB"
-		set_default_db glash_mihomo_gogc "40"
 	else
 		set_default_db glash_low_memory "0"
-		set_default_db glash_mem_limit "32MiB"
-		set_default_db glash_mihomo_mem_limit "256MiB"
-		set_default_db glash_mihomo_gogc "60"
 	fi
 	set_default_db glash_proxy_mode "off"
 	set_default_db glash_tun_device "glash0"

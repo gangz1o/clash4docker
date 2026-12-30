@@ -47,20 +47,24 @@ export function useOverridesState() {
   const effectiveProfileId = scope === 'profile' && supportsProfileScope && activeProfile ? activeProfile.id : '';
 
   useEffect(() => {
+    const ctrl = new AbortController();
     void glashApi
-      .getInventory()
+      .getInventory(ctrl.signal)
       .then((inv) => {
+        if (ctrl.signal.aborted) return;
         const names = inv.groups.map((g) => g.name);
         setTargetOptions([...names, 'DIRECT', 'REJECT']);
       })
       .catch(() => {});
+    return () => ctrl.abort();
   }, [overview?.activeProfile?.id]);
 
-  const loadOverrides = useCallback(async () => {
+  const loadOverrides = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = effectiveProfileId
-        ? await opsApi.getScopedOverrides(effectiveProfileId)
-        : await glashApi.getOverrides();
+        ? await opsApi.getScopedOverrides(effectiveProfileId, signal)
+        : await glashApi.getOverrides(signal);
+      if (signal?.aborted) return;
       const normalized = normalizeOverrides(res);
       setSavedOverrides(normalized);
       setCustomDraft(normalized.prependRules);
@@ -68,12 +72,14 @@ export function useOverridesState() {
       setScriptEnabledDraft(Boolean(normalized.scriptEnabled));
       setScriptDraft(normalized.script ?? '');
     } catch {
-      // ignore initial load error
+      // ignore initial/aborted load error
     }
   }, [effectiveProfileId]);
 
   useEffect(() => {
-    void loadOverrides();
+    const ctrl = new AbortController();
+    void loadOverrides(ctrl.signal);
+    return () => ctrl.abort();
   }, [loadOverrides]);
 
   const isCustomDirty = useMemo(

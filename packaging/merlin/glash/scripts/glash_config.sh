@@ -124,6 +124,31 @@ stop_glash() {
 	glash_log info "glash 服务已停止"
 }
 
+trim_daemon_log() {
+	[ -f "$GLASH_DAEMON_LOG" ] || return 0
+	local sz
+	sz="$(wc -c < "$GLASH_DAEMON_LOG" 2>/dev/null || echo 0)"
+	if [ "${sz:-0}" -gt 262144 ]; then
+		# Truncate in-place so glashd's open O_APPEND fd immediately releases /tmp tmpfs pages.
+		if tail -n 200 "$GLASH_DAEMON_LOG" > "${GLASH_DAEMON_LOG}.tmp" 2>/dev/null; then
+			cat "${GLASH_DAEMON_LOG}.tmp" > "$GLASH_DAEMON_LOG" 2>/dev/null || true
+			rm -f "${GLASH_DAEMON_LOG}.tmp" 2>/dev/null || true
+		fi
+	fi
+}
+
+apply_oom_score_adj() {
+	local pid
+	pid="$(glash_glashd_pid 2>/dev/null || true)"
+	if [ -n "$pid" ] && [ -w "/proc/${pid}/oom_score_adj" ]; then
+		printf '300\n' > "/proc/${pid}/oom_score_adj" 2>/dev/null || true
+	fi
+	pid="$(glash_mihomo_pid 2>/dev/null || true)"
+	if [ -n "$pid" ] && [ -w "/proc/${pid}/oom_score_adj" ]; then
+		printf '500\n' > "/proc/${pid}/oom_score_adj" 2>/dev/null || true
+	fi
+}
+
 start_glash() {
 	glash_load_config
 	manage_init_links
@@ -178,14 +203,7 @@ start_glash() {
 	fi
 
 	# Trim daemon log on startup so /tmp stays small.
-	if [ -f "$GLASH_DAEMON_LOG" ]; then
-		local sz
-		sz="$(wc -c < "$GLASH_DAEMON_LOG" 2>/dev/null || echo 0)"
-		if [ "${sz:-0}" -gt 262144 ]; then
-			tail -n 200 "$GLASH_DAEMON_LOG" > "${GLASH_DAEMON_LOG}.tmp" 2>/dev/null && \
-				mv -f "${GLASH_DAEMON_LOG}.tmp" "$GLASH_DAEMON_LOG" 2>/dev/null || true
-		fi
-	fi
+	trim_daemon_log
 
 	local ca_file
 	ca_file="$(glash_detect_ca_bundle 2>/dev/null || true)"
@@ -274,6 +292,7 @@ start_glash() {
 	(
 		trap '' HUP
 		cd "$CONFIG_DIR" 2>/dev/null || true
+		[ -w /proc/self/oom_score_adj ] && printf '300\n' > /proc/self/oom_score_adj 2>/dev/null || true
 		exec "$GLASH_BIN" >>"$GLASH_DAEMON_LOG" 2>&1 </dev/null
 	) &
 	printf '%s\n' "$!" > "$GLASH_PID_FILE"
@@ -283,6 +302,7 @@ start_glash() {
 		sleep 1
 		pid="$(glash_glashd_pid 2>/dev/null || true)"
 		if [ -n "$pid" ]; then
+			apply_oom_score_adj
 			glash_log info "glashd 已启动 (PID=${pid}, port=${LISTEN_PORT}, proxy=${PROXY_MODE}, dns=${DNS_MODE}, data=${DATA_DIR})"
 			return 0
 		fi
@@ -492,11 +512,16 @@ case "$ORIG_ARG1" in
 	watchdog)
 		ctl_lock_active && exit 0
 		glash_load_config
-		if [ "$ENABLED" = "1" ] && ! glash_glashd_pid >/dev/null 2>&1; then
-			acquire_ctl_lock || exit 0
+		trim_daemon_log
+		if [ "$ENABLED" = "1" ]; then
 			if ! glash_glashd_pid >/dev/null 2>&1; then
-				glash_log warn "看门狗检测到 glashd 未运行，正在自动拉起..."
-				start_glash
+				acquire_ctl_lock || exit 0
+				if ! glash_glashd_pid >/dev/null 2>&1; then
+					glash_log warn "看门狗检测到 glashd 未运行，正在自动拉起..."
+					start_glash
+				fi
+			else
+				apply_oom_score_adj
 			fi
 		fi
 		;;

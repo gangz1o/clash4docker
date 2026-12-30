@@ -75,16 +75,16 @@ export function PluginPermissionDialog({
               key={perm}
               className="rounded-card bg-well px-3.5 py-2.5 flex items-start justify-between gap-3"
             >
-              <div className="space-y-0.5 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-xs font-semibold text-ink">{meta?.label ?? perm}</span>
-                  <span className="text-2xs mono text-quiet">{perm}</span>
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-semibold text-ink truncate">{meta?.label ?? perm}</span>
+                  <span className="text-2xs mono text-quiet whitespace-nowrap shrink-0">{perm}</span>
                 </div>
                 <p className="text-xs text-quiet m-0">
                   {meta?.description ?? '插件运行时权限'}
                 </p>
               </div>
-              <Badge tone={high ? 'warn' : 'info'} size="xs">
+              <Badge tone={high ? 'warn' : 'info'} size="xs" className="shrink-0">
                 {high ? '高敏感' : '常规'}
               </Badge>
             </div>

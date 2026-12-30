@@ -153,7 +153,9 @@ func (s *Service) UpdateGeodata(ctx context.Context) error {
 	s.applyMu.Lock()
 	curSettings, _ := s.store.LoadSettings()
 	curSettings.Geodata.LastUpdatedAt = time.Now().UTC()
-	_ = s.store.SaveSettings(curSettings)
+	if saveErr := s.store.SaveSettings(curSettings); saveErr != nil {
+		s.audit.Warn("geodata", "保存 GeoData 更新时间失败: "+saveErr.Error())
+	}
 	s.applyMu.Unlock()
 	s.invalidateDiagnosticsCache()
 
@@ -353,6 +355,7 @@ func (s *Service) ExportBackup() (BackupBundle, error) {
 		return BackupBundle{}, err
 	}
 	asCfg, _ := s.store.LoadAutoSwitch()
+	homeCfg, _ := s.store.LoadHomeGateway()
 	icons, _ := s.store.LoadProxyIcons()
 	devices, _ := s.store.LoadDevices()
 
@@ -380,22 +383,23 @@ func (s *Service) ExportBackup() (BackupBundle, error) {
 		ProxyIcons:       icons,
 		Devices:          devices,
 		AutoSwitch:       &asCfg,
+		Home:             &homeCfg,
 		Plugins:          s.plugins.ExportBackup(),
 	}, nil
 }
 
 // ImportBackup validates and restores both v1 (metadata-only) and v2 (full portable) backups cleanly.
 func (s *Service) ImportBackup(ctx context.Context, bundle BackupBundle) error {
-	return s.importBackup(ctx, bundle, false)
+	return s.importBackupWithOptions(ctx, bundle, false, true, false, true)
 }
 
 // ImportSetupBackup validates and restores a backup only while the instance is still uninitialized,
 // preventing TOCTOU races between concurrent unauthenticated setup/restore requests.
 func (s *Service) ImportSetupBackup(ctx context.Context, bundle BackupBundle) error {
-	return s.importBackup(ctx, bundle, true)
+	return s.importBackupWithOptions(ctx, bundle, true, false, true, true)
 }
 
-func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, requireUninitialized bool) error {
+func (s *Service) importBackupWithOptions(ctx context.Context, bundle BackupBundle, requireUninitialized, takePreSnapshot, skipWebDAVNotify, reloadMihomo bool) error {
 	defer memguard.ReleaseOSMemory()
 	if err := s.validateBackupBundle(&bundle); err != nil {
 		return fmt.Errorf("备份文件校验未通过: %w", err)
@@ -425,6 +429,9 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 	}
 	prevMode := s.AppMode()
 	hadRuntimeConfig := s.store.HasRuntimeConfig()
+	if takePreSnapshot && hadRuntimeConfig {
+		_, _ = s.store.SaveSnapshotFromFileWithState("恢复/同步配置前自动备份", s.store.ConfigFile(), s.captureSnapshotStateLocked())
+	}
 
 	type prevProfileSnapshot struct {
 		hadContent  bool
@@ -459,6 +466,8 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 		restoreDevices    bool
 		prevAutoSwitch    config.AutoSwitchConfig
 		restoreAutoSwitch bool
+		prevHome          config.HomeGatewayConfig
+		restoreHome       bool
 		prevPlugins       *plugins.BackupState
 		restorePlugins    bool
 	)
@@ -477,8 +486,8 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 			}
 			if snap.hadContent {
 				_ = s.store.WriteProfileContent(id, snap.content)
-			} else if p, pErr := s.store.ProfileContentPath(id); pErr == nil {
-				_ = os.Remove(p)
+			} else {
+				_ = s.store.RemoveProfileYAML(id)
 			}
 			if snap.hadOverride {
 				_ = s.store.SaveProfileOverrides(id, snap.override)
@@ -498,6 +507,10 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 		}
 		if restoreAutoSwitch {
 			_ = s.store.SaveAutoSwitch(prevAutoSwitch)
+		}
+		if restoreHome {
+			_ = s.store.SaveHomeGateway(prevHome)
+			s.syncRelayManagerWithConfig(prevHome)
 		}
 		if restorePlugins && prevPlugins != nil && s.plugins != nil {
 			_ = s.plugins.RestoreBackup(prevPlugins)
@@ -537,11 +550,37 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 			}
 		}
 	}
+	// For v2+ portable backups, clear stale local template files for composite profiles
+	// whose template was removed/emptied in the incoming bundle (without touching .overrides.yaml).
+	if bundle.SchemaVersion >= 2 {
+		for _, p := range bundle.Profiles.Items {
+			if p.Type == config.ProfileTypeComposite && strings.TrimSpace(bundle.ProfileContents[p.ID]) == "" {
+				if _, readErr := s.store.ReadProfileContent(p.ID); readErr == nil {
+					recordPrevProfile(p.ID)
+					if err := s.store.WriteProfileContent(p.ID, []byte{}); err != nil {
+						rollback()
+						return err
+					}
+				}
+			}
+		}
+	}
 	for id, pov := range bundle.ProfileOverrides {
 		recordPrevProfile(id)
 		if err := s.store.SaveProfileOverrides(id, pov); err != nil {
 			rollback()
 			return err
+		}
+	}
+	// Remove stale profile files that no longer exist in bundle.Profiles (recording them first for rollback).
+	newProfileIDs := make(map[string]bool, len(bundle.Profiles.Items))
+	for _, p := range bundle.Profiles.Items {
+		newProfileIDs[p.ID] = true
+	}
+	for _, oldP := range prevProfiles.Items {
+		if !newProfileIDs[oldP.ID] {
+			recordPrevProfile(oldP.ID)
+			_ = s.store.DeleteProfileContent(oldP.ID)
 		}
 	}
 	// Strict lock order: applyMu -> iconMu (never nested with deviceMu).
@@ -581,6 +620,19 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 			rollback()
 			return err
 		}
+		if s.autoSwitch != nil {
+			s.autoSwitch.NotifyConfigChanged()
+		}
+	}
+	if bundle.Home != nil {
+		if existing, loadErr := s.store.LoadHomeGateway(); loadErr == nil {
+			prevHome = existing
+			restoreHome = true
+		}
+		if err := s.store.SaveHomeGateway(*bundle.Home); err != nil {
+			rollback()
+			return err
+		}
 	}
 	if bundle.Plugins != nil && s.plugins != nil {
 		restorePlugins = true
@@ -593,7 +645,7 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 	s.ruleBrowser.SetGithubMirror(bundle.Settings.Geodata.GithubMirror)
 	s.ruleInspector.SetGithubMirror(bundle.Settings.Geodata.GithubMirror)
 
-	if bundle.Profiles.ActiveID != "" {
+	if reloadMihomo && bundle.Profiles.ActiveID != "" {
 		if _, err := s.resolveProfileSourceYAML(bundle.Profiles, bundle.Profiles.ActiveID); err == nil {
 			if err := s.compileAndApplyActiveLocked(ctx, "导入备份应用配置", false); err != nil {
 				rollback()
@@ -612,6 +664,10 @@ func (s *Service) importBackup(ctx context.Context, bundle BackupBundle, require
 
 	s.setAppMode(config.AppModeManaged)
 	s.syncScheduler()
+	s.syncRelayManager()
+	if !skipWebDAVNotify {
+		s.notifyWebDAVConfigChanged("import-backup")
+	}
 	s.audit.Info("backup", "已导入控制面完整配置备份")
 	return nil
 }
@@ -704,6 +760,13 @@ func (s *Service) validateBackupBundle(bundle *BackupBundle) error {
 			}
 			bundle.AutoSwitch.Policies[i] = norm
 		}
+	}
+	if bundle.Home != nil {
+		normHome, err := config.NormalizeAndValidateHomeConfig(*bundle.Home, nil)
+		if err != nil {
+			return fmt.Errorf("回家网关配置校验失败: %w", err)
+		}
+		bundle.Home = &normHome
 	}
 	return nil
 }

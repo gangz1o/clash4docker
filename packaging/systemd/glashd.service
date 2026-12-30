@@ -10,6 +10,11 @@ ExecStart=/usr/local/bin/glashd
 Restart=on-failure
 RestartSec=3s
 LimitNOFILE=1048576
+# Prefer reaping glashd/mihomo before critical host network daemons (systemd-resolved/NetworkManager/sshd) under OOM.
+OOMScoreAdjust=300
+# Optional cgroup v2 memory guardrails (memguard auto-scales glashd & mihomo budgets from these limits):
+# MemoryHigh=256M
+# MemoryMax=384M
 
 Environment=GLASH_LISTEN=0.0.0.0:9090
 Environment=CONFIG_DIR=/etc/glash

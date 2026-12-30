@@ -3,9 +3,15 @@ package telemetry
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gangz1o/clash4docker/internal/memguard"
 	"github.com/gangz1o/clash4docker/internal/mihomo"
 )
 
@@ -217,5 +223,129 @@ func BenchmarkRecordSlimConnections500(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		tr.RecordSlimConnections(conns)
+	}
+}
+
+type controllableProvider struct {
+	running     atomic.Bool
+	sampleCount atomic.Int32
+	baseURL     string
+}
+
+func (p *controllableProvider) IsRunning() bool                   { return p.running.Load() }
+func (p *controllableProvider) TrafficEndpoint() (string, string) { return p.baseURL, "" }
+func (p *controllableProvider) StreamConnectionsSlim(_ context.Context, _ func(item *mihomo.SlimConnectionItem)) error {
+	p.sampleCount.Add(1)
+	return nil
+}
+
+func TestTrackerPauseAndZeroPollWhenStopped(t *testing.T) {
+	var streamConnects atomic.Int32
+	var activeStreams atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/traffic" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		streamConnects.Add(1)
+		activeStreams.Add(1)
+		defer activeStreams.Add(-1)
+
+		flusher, _ := w.(http.Flusher)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{\"up\":100,\"down\":200}\n"))
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	prov := &controllableProvider{baseURL: srv.URL}
+	prov.running.Store(false)
+
+	tr := newTrackerWithProvider(dir, prov)
+	tr.sampleIntervalOverride = 20 * time.Millisecond
+	tr.flushIntervalOverride = 10 * time.Second
+
+	// Seed seenConns before start to verify NotifyCoreState(false) clears it.
+	tr.RecordSlimConnections([]mihomo.SlimConnectionItem{{ID: "c1", Upload: 10, Download: 20}})
+	if len(tr.seenConns) != 1 {
+		t.Fatalf("expected 1 seenConn, got %d", len(tr.seenConns))
+	}
+
+	// 1. Start while Mihomo is stopped: zero /traffic connects and zero /connections polls.
+	tr.NotifyCoreState(false)
+	if len(tr.seenConns) != 0 || tr.seenConnsPeak != 0 {
+		t.Fatalf("expected seenConns cleared on stop, len=%d peak=%d", len(tr.seenConns), tr.seenConnsPeak)
+	}
+	tr.Start()
+	defer tr.Stop()
+
+	time.Sleep(80 * time.Millisecond)
+	if streamConnects.Load() != 0 || prov.sampleCount.Load() != 0 {
+		t.Fatalf("expected zero wakeups/polls when stopped, streams=%d samples=%d", streamConnects.Load(), prov.sampleCount.Load())
+	}
+
+	// 2. Mihomo starts -> NotifyCoreState(true) wakes loop immediately, connects /traffic and polls.
+	prov.running.Store(true)
+	tr.NotifyCoreState(true)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && (streamConnects.Load() == 0 || prov.sampleCount.Load() == 0 || tr.Snapshot().TotalDownload < 220) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if streamConnects.Load() == 0 || prov.sampleCount.Load() == 0 {
+		t.Fatalf("expected tracker to wake on NotifyCoreState(true), streams=%d samples=%d", streamConnects.Load(), prov.sampleCount.Load())
+	}
+
+	// 3. SetPaused(true) immediately closes the /traffic stream, suspends polling, and flushes dirty state asynchronously.
+	tr.SetPaused(true)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && activeStreams.Load() > 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if activeStreams.Load() != 0 {
+		t.Fatalf("expected /traffic stream closed immediately on SetPaused(true), active=%d", activeStreams.Load())
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(filepath.Join(dir, "telemetry.json")); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "telemetry.json")); err != nil {
+		t.Fatalf("expected dirty telemetry flushed asynchronously on SetPaused(true): %v", err)
+	}
+
+	samplesAtPause := prov.sampleCount.Load()
+	connectsAtPause := streamConnects.Load()
+	time.Sleep(90 * time.Millisecond)
+	if prov.sampleCount.Load() != samplesAtPause || streamConnects.Load() != connectsAtPause {
+		t.Fatalf("expected zero polls/streams while paused, samples %d->%d streams %d->%d",
+			samplesAtPause, prov.sampleCount.Load(), connectsAtPause, streamConnects.Load())
+	}
+
+	// 4. SetPaused(false) reconnects cleanly.
+	tr.SetPaused(false)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && streamConnects.Load() <= connectsAtPause {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if streamConnects.Load() <= connectsAtPause {
+		t.Fatalf("expected /traffic stream to reconnect after SetPaused(false)")
+	}
+
+	// 5. Tight-memory / mobile relaxes disk flush interval to 5 minutes.
+	t.Setenv("GLASH_MOBILE", "1")
+	memguard.Init()
+	t.Cleanup(func() { memguard.Init() })
+	trTight := newTrackerWithProvider("", nil)
+	if got := trTight.effectiveFlushInterval(); got != 5*time.Minute {
+		t.Fatalf("expected 5m flush interval on mobile/tight memory, got %v", got)
 	}
 }

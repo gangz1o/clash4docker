@@ -1,3 +1,5 @@
+import { syncAndroidTheme } from '@/lib/androidBridge';
+
 export type ThemeMode = 'light' | 'dark';
 
 const STORAGE_KEY = 'glash-theme';
@@ -21,6 +23,7 @@ export function applyTheme(theme: ThemeMode): void {
   metas.forEach((meta) => {
     if (bg) meta.setAttribute('content', bg);
   });
+  syncAndroidTheme(theme);
   try {
     localStorage.setItem(STORAGE_KEY, theme);
   } catch {

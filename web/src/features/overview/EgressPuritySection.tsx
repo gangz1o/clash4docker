@@ -63,10 +63,11 @@ export function EgressPuritySection({
       </div>
 
       {purity && !purity.error ? (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
           <Badge
             variant="tag"
             size="xs"
+            className="whitespace-nowrap shrink-0"
             tone={
               purity.ipType === 'residential'
                 ? 'ok'
@@ -80,6 +81,8 @@ export function EgressPuritySection({
           <Badge
             variant="tag"
             size="xs"
+            className="whitespace-nowrap shrink-0"
+            tooltip={purity.source ? `数据源：${purity.source}` : undefined}
             tone={
               purity.riskLevel === 'high'
                 ? 'err'
@@ -94,7 +97,7 @@ export function EgressPuritySection({
             {purity.riskScore ? ` · ${purity.riskScore}` : ''}
           </Badge>
           {purity.isProxy || purity.isVpn || purity.isTor ? (
-            <Badge variant="tag" size="xs" tone="err">
+            <Badge variant="tag" size="xs" tone="err" className="whitespace-nowrap shrink-0">
               {[purity.isProxy && 'Proxy', purity.isVpn && 'VPN', purity.isTor && 'Tor']
                 .filter(Boolean)
                 .join('/')}

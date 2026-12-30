@@ -122,22 +122,24 @@ export function SnapshotsDrawer({
             const isPreviewDiff = previewId === snap.id && previewMode === 'diff';
             return (
               <div key={snap.id} className="rounded-card bg-well p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-ink flex items-center gap-1.5">
+                    <div className="text-sm font-medium text-ink flex items-center gap-1.5 min-w-0">
                       <History className="w-3.5 h-3.5 text-quiet shrink-0" />
                       <span className="truncate">{snap.reason || '配置变更备份'}</span>
                     </div>
-                    <div className="text-xs text-quiet mono mt-0.5 tabular break-all">
-                      {snap.id} · {formatRelativeTime(snap.createdAt)} · {formatBytes(snap.sizeBytes)}
+                    <div className="text-xs text-quiet mono mt-0.5 tabular flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap">
+                      <span className="shrink-0">{snap.id}</span>
+                      <span className="shrink-0">· {formatRelativeTime(snap.createdAt)}</span>
+                      <span className="shrink-0">· {formatBytes(snap.sizeBytes)}</span>
                     </div>
                   </div>
-                  <div className="flex items-center justify-end sm:justify-start gap-1 flex-wrap w-full sm:w-auto shrink-0">
-                    <Button size="sm" variant={isPreviewYaml ? 'secondary' : 'ghost'} onClick={() => void handleOpenPreview(snap.id, 'yaml')}>
+                  <div className="flex items-center justify-end sm:justify-start gap-1 flex-nowrap overflow-x-auto no-scrollbar w-full sm:w-auto shrink-0">
+                    <Button size="sm" variant={isPreviewYaml ? 'secondary' : 'ghost'} className="shrink-0" onClick={() => void handleOpenPreview(snap.id, 'yaml')}>
                       <Eye className="w-3.5 h-3.5" />
                       {isPreviewYaml ? '收起' : '预览'}
                     </Button>
-                    <Button size="sm" variant={isPreviewDiff ? 'secondary' : 'ghost'} onClick={() => void handleOpenPreview(snap.id, 'diff')}>
+                    <Button size="sm" variant={isPreviewDiff ? 'secondary' : 'ghost'} className="shrink-0" onClick={() => void handleOpenPreview(snap.id, 'diff')}>
                       <Diff className="w-3.5 h-3.5" />
                       {isPreviewDiff ? '收起' : 'Diff'}
                     </Button>
@@ -145,6 +147,7 @@ export function SnapshotsDrawer({
                       <Button
                         size="sm"
                         variant="secondary"
+                        className="shrink-0"
                         disabled={Boolean(busyId)}
                         onClick={() => void handleRollback(snap)}
                       >

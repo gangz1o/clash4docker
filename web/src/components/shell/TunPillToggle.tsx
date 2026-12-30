@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/Button';
 import { Popover } from '@/components/ui/Popover';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { useToast } from '@/context/ToastContext';
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useTunToggle } from '@/hooks/useTunToggle';
-import { copyToClipboard } from '@/lib/theme';
 
 const COMPOSE_SNIPPET = `cap_add:
   - NET_ADMIN
@@ -28,7 +28,7 @@ export function TunPillToggle({
     useTunToggle();
   const { push } = useToast();
   const [guideOpen, setGuideOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopyFeedback(1500);
   const wrapRef = useRef<HTMLDivElement>(null);
 
   if (!available) return null;
@@ -44,11 +44,8 @@ export function TunPillToggle({
   };
 
   const handleCopy = async () => {
-    const ok = await copyToClipboard(COMPOSE_SNIPPET);
-    if (ok) {
-      setCopied(true);
+    if (await copy(COMPOSE_SNIPPET)) {
       push('ok', '已复制 Docker Compose TUN 配置片段');
-      window.setTimeout(() => setCopied(false), 1500);
     }
   };
 

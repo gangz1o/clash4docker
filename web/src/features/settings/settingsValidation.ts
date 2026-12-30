@@ -4,20 +4,24 @@ export type SettingsTab =
   | 'general'
   | 'dns'
   | 'tun'
+  | 'home'
   | 'sniffer'
   | 'notify'
   | 'mcp'
   | 'security'
+  | 'webdav'
   | 'maintenance';
 
 export const SETTINGS_TABS: { value: SettingsTab; label: string }[] = [
   { value: 'general', label: '基础与端口' },
   { value: 'dns', label: 'DNS' },
   { value: 'tun', label: 'TUN 旁路由' },
+  { value: 'home', label: '回家网关' },
   { value: 'sniffer', label: '嗅探与 Smart' },
   { value: 'notify', label: '通知告警' },
   { value: 'mcp', label: 'AI / MCP' },
   { value: 'security', label: '安全与远端' },
+  { value: 'webdav', label: '云端同步' },
   { value: 'maintenance', label: '系统维护' },
 ];
 

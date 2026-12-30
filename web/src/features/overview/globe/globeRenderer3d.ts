@@ -35,6 +35,7 @@ interface Model3DCache {
 
 const modelCache = new WeakMap<RouteRadarModel, Model3DCache>();
 const dotBuckets: number[][] = Array.from({ length: 7 }, () => []);
+const arcSegBuckets: [number[], number[], number[]] = [[], [], []];
 const arcProjBuf = new Float32Array((ARC_STEPS + 1) * 3);
 
 function getModel3DCache(model: RouteRadarModel): Model3DCache {
@@ -59,6 +60,23 @@ function flushCircleBucket(ctx: CanvasRenderingContext2D, buf: number[], fillSty
     ctx.arc(buf[i], buf[i + 1], buf[i + 2], 0, Math.PI * 2);
   }
   ctx.fill();
+}
+
+function flushArcBucket(
+  ctx: CanvasRenderingContext2D,
+  buf: number[],
+  strokeStyle: string,
+  lineWidth: number,
+) {
+  if (buf.length === 0) return;
+  ctx.strokeStyle = strokeStyle;
+  ctx.lineWidth = lineWidth;
+  ctx.beginPath();
+  for (let i = 0; i < buf.length; i += 4) {
+    ctx.moveTo(buf[i], buf[i + 1]);
+    ctx.lineTo(buf[i + 2], buf[i + 3]);
+  }
+  ctx.stroke();
 }
 
 export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
@@ -152,18 +170,19 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
     const lineW = isFocus ? 2.2 : arc.standby ? 1.15 : 1.2 + arc.weight * 1.15;
 
     ctx.lineCap = 'round';
+    arcSegBuckets[0].length = 0;
+    arcSegBuckets[1].length = 0;
+    arcSegBuckets[2].length = 0;
     for (let i = 0; i < ARC_STEPS; i++) {
       const o0 = i * 3;
       const o1 = o0 + 3;
       const mz = (arcProjBuf[o0 + 2] + arcProjBuf[o1 + 2]) * 0.5;
-      const vis = mz < -0.1 ? 0.14 : Math.min(1, 0.25 + (mz + 0.1) * 0.85);
-      ctx.strokeStyle = rgba(color, baseAlpha * vis);
-      ctx.lineWidth = lineW * (mz < 0 ? 0.75 : 1);
-      ctx.beginPath();
-      ctx.moveTo(arcProjBuf[o0], arcProjBuf[o0 + 1]);
-      ctx.lineTo(arcProjBuf[o1], arcProjBuf[o1 + 1]);
-      ctx.stroke();
+      const bucket = mz < 0 ? arcSegBuckets[0] : mz < 0.45 ? arcSegBuckets[1] : arcSegBuckets[2];
+      bucket.push(arcProjBuf[o0], arcProjBuf[o0 + 1], arcProjBuf[o1], arcProjBuf[o1 + 1]);
     }
+    flushArcBucket(ctx, arcSegBuckets[0], rgba(color, baseAlpha * 0.18), lineW * 0.75);
+    flushArcBucket(ctx, arcSegBuckets[1], rgba(color, baseAlpha * 0.55), lineW);
+    flushArcBucket(ctx, arcSegBuckets[2], rgba(color, baseAlpha * 0.95), lineW);
 
     if (!reducedMotion && !dimmed) {
       const speed = arc.standby ? 0.24 : 0.3 + Math.min(0.65, Math.log10(1 + arc.downSpeed + arc.upSpeed) * 0.085);

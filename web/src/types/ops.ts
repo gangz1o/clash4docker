@@ -56,6 +56,7 @@ export interface NotifyEventConfig {
   coreCrash: boolean;
   subFail: boolean;
   autoSwitch: boolean;
+  webdavFail?: boolean;
   subExpireDays: number;
   trafficPercent: number;
 }
@@ -152,11 +153,14 @@ export interface AppUpdateInfo {
   latestVersion: string;
   updateAvailable: boolean;
   releaseUrl?: string;
+  downloadUrl?: string;
   releaseNotes?: string;
   publishedAt?: string;
   assetName?: string;
   assetSize?: number;
   platform: string;
+  managedBy?: 'desktop-app' | 'android-apk' | 'openwrt-pkg' | 'merlin-pkg' | string;
+  upgradeMode?: 'self-update' | 'installer' | 'android-apk' | 'external' | string;
   binaryPath: string;
   source: 'bundled' | 'managed' | string;
   canUpgrade: boolean;
@@ -171,9 +175,10 @@ export interface AppUpdateInfo {
 export interface AppUpgradeResult {
   upgraded: boolean;
   restarting: boolean;
-  method: 'self-update' | 'watchtower' | 'noop' | string;
+  method: 'self-update' | 'desktop-installer' | 'android-apk' | 'watchtower' | 'noop' | string;
   previousVersion: string;
   targetVersion: string;
+  downloadedPath?: string;
   message?: string;
   appUpdate?: AppUpdateInfo;
 }

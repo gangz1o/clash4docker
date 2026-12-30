@@ -14,19 +14,37 @@ export function formatSpeed(bytesPerSec: number | undefined): string {
   return `${formatBytes(bytesPerSec)}/s`;
 }
 
+const MIN_VALID_TIMESTAMP_MS = Date.UTC(1971, 0, 1);
+
+function parseValidTimestamp(iso?: string): number | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts) || ts < MIN_VALID_TIMESTAMP_MS) return null;
+  return ts;
+}
+
+export function hasValidTimestamp(iso?: string): boolean {
+  return parseValidTimestamp(iso) !== null;
+}
+
 export function formatRelativeTime(iso?: string): string {
   if (!iso) return '从未';
   const ts = Date.parse(iso);
   if (Number.isNaN(ts)) return iso;
+  if (ts < MIN_VALID_TIMESTAMP_MS) return '从未';
   const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (diffSec < 60) return `${diffSec} 秒前`;
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
-  return new Date(ts).toLocaleString('zh-CN', {
+  const date = new Date(ts);
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return date.toLocaleString('zh-CN', {
+    ...(sameYear ? {} : { year: 'numeric' }),
     month: '2-digit',
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   });
 }
 
@@ -40,8 +58,8 @@ export function formatUnixDate(unixSec?: number): string {
 }
 
 export function formatDuration(startIso: string): string {
-  const ts = Date.parse(startIso);
-  if (Number.isNaN(ts)) return '-';
+  const ts = parseValidTimestamp(startIso);
+  if (ts === null) return '-';
   const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   if (sec < 60) return `${sec}s`;
   if (sec < 3600) return `${Math.floor(sec / 60)}m ${sec % 60}s`;
@@ -51,9 +69,8 @@ export function formatDuration(startIso: string): string {
 }
 
 export function formatUptime(startIso?: string): string {
-  if (!startIso) return '未运行';
-  const ts = Date.parse(startIso);
-  if (Number.isNaN(ts)) return '-';
+  const ts = parseValidTimestamp(startIso);
+  if (ts === null) return '未运行';
   const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
   const d = Math.floor(sec / 86400);
   const h = Math.floor((sec % 86400) / 3600);

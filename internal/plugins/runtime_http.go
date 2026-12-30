@@ -107,7 +107,7 @@ func (r *Runtime) doPluginHTTP(ctx context.Context, opts map[string]any, forcedP
 		}
 	}
 
-	client, cleanupTransport, err := buildSafePluginHTTPClient(proxyURL, timeout, allowLAN, followRedirects)
+	client, cleanupTransport, err := buildSafePluginHTTPClient(proxyURL, timeout, allowLAN, followRedirects, forcedProxyURL != "")
 	if err != nil {
 		return map[string]any{"ok": false, "status": 0, "error": err.Error()}
 	}
@@ -145,7 +145,7 @@ func (r *Runtime) doPluginHTTP(ctx context.Context, opts map[string]any, forcedP
 	}
 }
 
-func buildSafePluginHTTPClient(proxyURL string, timeout time.Duration, allowLAN, followRedirects bool) (*http.Client, func(), error) {
+func buildSafePluginHTTPClient(proxyURL string, timeout time.Duration, allowLAN, followRedirects, isolatedProxy bool) (*http.Client, func(), error) {
 	checkRedirect := func(req *http.Request, via []*http.Request) error {
 		if !followRedirects {
 			return http.ErrUseLastResponse
@@ -160,6 +160,25 @@ func buildSafePluginHTTPClient(proxyURL string, timeout time.Duration, allowLAN,
 	}
 
 	if proxyURL != "" {
+		if isolatedProxy {
+			parsed, err := url.Parse(strings.TrimSpace(proxyURL))
+			if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+				return nil, nil, fmt.Errorf("无效的隔离探测代理地址: %s", proxyURL)
+			}
+			// Dedicated non-keepalive transport ensures every requestThroughNode call
+			// dials a fresh tunnel through the newly selected __glash_probe__ node
+			// instead of reusing a previous node's pooled TLS connection.
+			tr := &http.Transport{
+				Proxy:                 http.ProxyURL(parsed),
+				DisableKeepAlives:     true,
+				MaxIdleConns:          -1,
+				MaxIdleConnsPerHost:   -1,
+				DialContext:           (&net.Dialer{Timeout: min(timeout, 10*time.Second), KeepAlive: -1}).DialContext,
+				TLSHandshakeTimeout:   min(timeout, 10*time.Second),
+				ResponseHeaderTimeout: timeout,
+			}
+			return &http.Client{Transport: tr, Timeout: timeout, CheckRedirect: checkRedirect}, tr.CloseIdleConnections, nil
+		}
 		tr, err := netutil.ProxyTransport(proxyURL)
 		if err != nil {
 			return nil, nil, err

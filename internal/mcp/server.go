@@ -85,6 +85,7 @@ func NewServer(svc *app.Service) *Server {
 	s.registerReadRuleTools()
 	s.registerReadNetTools()
 	s.registerWriteTools()
+	s.registerHomeTools()
 	s.registerPluginTools()
 	s.registerResourcesAndPrompts()
 	return s

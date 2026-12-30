@@ -1,5 +1,5 @@
 import { ArrowUpRight } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { HeroExitStrip } from '@/features/overview/HeroExitStrip';
@@ -38,7 +38,7 @@ interface HeroTelemetryPanelProps {
   onNavigate: (section: NavSection) => void;
 }
 
-export function HeroTelemetryPanel({
+export const HeroTelemetryPanel = memo(function HeroTelemetryPanel({
   isLocal,
   proxyRunning,
   traffic,
@@ -60,30 +60,35 @@ export function HeroTelemetryPanel({
 
   return (
     <section className="bg-card rounded-panel shadow-card p-4 sm:p-5 flex-1 flex flex-col justify-between gap-4">
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0">实时吞吐</h2>
-            <span className="text-xs mono text-quiet tabular">
-              ↓ {formatBytes(conn.downloadTotal)} · ↑ {formatBytes(conn.uploadTotal)}
-            </span>
+      <div className="space-y-2.5 sm:space-y-3">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between gap-2 flex-nowrap">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h2 className="text-md font-semibold tracking-[-0.015em] text-ink m-0 whitespace-nowrap shrink-0">实时吞吐</h2>
+              <span className="hidden sm:inline text-xs mono text-quiet tabular whitespace-nowrap">
+                ↓ {formatBytes(conn.downloadTotal)} · ↑ {formatBytes(conn.uploadTotal)}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <SegmentedControl
+                options={METRIC_OPTIONS}
+                value={metric}
+                onChange={(v) => setMetric(v as ChartMetric)}
+                soft
+              />
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => onNavigate('activity')}
+                className="text-brand-ink hover:text-brand-ink shrink-0"
+              >
+                连接
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Button>
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <SegmentedControl
-              options={METRIC_OPTIONS}
-              value={metric}
-              onChange={(v) => setMetric(v as ChartMetric)}
-              soft
-            />
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => onNavigate('activity')}
-              className="text-brand-ink hover:text-brand-ink"
-            >
-              连接
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Button>
+          <div className="sm:hidden text-2xs mono text-quiet tabular whitespace-nowrap">
+            ↓ {formatBytes(conn.downloadTotal)} · ↑ {formatBytes(conn.uploadTotal)}
           </div>
         </div>
         <HeroTelemetryChart history={traffic.history} metric={metric} connected={traffic.connected} />
@@ -107,4 +112,4 @@ export function HeroTelemetryPanel({
       />
     </section>
   );
-}
+});

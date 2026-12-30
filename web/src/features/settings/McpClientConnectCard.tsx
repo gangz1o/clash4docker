@@ -77,14 +77,14 @@ export function McpClientConnectCard({
 
       <div className="space-y-3">
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-quiet">端点：</span>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+            <span className="text-xs text-quiet whitespace-nowrap shrink-0">端点：</span>
             {candidates.map((ep) => (
               <Badge
                 key={ep}
                 tone={endpointUrl === ep ? 'brand' : 'mute'}
                 variant="tag"
-                className="max-w-full"
+                className="max-w-full whitespace-nowrap shrink-0"
                 onClick={() => setCustomEndpoint(ep)}
               >
                 <span className="truncate">{ep}</span>

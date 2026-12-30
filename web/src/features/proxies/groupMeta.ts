@@ -1,3 +1,7 @@
+import { CHAIN_INTERNAL_PREFIX, HIDDEN_INTERNAL_GROUPS } from '@/features/proxies/proxyTestOpts';
+import type { GroupItemSummary } from '@/types/glash';
+import type { ProxyNode } from '@/types/mihomo';
+
 export interface GroupTypeOption {
   value: string;
   label: string;
@@ -120,4 +124,37 @@ export function getGroupTypeHint(type: string, isSmartCore: boolean): { text: st
 
 export function getStrategyHint(type: string, strategy: string): string | undefined {
   return getStrategyOptions(type)?.find((o) => o.value === strategy)?.hint;
+}
+
+const MIHOMO_GROUP_TYPE_MAP: Record<string, string> = {
+  Selector: 'select',
+  URLTest: 'url-test',
+  Fallback: 'fallback',
+  LoadBalance: 'load-balance',
+  Smart: 'smart',
+};
+
+export function buildBuiltinGlobalSummary(group: ProxyNode): GroupItemSummary {
+  const type = MIHOMO_GROUP_TYPE_MAP[group.type] ?? 'select';
+  const filtered = (group.all ?? []).filter(
+    (name) =>
+      name !== 'GLOBAL' &&
+      !HIDDEN_INTERNAL_GROUPS.has(name) &&
+      !name.startsWith(CHAIN_INTERNAL_PREFIX),
+  );
+  const proxies = filtered.length > 0 ? filtered : ['DIRECT'];
+  const yaml = [
+    'name: "GLOBAL"',
+    `type: ${type}`,
+    'proxies:',
+    ...proxies.map((m) => `  - ${JSON.stringify(m)}`),
+  ].join('\n');
+  return {
+    name: 'GLOBAL',
+    type,
+    proxies,
+    use: [],
+    yaml,
+    customized: false,
+  };
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { buildRouteModel } from '@/features/overview/globe/buildRouteModel';
 import type { GeoCoord } from '@/features/overview/globe/geoCatalog';
-import { isPublicIPv4Or6 } from '@/features/overview/globe/routeOriginHelpers';
+import { isPublicIPv4Or6, resolveOriginAndProxy } from '@/features/overview/globe/routeOriginHelpers';
 import type { RouteRadarModel } from '@/features/overview/globe/routeTypes';
 import type { ConnectionsState } from '@/hooks/useMihomoConnections';
 import type { ProxyNode } from '@/types/mihomo';
@@ -25,6 +25,7 @@ function trimGeoMap(
 }
 
 export interface UseRouteRadarDataParams {
+  enabled?: boolean;
   isLocal: boolean;
   proxyRunning: boolean;
   egress: EgressReport | null;
@@ -36,6 +37,7 @@ export interface UseRouteRadarDataParams {
 }
 
 export function useRouteRadarData({
+  enabled = true,
   isLocal,
   proxyRunning,
   egress,
@@ -49,16 +51,38 @@ export function useRouteRadarData({
   const queriedRef = useRef<Set<string>>(new Set());
   const inflightRef = useRef(false);
   const mountedRef = useRef(true);
+  const geoCtrlRef = useRef<AbortController | null>(null);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const isLocalRef = useRef(isLocal);
+  isLocalRef.current = isLocal;
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      geoCtrlRef.current?.abort();
+      geoCtrlRef.current = null;
+      inflightRef.current = false;
     };
   }, []);
 
+  // Abort in-flight GeoIP lookup ONLY when radar is collapsed, backend switches, or unmount.
   useEffect(() => {
-    if (!isLocal || conn.connections.length === 0) return;
+    if (!enabled || !isLocal) {
+      geoCtrlRef.current?.abort();
+      geoCtrlRef.current = null;
+      inflightRef.current = false;
+    }
+    return () => {
+      geoCtrlRef.current?.abort();
+      geoCtrlRef.current = null;
+      inflightRef.current = false;
+    };
+  }, [enabled, isLocal]);
+
+  useEffect(() => {
+    if (!enabled || !isLocal || conn.connections.length === 0 || inflightRef.current) return;
     const missing: string[] = [];
     for (const c of conn.connections) {
       const ip = c.metadata?.destinationIP?.trim() || '';
@@ -66,10 +90,14 @@ export function useRouteRadarData({
       missing.push(ip);
       if (missing.length >= 20) break;
     }
-    if (missing.length === 0 || inflightRef.current) return;
+    if (missing.length === 0) return;
 
     const timer = window.setTimeout(() => {
-      if (!mountedRef.current || inflightRef.current) return;
+      if (!mountedRef.current || !enabledRef.current || !isLocalRef.current || inflightRef.current) {
+        return;
+      }
+      const ctrl = new AbortController();
+      geoCtrlRef.current = ctrl;
       inflightRef.current = true;
       const q = queriedRef.current;
       for (const ip of missing) q.add(ip);
@@ -82,9 +110,14 @@ export function useRouteRadarData({
         }
       }
       void glashApi
-        .lookupGeoIP(missing)
+        .lookupGeoIP(missing, ctrl.signal)
         .then((res) => {
-          if (mountedRef.current && res?.items && Object.keys(res.items).length > 0) {
+          if (
+            mountedRef.current &&
+            !ctrl.signal.aborted &&
+            res?.items &&
+            Object.keys(res.items).length > 0
+          ) {
             setGeoMap((prev) => trimGeoMap(prev, res.items));
           }
         })
@@ -92,25 +125,56 @@ export function useRouteRadarData({
           for (const ip of missing) queriedRef.current.delete(ip);
         })
         .finally(() => {
-          inflightRef.current = false;
+          if (geoCtrlRef.current === ctrl) {
+            geoCtrlRef.current = null;
+            inflightRef.current = false;
+          }
         });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [conn.connections, isLocal]);
+  }, [enabled, conn.connections, isLocal]);
 
-  return useMemo(
-    () =>
-      buildRouteModel({
-        isLocal,
-        proxyRunning,
-        egress,
-        connectivity,
-        conn,
-        proxies,
-        activeGroupName,
-        manualOrigin,
-        geoMap,
-      }),
-    [activeGroupName, conn, connectivity, egress, geoMap, isLocal, manualOrigin, proxies, proxyRunning],
-  );
+  const collapsedModel = useMemo<RouteRadarModel | null>(() => {
+    if (enabled) return null;
+    const { origin, primaryProxy, originSource } = resolveOriginAndProxy({
+      isLocal,
+      proxyRunning,
+      egress,
+      proxies,
+      activeGroupName,
+      manualOrigin,
+      connCount: 0,
+    });
+    return {
+      origin,
+      primaryProxy,
+      beacons: [],
+      arcs: [],
+      routes: [],
+      rejectCount: 0,
+      proxyConns: 0,
+      directConns: 0,
+      totalDownSpeed: 0,
+      totalUpSpeed: 0,
+      originSource,
+      isStandby: true,
+    };
+  }, [enabled, isLocal, proxyRunning, egress, proxies, activeGroupName, manualOrigin]);
+
+  const liveModel = useMemo<RouteRadarModel | null>(() => {
+    if (!enabled) return null;
+    return buildRouteModel({
+      isLocal,
+      proxyRunning,
+      egress,
+      connectivity,
+      conn,
+      proxies,
+      activeGroupName,
+      manualOrigin,
+      geoMap,
+    });
+  }, [enabled, activeGroupName, conn, connectivity, egress, geoMap, isLocal, manualOrigin, proxies, proxyRunning]);
+
+  return (liveModel ?? collapsedModel)!;
 }

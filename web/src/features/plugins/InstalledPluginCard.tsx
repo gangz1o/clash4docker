@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Switch } from '@/components/ui/Switch';
 import { PluginAvatar } from '@/features/plugins/PluginAvatar';
-import { CAPABILITY_META, TRUST_META, formatDateTime } from '@/features/plugins/pluginMeta';
+import { CAPABILITY_META, TRUST_META, formatDateTime, hasValidTimestamp } from '@/features/plugins/pluginMeta';
 import type { InstalledPlugin } from '@/types/plugins';
 
 interface InstalledPluginCardProps {
@@ -65,35 +65,37 @@ export function InstalledPluginCard({
         <div className="flex items-start gap-3 min-w-0 flex-1">
           <PluginAvatar name={manifest.name} src={iconSrc} size="md" />
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-sm font-semibold text-ink truncate">{manifest.name}</span>
-              <span className="text-2xs mono text-quiet">v{manifest.version}</span>
-              <Badge tone={trust.tone} size="xs">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sm font-semibold text-ink truncate min-w-0">{manifest.name}</span>
+              <span className="text-2xs mono text-quiet shrink-0 whitespace-nowrap">v{manifest.version}</span>
+            </div>
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+              <Badge tone={trust.tone} size="xs" className="shrink-0">
                 {trust.label}
               </Badge>
               {plugin.hasUpdate && plugin.latestVersion ? (
-                <Badge tone="info" size="xs" dot>
+                <Badge tone="info" size="xs" dot className="shrink-0">
                   可更新 v{plugin.latestVersion}
                 </Badge>
               ) : null}
               {plugin.lastRunStatus === 'error' ? (
-                <Badge tone="err" size="xs" tooltip={plugin.lastRunError}>
+                <Badge tone="err" size="xs" tooltip={plugin.lastRunError} className="shrink-0">
                   执行异常
                 </Badge>
               ) : null}
             </div>
             <p className="text-xs text-ink-2 m-0 line-clamp-2">{manifest.description}</p>
-            <div className="flex items-center gap-2 flex-wrap pt-0.5">
+            <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar whitespace-nowrap pt-0.5">
               {manifest.capabilities.map((cap) => {
                 const meta = CAPABILITY_META[cap];
                 return (
-                  <Badge key={cap} tone={meta?.tone ?? 'mute'} variant="tag" size="xs">
+                  <Badge key={cap} tone={meta?.tone ?? 'mute'} variant="tag" size="xs" className="shrink-0">
                     {meta?.label ?? cap}
                   </Badge>
                 );
               })}
               {plugin.cron ? (
-                <span className="inline-flex items-center gap-1 text-2xs mono text-quiet">
+                <span className="inline-flex items-center gap-1 text-2xs mono text-quiet shrink-0">
                   <Clock className="w-3 h-3" />
                   {plugin.cron}
                 </span>
@@ -103,13 +105,13 @@ export function InstalledPluginCard({
                   href={manifest.authorUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-2xs text-quiet hover:text-ink no-underline"
+                  className="inline-flex items-center gap-0.5 text-2xs text-quiet hover:text-ink no-underline shrink-0"
                 >
                   {manifest.author}
                   <ExternalLink className="w-2.5 h-2.5" />
                 </a>
               ) : (
-                <span className="text-2xs text-quiet">{manifest.author}</span>
+                <span className="text-2xs text-quiet shrink-0">{manifest.author}</span>
               )}
             </div>
           </div>
@@ -125,9 +127,9 @@ export function InstalledPluginCard({
         </div>
       </div>
 
-      <div className="pt-1 flex flex-wrap items-center justify-between gap-2">
-        <div className="text-2xs text-quiet tabular">
-          {plugin.lastRunAt ? (
+      <div className="pt-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="text-2xs text-quiet tabular whitespace-nowrap truncate">
+          {hasValidTimestamp(plugin.lastRunAt) ? (
             <span>
               运行于 {formatDateTime(plugin.lastRunAt)}
               {plugin.lastRunDurationMs ? ` (${plugin.lastRunDurationMs}ms)` : ''}
@@ -137,9 +139,9 @@ export function InstalledPluginCard({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center justify-end sm:justify-start gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full">
           {total > 1 ? (
-            <div className="inline-flex items-center gap-0.5 mr-1">
+            <div className="inline-flex items-center gap-0.5 shrink-0">
               <Button
                 size="icon-xs"
                 variant="ghost"
@@ -164,7 +166,7 @@ export function InstalledPluginCard({
           ) : null}
 
           {hasView ? (
-            <Button size="xs" variant="secondary" onClick={() => onOpenView(plugin)}>
+            <Button size="xs" variant="secondary" className="shrink-0" onClick={() => onOpenView(plugin)}>
               <BarChart3 className="w-3.5 h-3.5" />
               状态页
             </Button>
@@ -174,6 +176,7 @@ export function InstalledPluginCard({
             <Button
               size="xs"
               variant="secondary"
+              className="shrink-0"
               disabled={busy || readOnly}
               onClick={() => onRunQuickAction(plugin)}
             >
@@ -184,7 +187,7 @@ export function InstalledPluginCard({
             </Button>
           ) : null}
 
-          <Button size="xs" variant="secondary" onClick={() => onConfigure(plugin)}>
+          <Button size="xs" variant="secondary" className="shrink-0" onClick={() => onConfigure(plugin)}>
             <Settings2 className="w-3.5 h-3.5" />
             配置
           </Button>
@@ -192,6 +195,7 @@ export function InstalledPluginCard({
           <Button
             size="icon-xs"
             variant="ghost"
+            className="shrink-0"
             tooltip="运行日志"
             aria-label="运行日志"
             onClick={() => onOpenLogs(plugin)}
@@ -203,6 +207,7 @@ export function InstalledPluginCard({
             <Button
               size="xs"
               variant="primary"
+              className="shrink-0"
               disabled={busy || readOnly}
               onClick={() => onUpgrade(plugin)}
             >
@@ -218,7 +223,7 @@ export function InstalledPluginCard({
             tooltip="卸载插件"
             aria-label="卸载插件"
             onClick={() => onUninstall(plugin)}
-            className="text-st-err-tx"
+            className="text-st-err-tx shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </Button>

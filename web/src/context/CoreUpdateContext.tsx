@@ -32,14 +32,33 @@ export function CoreUpdateProvider({ children }: { children: ReactNode }) {
   const [upgrading, setUpgrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const autoCheckedRef = useRef(false);
+  const checkingRef = useRef(false);
+  const upgradingRef = useRef(false);
+  const infoRef = useRef<CoreUpdateInfo | null>(null);
+  infoRef.current = info;
+  const checkCtrlRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      checkCtrlRef.current?.abort();
+      checkCtrlRef.current = null;
+      checkingRef.current = false;
+      autoCheckedRef.current = false;
+    };
+  }, []);
 
   const checkUpdate = useCallback(
     async ({ force = false, silent = false } = {}): Promise<CoreUpdateInfo | null> => {
-      if (checking || upgrading) return info;
+      if (checkingRef.current || upgradingRef.current) return infoRef.current;
+      checkCtrlRef.current?.abort();
+      const ctrl = new AbortController();
+      checkCtrlRef.current = ctrl;
+      checkingRef.current = true;
       setChecking(true);
       if (!silent) setError(null);
       try {
-        const res = await glashApi.checkCoreUpdate(force);
+        const res = await glashApi.checkCoreUpdate(force, ctrl.signal);
+        if (ctrl.signal.aborted) return null;
         setInfo(res);
         setError(null);
         if (!silent) {
@@ -51,21 +70,25 @@ export function CoreUpdateProvider({ children }: { children: ReactNode }) {
         }
         return res;
       } catch (err) {
+        if (ctrl.signal.aborted) return null;
         const msg = err instanceof Error ? err.message : '检测内核更新失败';
         setError(msg);
-        if (!silent) {
-          push('err', msg);
-        }
+        if (!silent) push('err', msg);
         return null;
       } finally {
-        setChecking(false);
+        if (checkCtrlRef.current === ctrl) {
+          checkCtrlRef.current = null;
+          checkingRef.current = false;
+          setChecking(false);
+        }
       }
     },
-    [checking, upgrading, info, push],
+    [push],
   );
 
   const upgradeCore = useCallback(async (): Promise<boolean> => {
-    if (upgrading) return false;
+    if (upgradingRef.current) return false;
+    upgradingRef.current = true;
     setUpgrading(true);
     setError(null);
     try {
@@ -84,9 +107,10 @@ export function CoreUpdateProvider({ children }: { children: ReactNode }) {
       push('err', msg);
       return false;
     } finally {
+      upgradingRef.current = false;
       setUpgrading(false);
     }
-  }, [upgrading, refreshAll, push]);
+  }, [refreshAll, push]);
 
   useEffect(() => {
     if (!auth?.authenticated || !auth?.initialized || activeBackendId !== 'local') return;
@@ -96,14 +120,7 @@ export function CoreUpdateProvider({ children }: { children: ReactNode }) {
   }, [auth?.authenticated, auth?.initialized, activeBackendId, checkUpdate]);
 
   const value = useMemo(
-    () => ({
-      info,
-      checking,
-      upgrading,
-      error,
-      checkUpdate,
-      upgradeCore,
-    }),
+    () => ({ info, checking, upgrading, error, checkUpdate, upgradeCore }),
     [info, checking, upgrading, error, checkUpdate, upgradeCore],
   );
 

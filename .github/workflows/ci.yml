@@ -226,6 +226,9 @@ jobs:
             node --check "$js"
           done
 
+      - name: Run OpenWrt BusyBox & nftables script regression tests
+        run: bash tests/test_openwrt_scripts.sh
+
       - name: Smoke build x86_64 .ipk and .apk packages
         run: |
           set -eu

@@ -12,6 +12,7 @@ import type { RadarViewMode } from '@/features/overview/globe/routeTypes';
 import { useRouteRadarData } from '@/features/overview/globe/useRouteRadarData';
 import type { ConnectionsState } from '@/hooks/useMihomoConnections';
 import type { TrafficState } from '@/hooks/useMihomoTraffic';
+import { isAndroidApp } from '@/lib/androidBridge';
 import type { BackendSummary, EffectivePorts, MihomoStatus, NavSection, Profile } from '@/types/glash';
 import type { MihomoConfig, ProxyNode } from '@/types/mihomo';
 import type { ConnectivityReport, EgressReport, PurityReport } from '@/types/network';
@@ -26,11 +27,25 @@ const VIEW_MODE_KEY = 'glash:radar-mode';
 const COLLAPSED_KEY = 'glash:radar-collapsed';
 
 function readViewMode(): RadarViewMode {
-  try { return localStorage.getItem(VIEW_MODE_KEY) === '2d' ? '2d' : '3d'; } catch { return '3d'; }
+  try {
+    const saved = localStorage.getItem(VIEW_MODE_KEY);
+    if (saved === '2d' || saved === '3d') return saved;
+  } catch {
+    // ignore
+  }
+  if (isAndroidApp()) return '2d';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(max-width: 639px)').matches) return '2d';
+  }
+  return '3d';
 }
 
-function readCollapsed(): boolean {
+export function readRadarCollapsed(): boolean {
   try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
+}
+
+export function saveRadarCollapsed(collapsed: boolean): void {
+  try { localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0'); } catch { /* ignore */ }
 }
 
 export interface RouteRadarPanelProps {
@@ -53,6 +68,10 @@ export interface RouteRadarPanelProps {
   busyPower: boolean;
   onStartProxy: () => void;
   onNavigate: (section: NavSection) => void;
+  onRefreshProbe?: () => void;
+  refreshingProbe?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 export const RouteRadarPanel = memo(function RouteRadarPanel({
@@ -75,14 +94,20 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
   busyPower,
   onStartProxy,
   onNavigate,
+  onRefreshProbe,
+  refreshingProbe,
+  collapsed: controlledCollapsed,
+  onToggleCollapse,
 }: RouteRadarPanelProps) {
   const [viewMode, setViewMode] = useState<RadarViewMode>(readViewMode);
-  const [collapsed, setCollapsed] = useState<boolean>(readCollapsed);
+  const [internalCollapsed, setInternalCollapsed] = useState<boolean>(readRadarCollapsed);
+  const collapsed = controlledCollapsed ?? internalCollapsed;
   const [manualOrigin, setManualOrigin] = useState<GeoCoord | null>(readManualOrigin);
   const [hoverRouteId, setHoverRouteId] = useState<string | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ lat: number; lon: number; seq: number } | null>(null);
 
   const model = useRouteRadarData({
+    enabled: !collapsed,
     isLocal, proxyRunning, egress, connectivity, conn, proxies, activeGroupName, manualOrigin,
   });
 
@@ -92,12 +117,16 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
   }, []);
 
   const handleToggleCollapse = useCallback(() => {
-    setCollapsed((prev) => {
+    if (onToggleCollapse) {
+      onToggleCollapse();
+      return;
+    }
+    setInternalCollapsed((prev) => {
       const next = !prev;
-      try { localStorage.setItem(COLLAPSED_KEY, next ? '1' : '0'); } catch { /* ignore */ }
+      saveRadarCollapsed(next);
       return next;
     });
-  }, []);
+  }, [onToggleCollapse]);
 
   const handleChangeOrigin = useCallback((coord: GeoCoord | null) => {
     setManualOrigin(coord);
@@ -187,6 +216,8 @@ export const RouteRadarPanel = memo(function RouteRadarPanel({
             onChangeOrigin={handleChangeOrigin}
             onStartProxy={onStartProxy}
             onNavigate={onNavigate}
+            onRefreshProbe={onRefreshProbe}
+            refreshingProbe={refreshingProbe}
           />
         </div>
       )}

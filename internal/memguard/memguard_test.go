@@ -156,11 +156,86 @@ func TestReadCgroupWorkingSetAndHelperSerialization(t *testing.T) {
 	}
 	release2()
 
-	// Pressure hook executes on TriggerPressureRelief.
+	// Pressure hook executes on TriggerPressureRelief and stops firing after unregister.
 	var called atomic.Int32
-	RegisterPressureHook(func() { called.Add(1) })
+	unreg := RegisterPressureHook(func() { called.Add(1) })
 	TriggerPressureRelief(true)
-	if called.Load() < 1 {
-		t.Fatal("expected pressure hook to be invoked")
+	if called.Load() != 1 {
+		t.Fatalf("expected pressure hook called once, got %d", called.Load())
+	}
+	unreg()
+	unreg() // idempotent
+	TriggerPressureRelief(true)
+	if called.Load() != 1 {
+		t.Fatalf("expected unregistered pressure hook not to fire again, got %d", called.Load())
+	}
+}
+
+func TestAndroidMobileAndDesktopBudgets(t *testing.T) {
+	// 1. Android GOOS automatically gets the tight mobile profile even with large physical RAM.
+	androidB := computeBudgetForOS("android", 8, DetectedLimit{Bytes: 8 * GiB, Source: "meminfo"}, nil)
+	if androidB.Profile != "mobile" || !androidB.LowMemoryMode || !androidB.TightMemory {
+		t.Fatalf("expected mobile tight profile on android, got %+v", androidB)
+	}
+	if androidB.GlashLimitBytes != 16*MiB || androidB.GlashGOGC != 30 || androidB.GlashMaxProcs != 2 {
+		t.Fatalf("unexpected android glash budget: %+v", androidB)
+	}
+	if androidB.MihomoLimitBytes != 64*MiB || androidB.MihomoGOGC != 40 || androidB.MihomoMaxProcs != 2 {
+		t.Fatalf("unexpected android mihomo budget: %+v", androidB)
+	}
+	if androidB.HelperLimitBytes != 32*MiB || androidB.HelperGOGC != 20 || androidB.HelperMaxProcs != 1 {
+		t.Fatalf("unexpected android helper budget: %+v", androidB)
+	}
+
+	// GLASH_MOBILE=1 also activates mobile profile, while explicit env overrides remain respected.
+	mobileEnv := map[string]string{
+		"GLASH_MOBILE":     "1",
+		"GLASH_MEM_LIMIT":  "12MiB",
+		"MIHOMO_MEM_LIMIT": "48MiB",
+		"GLASH_GOGC":       "25",
+		"MIHOMO_GOGC":      "35",
+		"GLASH_MAXPROCS":   "2",
+		"MIHOMO_MAXPROCS":  "3",
+	}
+	mobileOver := computeBudgetForOS("linux", 8, DetectedLimit{Bytes: 8 * GiB, Source: "meminfo"}, func(k string) string { return mobileEnv[k] })
+	if !mobileOver.LowMemoryMode || !mobileOver.TightMemory ||
+		mobileOver.GlashLimitBytes != 12*MiB || mobileOver.MihomoLimitBytes != 48*MiB ||
+		mobileOver.GlashGOGC != 25 || mobileOver.MihomoGOGC != 35 ||
+		mobileOver.GlashMaxProcs != 2 || mobileOver.MihomoMaxProcs != 3 {
+		t.Fatalf("mobile overrides not honored: %+v", mobileOver)
+	}
+
+	// 2. Desktop profile (GLASH_PROFILE=desktop / InitDesktop) gives GUI 96MiB + real Mihomo cap (192-256MiB, never 0).
+	deskEnv := map[string]string{"GLASH_PROFILE": "desktop"}
+	desk8 := computeBudgetForOS("darwin", 8, DetectedLimit{Bytes: 8 * GiB, Source: "sysctl"}, func(k string) string { return deskEnv[k] })
+	if desk8.Profile != "desktop" || desk8.GlashLimitBytes != 96*MiB || desk8.GlashGOGC != 50 || desk8.GlashMaxProcs != 4 {
+		t.Fatalf("unexpected desktop glash budget: %+v", desk8)
+	}
+	if desk8.MihomoLimitBytes != 192*MiB || desk8.MihomoGOGC != 60 || desk8.MihomoMaxProcs != 4 {
+		t.Fatalf("unexpected 8GiB desktop mihomo budget: %+v", desk8)
+	}
+
+	desk16 := computeBudgetForOS("windows", 2, DetectedLimit{Bytes: 16 * GiB, Source: "winapi"}, func(k string) string { return deskEnv[k] })
+	if desk16.GlashMaxProcs != 2 || desk16.MihomoMaxProcs != 2 || desk16.MihomoLimitBytes != 256*MiB {
+		t.Fatalf("unexpected 2-core 16GiB desktop budget: %+v", desk16)
+	}
+
+	// Even when host RAM detection fails (Bytes=0), MihomoLimitBytes is NEVER 0 (uncapped).
+	for _, goos := range []string{"darwin", "windows", "linux", "android"} {
+		b := computeBudgetForOS(goos, 4, DetectedLimit{Source: "none"}, nil)
+		if b.MihomoLimitBytes <= 0 {
+			t.Fatalf("MihomoLimitBytes must never be 0 on %s, got %+v", goos, b)
+		}
+	}
+
+	// 3. InitDesktop applies desktop profile and lock-free runtime/metrics SampleMemoryPressure succeeds.
+	t.Cleanup(func() { Init() })
+	gotDesktop := InitDesktop()
+	if gotDesktop.Profile != "desktop" || gotDesktop.GlashLimitBytes != 96*MiB || gotDesktop.MihomoLimitBytes < 192*MiB {
+		t.Fatalf("InitDesktop unexpected budget: %+v", gotDesktop)
+	}
+	sample := SampleMemoryPressure(gotDesktop)
+	if sample.Source != "go-heap" || sample.WorkingSetBytes <= 0 || sample.LimitBytes != gotDesktop.GlashLimitBytes {
+		t.Fatalf("unexpected runtime/metrics pressure sample: %+v", sample)
 	}
 }

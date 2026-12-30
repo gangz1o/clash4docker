@@ -29,7 +29,7 @@ done
 apply_mirror() {
 	local raw="$1"
 	local m
-	m="$(printf '%s' "$MIRROR" | sed 's:/*$::')"
+	m="$(printf '%s' "$MIRROR" | sed 's/[[:space:]]//g; s:/*$::')"
 	if [ -n "$m" ]; then
 		printf '%s/%s' "$m" "$raw"
 	else
@@ -69,10 +69,10 @@ if [ "$PKG_MGR" = "apk" ]; then
 		OW_ARCH="$(head -n 1 /etc/apk/arch 2>/dev/null | tr -d ' \t\r\n')"
 	fi
 	if [ -z "$OW_ARCH" ] && [ -r /etc/openwrt_release ]; then
-		OW_ARCH="$(awk -F= '/^DISTRIB_ARCH=/{gsub(/[\x27" ]/,"",$2); print $2; exit}' /etc/openwrt_release 2>/dev/null || true)"
+		OW_ARCH="$(awk -F= '/^DISTRIB_ARCH=/{gsub(/["'\'' \t\r]/,"",$2); print $2; exit}' /etc/openwrt_release 2>/dev/null || true)"
 	fi
 	if [ -z "$OW_ARCH" ]; then
-		OW_ARCH="$(apk --print-arch 2>/dev/null || true)"
+		OW_ARCH="$(apk --print-arch 2>/dev/null | tr -d ' \t\r\n' || true)"
 	fi
 else
 	OW_ARCH="$(opkg print-architecture 2>/dev/null | awk '$2 != "all" && $2 != "noarch" { arch=$2 } END { print arch }')"

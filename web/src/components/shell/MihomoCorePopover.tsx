@@ -9,7 +9,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useCoreUpdate } from '@/context/CoreUpdateContext';
-import { formatBytes, formatRelativeTime } from '@/lib/format';
+import { formatBytes, formatRelativeTime, hasValidTimestamp } from '@/lib/format';
 import type { BackendSummary } from '@/types/glash';
 import type { MihomoConfig } from '@/types/mihomo';
 
@@ -138,7 +138,7 @@ export function MihomoCorePopover({
                   {info.assetSize ? ` · ${formatBytes(info.assetSize)}` : ''}
                 </span>
                 <span className="inline-flex items-center gap-2">
-                  {info.publishedAt ? <span>{formatRelativeTime(info.publishedAt)}</span> : null}
+                  {hasValidTimestamp(info.publishedAt) ? <span>{formatRelativeTime(info.publishedAt)}</span> : null}
                   {info.releaseUrl ? (
                     <a
                       href={info.releaseUrl}

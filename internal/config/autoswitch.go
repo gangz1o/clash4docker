@@ -68,15 +68,15 @@ type NodeEvaluation struct {
 	PurityScore  float64   `yaml:"purity_score" json:"purityScore"`
 	TotalScore   float64   `yaml:"total_score" json:"totalScore"`
 	Error        string    `yaml:"error,omitempty" json:"error,omitempty"`
-	CheckedAt    time.Time `yaml:"checked_at" json:"checkedAt"`
+	CheckedAt    time.Time `yaml:"checked_at" json:"checkedAt,omitzero"`
 }
 
 type PolicyRuntimeState struct {
 	PolicyID       string           `yaml:"policy_id" json:"policyId"`
 	CurrentNode    string           `yaml:"current_node,omitempty" json:"currentNode,omitempty"`
 	LastSelected   string           `yaml:"last_selected,omitempty" json:"lastSelected,omitempty"`
-	LastSwitchedAt time.Time        `yaml:"last_switched_at,omitempty" json:"lastSwitchedAt,omitempty"`
-	LastRunAt      time.Time        `yaml:"last_run_at,omitempty" json:"lastRunAt,omitempty"`
+	LastSwitchedAt time.Time        `yaml:"last_switched_at,omitempty" json:"lastSwitchedAt,omitzero"`
+	LastRunAt      time.Time        `yaml:"last_run_at,omitempty" json:"lastRunAt,omitzero"`
 	LastReason     string           `yaml:"last_reason,omitempty" json:"lastReason,omitempty"`
 	LastError      string           `yaml:"last_error,omitempty" json:"lastError,omitempty"`
 	Scores         []NodeEvaluation `yaml:"scores,omitempty" json:"scores,omitempty"`

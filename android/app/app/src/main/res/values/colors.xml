@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="glash_surface">#F1F3F6</color>
+    <color name="glash_ink_muted">#64748B</color>
+    <color name="glash_accent">#0E8A58</color>
+</resources>

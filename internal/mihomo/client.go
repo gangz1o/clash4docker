@@ -93,6 +93,14 @@ func NewClient(addr, secret string) *Client {
 func (c *Client) BaseURL() string { return c.baseURL }
 func (c *Client) Secret() string  { return c.secret }
 
+func drainAndClose(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, 8192))
+	_ = body.Close()
+}
+
 func (c *Client) Version(ctx context.Context) (VersionInfo, error) {
 	var info VersionInfo
 	req, err := c.newRequest(ctx, http.MethodGet, "/version", nil)
@@ -103,7 +111,7 @@ func (c *Client) Version(ctx context.Context) (VersionInfo, error) {
 	if err != nil {
 		return info, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	if resp.StatusCode >= 400 {
 		return info, fmt.Errorf("mihomo /version HTTP %d", resp.StatusCode)
 	}
@@ -166,7 +174,7 @@ func (c *Client) ReloadGeodata(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("POST /configs/geo HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
@@ -188,7 +196,7 @@ func (c *Client) PatchConfig(ctx context.Context, patch map[string]any) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("PATCH /configs HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
@@ -279,7 +287,7 @@ func (c *Client) SelectProxy(ctx context.Context, group, node string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	if resp.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("PUT %s HTTP %d: %s", endpoint, resp.StatusCode, strings.TrimSpace(string(body)))

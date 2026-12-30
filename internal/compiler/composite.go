@@ -14,6 +14,18 @@ type CompositeSource struct {
 	YAML []byte
 }
 
+// ValidateCompositeTemplate checks that an optional composite template YAML is empty
+// or a valid YAML mapping document (matching MergeCompositeProfiles).
+func ValidateCompositeTemplate(templateYAML []byte) error {
+	if len(strings.TrimSpace(string(templateYAML))) == 0 {
+		return nil
+	}
+	if _, _, err := parseMappingDoc(templateYAML); err != nil {
+		return fmt.Errorf("融合模板 YAML 无效: %w", err)
+	}
+	return nil
+}
+
 // MergeCompositeProfiles combines proxies and proxy-providers from multiple profiles
 // into a unified Clash/Mihomo YAML document with collision-free naming and ready-to-use groups.
 func MergeCompositeProfiles(sources []CompositeSource, templateYAML []byte) ([]byte, error) {

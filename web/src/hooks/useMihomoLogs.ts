@@ -3,7 +3,7 @@ import { openMihomoStream } from '@/api/streams';
 import type { KernelLogLine } from '@/types/mihomo';
 
 const MAX_LOGS = 300;
-const FLUSH_INTERVAL_MS = 100;
+const FLUSH_DELAY_MS = 100;
 
 export interface KernelLogItem extends KernelLogLine {
   id: number;
@@ -18,19 +18,28 @@ export function useMihomoLogs(
   const [lines, setLines] = useState<KernelLogItem[]>([]);
   const [connected, setConnected] = useState(false);
 
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
   const seqRef = useRef(0);
   const bufferRef = useRef<KernelLogItem[]>([]);
 
+  // Reset log buffer when backend/level changes or stream is disabled (NOT on pause).
   useEffect(() => {
     setLines([]);
     setConnected(false);
     bufferRef.current = [];
+  }, [backendId, level, enabled]);
 
-    if (!enabled) return;
+  // Open WebSocket only when enabled AND not paused; demand-schedule flush timer on arrival.
+  useEffect(() => {
+    if (!enabled || paused) {
+      bufferRef.current = [];
+      setConnected(false);
+      return;
+    }
 
-    const flushTimer = window.setInterval(() => {
+    let flushTimer: number | null = null;
+
+    const flush = () => {
+      flushTimer = null;
       if (bufferRef.current.length === 0) return;
       const batch = bufferRef.current;
       bufferRef.current = [];
@@ -38,13 +47,12 @@ export function useMihomoLogs(
         const next = [...batch.reverse(), ...prev];
         return next.length > MAX_LOGS ? next.slice(0, MAX_LOGS) : next;
       });
-    }, FLUSH_INTERVAL_MS);
+    };
 
     const closeStream = openMihomoStream<{ type: string; payload: string }>(
       backendId,
       `/logs?level=${encodeURIComponent(level)}`,
       (msg) => {
-        if (pausedRef.current) return;
         seqRef.current += 1;
         bufferRef.current.push({
           id: seqRef.current,
@@ -55,16 +63,22 @@ export function useMihomoLogs(
         if (bufferRef.current.length > MAX_LOGS) {
           bufferRef.current = bufferRef.current.slice(-MAX_LOGS);
         }
+        if (flushTimer === null) {
+          flushTimer = window.setTimeout(flush, FLUSH_DELAY_MS);
+        }
       },
       setConnected,
     );
 
     return () => {
-      window.clearInterval(flushTimer);
+      if (flushTimer !== null) {
+        window.clearTimeout(flushTimer);
+        flushTimer = null;
+      }
       bufferRef.current = [];
       closeStream();
     };
-  }, [backendId, level, enabled]);
+  }, [backendId, level, enabled, paused]);
 
   const clear = useCallback(() => {
     bufferRef.current = [];

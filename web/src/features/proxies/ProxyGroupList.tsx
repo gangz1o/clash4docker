@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { ProxyGroupCard } from '@/features/proxies/ProxyGroupCard';
+import { buildBuiltinGlobalSummary } from '@/features/proxies/groupMeta';
 import type { GroupColumns } from '@/features/proxies/proxyTestOpts';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
@@ -88,8 +89,17 @@ export function ProxyGroupList({
 
   const useTwoCols = columns === 2 && isWide && visibleEntries.length > 1;
 
+  const globalGroupNode = useMemo(
+    () => (canEdit && !editableGroupMap.GLOBAL ? groups.find((g) => g.name === 'GLOBAL') : undefined),
+    [canEdit, editableGroupMap.GLOBAL, groups],
+  );
+  const builtinGlobalSummary = useMemo(
+    () => (globalGroupNode ? buildBuiltinGlobalSummary(globalGroupNode) : undefined),
+    [globalGroupNode],
+  );
+
   const renderCard = ({ group, idx }: { group: ProxyNode; idx: number }) => {
-    const gMeta = editableGroupMap[group.name];
+    const gMeta = editableGroupMap[group.name] ?? (group.name === 'GLOBAL' ? builtinGlobalSummary : undefined);
     return (
       <ProxyGroupCard
         key={group.name}

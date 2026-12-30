@@ -71,12 +71,12 @@ export function InstalledPluginsPanel({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-quiet px-0.5">
-        <span>
+      <div className="flex items-center justify-between gap-2 flex-nowrap text-xs text-quiet px-0.5">
+        <span className="truncate min-w-0 tabular">
           {items.length} 个插件 · {items.filter((p) => p.enabled).length} 已启用
           {updateCount > 0 ? ` · ${updateCount} 可更新` : ''}
         </span>
-        <Button size="xs" variant="secondary" onClick={onCheckUpdates} disabled={loading}>
+        <Button size="xs" variant="secondary" className="shrink-0" onClick={onCheckUpdates} disabled={loading}>
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           检查更新
         </Button>

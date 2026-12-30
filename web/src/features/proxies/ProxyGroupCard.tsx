@@ -1,15 +1,17 @@
-import { ChevronDown, ChevronRight, Crosshair, Gauge, Pencil } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
-import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
+import { ProxyGroupHeader } from '@/features/proxies/ProxyGroupHeader';
 import { ProxyNodeTile } from '@/features/proxies/ProxyNodeTile';
-import { protocolLabel, resolveProxyChain, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
+import { resolveChainDelay, resolveSelectedChainStatus } from '@/features/proxies/proxyDelay';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { resolveProxyChain, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
 
-const INITIAL_BATCH = 80;
+const INITIAL_BATCH_DESKTOP = 80;
+const INITIAL_BATCH_MOBILE = 40;
+const MD_UP_QUERY = '(min-width: 768px)';
 
 interface ProxyGroupCardProps {
   group: ProxyNode;
@@ -56,8 +58,12 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   onEditGroup,
   onEditNode,
 }: ProxyGroupCardProps) {
+  const isDesktop = useMediaQuery(MD_UP_QUERY, true);
+  const initialBatch = isDesktop ? INITIAL_BATCH_DESKTOP : INITIAL_BATCH_MOBILE;
+  const initialBatchRef = useRef(initialBatch);
+  initialBatchRef.current = initialBatch;
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const [visibleLimit, setVisibleLimit] = useState(INITIAL_BATCH);
+  const [visibleLimit, setVisibleLimit] = useState(initialBatch);
   const [locatedNode, setLocatedNode] = useState('');
   const [pendingLocate, setPendingLocate] = useState(false);
 
@@ -65,8 +71,13 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   const trimmedSearch = search.trim().toLowerCase();
 
   useEffect(() => {
-    setVisibleLimit(INITIAL_BATCH);
+    setVisibleLimit(initialBatchRef.current);
   }, [trimmedSearch, hideTimeout]);
+
+  useEffect(() => {
+    // Never shrink a user-expanded list across 768px viewport flips.
+    setVisibleLimit((prev) => Math.max(prev, initialBatch));
+  }, [initialBatch]);
 
   const sorted = useMemo(() => {
     const raw = group.all ?? [];
@@ -114,6 +125,7 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   const chainSummary =
     chain.length > 1 ? chain.slice(1).map(stripLeadingDecorEmoji).join(' → ') : '';
   const chainFull = chain.length > 1 ? chain.slice(1).join(' → ') : group.now ?? '';
+  const selectedStatus = resolveSelectedChainStatus(chain, allProxies, delays);
   const visibleNodes = sorted.slice(0, visibleLimit);
   const remainingCount = sorted.length - visibleNodes.length;
 
@@ -126,71 +138,25 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   };
 
   return (
-    <Card className={`proxy-group-card p-3.5 sm:p-4 ${isGlobalActive ? 'ring-2 ring-st-ai-dot/30' : ''}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            onClick={() => onToggleExpand(group.name)}
-            aria-label={expanded ? `收起 ${groupLabel}` : `展开 ${groupLabel}`}
-            aria-expanded={expanded}
-            className="h-6 w-6 shrink-0"
-          >
-            {expanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-          </Button>
-          <div className="shrink-0">
-            <ProxyAvatar name={group.name} nodeType={group.type} size="sm" interactive />
-          </div>
-          <button
-            type="button"
-            onClick={() => onToggleExpand(group.name)}
-            className="flex items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer text-left min-w-0 flex-1 flex-wrap"
-          >
-            <span className="text-md font-semibold tracking-[-0.015em] text-ink truncate max-w-full mr-0.5">
-              {groupLabel}
-            </span>
-            <Badge variant="tag" size="xs" tone="mute">{protocolLabel(group.type)}</Badge>
-            <Badge variant="tag" size="xs" tone="mute">{sorted.length}</Badge>
-            {isGlobalActive ? <Badge variant="pill" size="xs" tone="ai" dot>全局生效</Badge> : null}
-            {chainSummary ? (
-              <Badge variant="pill" size="sm" tone="ok" dot tooltip={chainFull} className={compact ? 'max-w-[140px] sm:max-w-[200px]' : 'max-w-[180px] sm:max-w-[300px]'}>
-                <span className="truncate">{chainSummary}</span>
-              </Badge>
-            ) : null}
-            {customized ? <Badge variant="tag" size="xs" tone="ai">自定义</Badge> : null}
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5 ml-auto shrink-0">
-          {group.now ? (
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              tooltip="定位选中节点"
-              aria-label="定位选中节点"
-              onClick={handleLocateSelected}
-            >
-              <Crosshair className="w-3.5 h-3.5" />
-            </Button>
-          ) : null}
-          {editableGroup && onEditGroup ? (
-            <Button size="sm" variant="ghost" onClick={() => onEditGroup(editableGroup)}>
-              <Pencil className="w-3.5 h-3.5" />
-              编辑
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={testingGroup}
-            onClick={() => onTestGroup(group.name)}
-          >
-            <Gauge className={`w-3.5 h-3.5 ${testingGroup ? 'animate-spin' : ''}`} />
-            {testingGroup ? '测速中...' : '测速'}
-          </Button>
-        </div>
-      </div>
+    <Card className={`proxy-group-card p-3 sm:p-4 ${isGlobalActive ? 'ring-2 ring-st-ai-dot/30' : ''}`}>
+      <ProxyGroupHeader
+        group={group}
+        groupLabel={groupLabel}
+        count={sorted.length}
+        chainSummary={chainSummary}
+        chainFull={chainFull}
+        selectedStatus={selectedStatus}
+        isGlobalActive={isGlobalActive}
+        customized={customized}
+        compact={compact}
+        expanded={expanded}
+        testingGroup={testingGroup}
+        editableGroup={editableGroup}
+        onToggleExpand={() => onToggleExpand(group.name)}
+        onLocateSelected={handleLocateSelected}
+        onTestGroup={() => onTestGroup(group.name)}
+        onEditGroup={onEditGroup}
+      />
 
       {expanded ? (
         <div className="@container">
@@ -203,38 +169,42 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
             {visibleNodes.map((nodeName) => {
               const editableItem = editableProxyMap[nodeName];
               const subNode = allProxies[nodeName];
-              const subChain = subNode?.now ? resolveProxyChain(nodeName, allProxies) : [];
-              const resolvedLeaf = subChain.length > 1 ? subChain[subChain.length - 1] : undefined;
+              const subChain = subNode?.now ? resolveProxyChain(nodeName, allProxies) : undefined;
+              const resolvedLeaf =
+                subChain && subChain.length > 1 ? subChain[subChain.length - 1] : undefined;
+              const tileDelay =
+                delays[nodeName] !== undefined
+                  ? delays[nodeName]
+                  : subChain && subChain.length > 1
+                    ? resolveChainDelay(subChain, allProxies, delays)
+                    : undefined;
               return (
                 <ProxyNodeTile
                   key={nodeName}
+                  groupName={group.name}
                   name={nodeName}
                   node={subNode}
                   selected={group.now === nodeName}
                   selectable={selectable}
-                  delay={delays[nodeName]}
+                  delay={tileDelay}
                   testing={Boolean(testingNodes[nodeName])}
                   groupTesting={testingGroup}
-                  customized={editableItem?.customized}
+                  editableItem={editableItem}
                   resolvedLeaf={resolvedLeaf}
                   highlighted={locatedNode === nodeName}
-                  onSelect={() => onSelectNode(group.name, nodeName)}
-                  onTestDelay={() => onTestNode(nodeName)}
-                  onEdit={editableItem && onEditNode ? () => onEditNode(editableItem) : undefined}
+                  onSelect={onSelectNode}
+                  onTestDelay={onTestNode}
+                  onEdit={onEditNode}
                 />
               );
             })}
           </div>
           {remainingCount > 0 ? (
-            <div className="mt-3 flex items-center justify-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => setVisibleLimit((n) => n + INITIAL_BATCH)}
-              >
+            <div className="mt-3 flex items-center justify-center gap-2 flex-nowrap">
+              <Button size="sm" variant="secondary" className="shrink-0 whitespace-nowrap" onClick={() => setVisibleLimit((n) => n + initialBatch)}>
                 更多（{remainingCount}）
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => setVisibleLimit(sorted.length)}>
+              <Button size="sm" variant="ghost" className="shrink-0 whitespace-nowrap" onClick={() => setVisibleLimit(sorted.length)}>
                 展开全部
               </Button>
             </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { glashApi } from '@/api/glash';
 import { extractPermissionUpgradeError, pluginsApi } from '@/api/plugins';
 import { useToast } from '@/context/ToastContext';
+import { usePersistedSearch } from '@/hooks/usePersistedState';
 import type {
   InstalledPlugin,
   MarketBrowseResult,
@@ -37,7 +38,7 @@ export function usePluginsData() {
   const [loadingMarket, setLoadingMarket] = useState(true);
   const [loadingInstalled, setLoadingInstalled] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = usePersistedSearch('glash-search-plugins');
   const [label, setLabel] = useState('all');
   const [repoFilter, setRepoFilter] = useState('all');
   const [sortBy, setSortBy] = useState<PluginSortBy>('downloads');

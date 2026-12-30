@@ -17,7 +17,7 @@ const (
 	compileTimeout = 5 * time.Second
 	viewTimeout    = 5 * time.Second
 	notifyTimeout  = 15 * time.Second
-	taskTimeout    = 90 * time.Second
+	taskTimeout    = 180 * time.Second
 )
 
 var errPluginTimeout = errors.New("plugin execution timeout")
@@ -52,6 +52,13 @@ func (r *Runtime) lockPlugin(id string) func() {
 	r.mu.Unlock()
 	pm.Lock()
 	return pm.Unlock
+}
+
+// DeletePluginLock releases the per-plugin execution mutex after uninstall so pluginLocks never grows unboundedly.
+func (r *Runtime) DeletePluginLock(id string) {
+	r.mu.Lock()
+	delete(r.pluginLocks, id)
+	r.mu.Unlock()
 }
 
 func (r *Runtime) acquireGlobal(ctx context.Context) error {

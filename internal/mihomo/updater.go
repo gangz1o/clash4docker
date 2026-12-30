@@ -55,7 +55,7 @@ type ReleaseInfo struct {
 	TagName     string    `json:"tagName"`
 	HTMLURL     string    `json:"htmlUrl"`
 	Body        string    `json:"body,omitempty"`
-	PublishedAt time.Time `json:"publishedAt,omitempty"`
+	PublishedAt time.Time `json:"publishedAt,omitzero"`
 	AssetName   string    `json:"assetName,omitempty"`
 	DownloadURL string    `json:"downloadUrl,omitempty"`
 	AssetSize   int64     `json:"assetSize,omitempty"`

@@ -33,6 +33,9 @@ import { protocolLabel, resolveProxyVisual } from '@/lib/proxyMatcher';
 
 type AvatarSize = 'xs' | 'sm' | 'md' | 'lg';
 
+// Module-level cache of missing/failed flag URLs so remounts skip redundant network requests.
+const failedFlagUrls = new Set<string>();
+
 const SIZE_MAP: Record<AvatarSize, { box: string; icon: string; emoji: string; radius: string }> = {
   xs: { box: 'w-4 h-4', icon: 'w-2.5 h-2.5', emoji: 'text-2xs', radius: 'rounded-full' },
   sm: { box: 'w-5 h-5', icon: 'w-3 h-3', emoji: 'text-sm', radius: 'rounded-xs' },
@@ -90,6 +93,12 @@ export function ProxyAvatar({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const dims = SIZE_MAP[size];
 
+  const markFailed = (src: string) => {
+    failedFlagUrls.add(src);
+    setFailedSrc(src);
+  };
+  const canTrySrc = (src: string) => failedSrc !== src && !failedFlagUrls.has(src);
+
   const customRaw = ignoreCustom ? undefined : overrideIcon ?? icons[name];
   const custom = parseCustomIcon(customRaw);
 
@@ -97,18 +106,18 @@ export function ProxyAvatar({
     if (custom) {
       if (custom.kind === 'flag') {
         const src = `./flags/${custom.code}.svg`;
-        if (failedSrc !== src) {
+        if (canTrySrc(src)) {
           return (
             <span className={`flag-avatar ${dims.box} rounded-full overflow-hidden shrink-0 inline-flex items-center justify-center`}>
-              <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} className="w-full h-full object-cover block" />
+              <img src={src} alt="" loading="lazy" decoding="async" onError={() => markFailed(src)} className="w-full h-full object-cover block" />
             </span>
           );
         }
       }
-      if (custom.kind === 'url' && failedSrc !== custom.url) {
+      if (custom.kind === 'url' && canTrySrc(custom.url)) {
         return (
           <span className={`flag-avatar ${dims.box} rounded-full overflow-hidden shrink-0 inline-flex items-center justify-center`}>
-            <img src={custom.url} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(custom.url)} className="w-full h-full object-cover block" />
+            <img src={custom.url} alt="" loading="lazy" decoding="async" onError={() => markFailed(custom.url)} className="w-full h-full object-cover block" />
           </span>
         );
       }
@@ -132,10 +141,10 @@ export function ProxyAvatar({
     const visual = resolveProxyVisual(name, nodeType);
     if (visual.kind === 'flag') {
       const src = `./flags/${visual.code}.svg`;
-      if (failedSrc !== src) {
+      if (canTrySrc(src)) {
         return (
           <span className={`flag-avatar ${dims.box} rounded-full overflow-hidden shrink-0 inline-flex items-center justify-center`}>
-            <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailedSrc(src)} className="w-full h-full object-cover block" />
+            <img src={src} alt="" loading="lazy" decoding="async" onError={() => markFailed(src)} className="w-full h-full object-cover block" />
           </span>
         );
       }

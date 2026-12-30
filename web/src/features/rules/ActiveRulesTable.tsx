@@ -1,54 +1,53 @@
-import { ChevronRight, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { mihomoApi } from '@/api/mihomo';
-import { Badge } from '@/components/ui/Badge';
+import { RefreshCw } from 'lucide-react';
+import { useMemo, useState, type MutableRefObject } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { SearchInput } from '@/components/ui/Field';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { useAppSession } from '@/context/AppSessionContext';
-import { useToast } from '@/context/ToastContext';
+import { ActiveRulesDesktopTable } from '@/features/rules/ActiveRulesDesktopTable';
 import { ActiveRulesMobileList } from '@/features/rules/ActiveRulesMobileList';
 import { RuleProviderDrawer } from '@/features/rules/RuleProviderDrawer';
 import { RuleProvidersCard } from '@/features/rules/RuleProvidersCard';
-import { policyTone } from '@/features/rules/RuleProviderSearchResults';
-import type { RuleEntry, RuleProvider } from '@/types/mihomo';
+import { useActiveRulesData, type ActiveRulesCache } from '@/features/rules/useActiveRulesData';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import type { RuleProvider } from '@/types/mihomo';
 
-const INITIAL_RULES_LIMIT = 200;
+export type { ActiveRulesCache };
 
-export function ActiveRulesTable() {
+const DESKTOP_RULES_LIMIT = 200;
+const MOBILE_RULES_LIMIT = 60;
+const DESKTOP_PAGE_STEP = 300;
+const MOBILE_PAGE_STEP = 100;
+
+interface ActiveRulesTableProps {
+  cacheRef?: MutableRefObject<ActiveRulesCache | null>;
+}
+
+export function ActiveRulesTable({ cacheRef }: ActiveRulesTableProps) {
   const { activeBackendId } = useAppSession();
-  const { push } = useToast();
-  const [rules, setRules] = useState<RuleEntry[]>([]);
-  const [providers, setProviders] = useState<RuleProvider[]>([]);
-  const [query, setQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(INITIAL_RULES_LIMIT);
-  const [loading, setLoading] = useState(true);
-  const [busyProvider, setBusyProvider] = useState('');
-  const [updatingAll, setUpdatingAll] = useState(false);
-  const [updateProgress, setUpdateProgress] = useState<{ done: number; total: number } | null>(null);
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
+  const initialLimit = isDesktop ? DESKTOP_RULES_LIMIT : MOBILE_RULES_LIMIT;
+  const pageStep = isDesktop ? DESKTOP_PAGE_STEP : MOBILE_PAGE_STEP;
+
+  const {
+    rules,
+    providers,
+    query,
+    setQuery,
+    visibleLimit,
+    setVisibleLimit,
+    loading,
+    busyProvider,
+    updatingAll,
+    updateProgress,
+    load,
+    updateProvider,
+    updateAllProviders,
+  } = useActiveRulesData(activeBackendId, initialLimit, cacheRef);
+
   const [inspectedName, setInspectedName] = useState<string | null>(null);
   const [drawerQuery, setDrawerQuery] = useState('');
-
   const isLocalBackend = !activeBackendId || activeBackendId === 'local';
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [rulesRes, provRes] = await Promise.all([
-        mihomoApi.getRules(activeBackendId),
-        mihomoApi.getRuleProviders(activeBackendId).catch(() => ({ providers: {} })),
-      ]);
-      setRules(rulesRes.rules ?? []);
-      setProviders(Object.values(provRes.providers ?? {}).sort((a, b) => a.name.localeCompare(b.name)));
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '加载规则失败');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeBackendId, push]);
-
-  useEffect(() => { void load(); }, [load]);
 
   const providerMap = useMemo(() => {
     const map = new Map<string, RuleProvider>();
@@ -72,7 +71,10 @@ export function ActiveRulesTable() {
     const q = query.trim().toLowerCase();
     if (!q) return rules;
     return rules.filter(
-      (r) => r.type.toLowerCase().includes(q) || r.payload.toLowerCase().includes(q) || r.proxy.toLowerCase().includes(q),
+      (r) =>
+        r.type.toLowerCase().includes(q) ||
+        r.payload.toLowerCase().includes(q) ||
+        r.proxy.toLowerCase().includes(q),
     );
   }, [rules, query]);
 
@@ -82,50 +84,6 @@ export function ActiveRulesTable() {
   const handleOpenProvider = (provider: RuleProvider, initialQ = '') => {
     setDrawerQuery(initialQ);
     setInspectedName(provider.name);
-  };
-
-  const handleUpdateProvider = async (name: string) => {
-    setBusyProvider(name);
-    try {
-      await mihomoApi.updateRuleProvider(activeBackendId, name);
-      await load();
-      push('ok', `规则集「${name}」已刷新`);
-    } catch (err) {
-      push('err', err instanceof Error ? err.message : '刷新失败');
-    } finally {
-      setBusyProvider('');
-    }
-  };
-
-  const handleUpdateAllProviders = async () => {
-    if (providers.length === 0 || updatingAll) return;
-    setUpdatingAll(true);
-    const total = providers.length;
-    setUpdateProgress({ done: 0, total });
-    let okCount = 0;
-    let failCount = 0;
-    let cursor = 0;
-    try {
-      const worker = async () => {
-        while (cursor < total) {
-          const item = providers[cursor++];
-          try {
-            await mihomoApi.updateRuleProvider(activeBackendId, item.name);
-            okCount += 1;
-          } catch {
-            failCount += 1;
-          } finally {
-            setUpdateProgress({ done: okCount + failCount, total });
-          }
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(4, total) }, worker));
-      await load();
-      push(failCount === 0 ? 'ok' : 'warn', failCount === 0 ? `全部 ${okCount} 个规则集已刷新` : `已刷新 ${okCount} 个规则集，${failCount} 个刷新失败`);
-    } finally {
-      setUpdatingAll(false);
-      setUpdateProgress(null);
-    }
   };
 
   return (
@@ -139,77 +97,57 @@ export function ActiveRulesTable() {
           updatingAll={updatingAll}
           updateProgress={updateProgress}
           onInspect={handleOpenProvider}
-          onUpdateProvider={handleUpdateProvider}
-          onUpdateAll={handleUpdateAllProviders}
+          onUpdateProvider={updateProvider}
+          onUpdateAll={updateAllProviders}
         />
       ) : null}
 
       <Card className="p-0 overflow-hidden">
         <div className="px-4 pt-4 pb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-base font-medium text-ink tabular">
-            生效规则（
-            {query.trim() ? `${matchedRules.length} / ${rules.length}` : rules.length}
+          <div className="text-base font-medium text-ink tabular whitespace-nowrap">
+            生效规则（{query.trim() ? `${matchedRules.length} / ${rules.length}` : rules.length}
             {matchedRules.length > visibleRules.length ? ` · 前 ${visibleRules.length} 条` : ''}）
           </div>
-          <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-2 flex-nowrap w-full sm:w-auto">
             <SearchInput
               compact
               aria-label="筛选规则"
               value={query}
-              onValueChange={(next) => { setQuery(next); setVisibleLimit(INITIAL_RULES_LIMIT); }}
+              onValueChange={(next) => {
+                setQuery(next);
+                setVisibleLimit(initialLimit);
+              }}
               placeholder="筛选类型 / 域名 / 策略..."
-              wrapperClassName="flex-1 sm:flex-none sm:w-60"
+              wrapperClassName="flex-1 min-w-0 sm:flex-none sm:w-60"
             />
-            <Button size="icon-sm" tooltip="刷新规则" aria-label="刷新规则" onClick={() => void load()} disabled={loading}>
+            <Button
+              size="icon-sm"
+              className="shrink-0"
+              tooltip="刷新规则"
+              aria-label="刷新规则"
+              onClick={() => void load()}
+              disabled={loading}
+            >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
           </div>
         </div>
-        <ActiveRulesMobileList
-          rules={visibleRules}
-          providerMap={providerMap}
-          onInspectProvider={(p) => handleOpenProvider(p)}
-        />
-        <Table wrapperClassName="hidden md:block">
-          <TableHeader>
-            <TableRow>
-              <TableHead>类型</TableHead>
-              <TableHead>匹配内容</TableHead>
-              <TableHead>出站策略</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visibleRules.map((rule, idx) => {
-              const linkedProvider =
-                rule.type.toLowerCase() === 'ruleset' || rule.type.toLowerCase() === 'rule-set'
-                  ? providerMap.get(rule.payload)
-                  : undefined;
-              return (
-                <TableRow key={`${rule.type}-${rule.payload}-${idx}`}>
-                  <TableCell><Badge variant="tag" size="xs" tone={linkedProvider ? 'info' : 'mute'}>{rule.type}</Badge></TableCell>
-                  <TableCell className="mono text-sm">
-                    {linkedProvider ? (
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        onClick={() => handleOpenProvider(linkedProvider)}
-                        className="h-auto px-1.5 py-0.5 mono text-sm text-brand-ink hover:text-brand-ink"
-                      >
-                        <span>{rule.payload}</span>
-                        <span className="text-2xs text-quiet tabular">({linkedProvider.ruleCount.toLocaleString()} 条)</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </Button>
-                    ) : rule.payload || '-'}
-                  </TableCell>
-                  <TableCell><Badge tone={policyTone(rule.proxy)}>{rule.proxy}</Badge></TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
+        {!isDesktop ? (
+          <ActiveRulesMobileList
+            rules={visibleRules}
+            providerMap={providerMap}
+            onInspectProvider={(p) => handleOpenProvider(p)}
+          />
+        ) : (
+          <ActiveRulesDesktopTable
+            rules={visibleRules}
+            providerMap={providerMap}
+            onInspectProvider={(p) => handleOpenProvider(p)}
+          />
+        )}
         {matchedRules.length > visibleRules.length ? (
           <div className="px-4 py-3 flex justify-center">
-            <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + 300)}>
+            <Button size="sm" variant="secondary" onClick={() => setVisibleLimit((n) => n + pageStep)}>
               加载更多（剩余 {(matchedRules.length - visibleRules.length).toLocaleString()} 条）
             </Button>
           </div>
@@ -223,7 +161,7 @@ export function ActiveRulesTable() {
         isLocalBackend={isLocalBackend}
         updating={Boolean(inspectedProvider && busyProvider === inspectedProvider.name)}
         onClose={() => setInspectedName(null)}
-        onRefreshProvider={handleUpdateProvider}
+        onRefreshProvider={updateProvider}
       />
     </div>
   );

@@ -409,3 +409,92 @@ func TestManagerMarketInstallUpgradeAndStats(t *testing.T) {
 		t.Fatalf("expected empty installed list after uninstall, got %d", len(installedList))
 	}
 }
+
+func TestInstalledPluginOmitsZeroLastRunAtInJSON(t *testing.T) {
+	now := time.Now().UTC()
+	inst := InstalledPlugin{
+		ID:          "adguard-adblock",
+		InstalledAt: now,
+		UpdatedAt:   now,
+	}
+	raw, err := json.Marshal(inst)
+	if err != nil {
+		t.Fatalf("marshal failed: %v", err)
+	}
+	if strings.Contains(string(raw), "lastRunAt") || strings.Contains(string(raw), "0001-01-01") {
+		t.Fatalf("expected zero LastRunAt omitted from JSON, got: %s", string(raw))
+	}
+}
+
+func TestDoPluginProxyHTTPDisablesKeepAliveReuse(t *testing.T) {
+	// Verify two sequential requestThroughNode calls through the same probe proxy URL
+	// open distinct proxy connections (never reusing an idle keep-alive socket from a prior node).
+	var mu sync.Mutex
+	remoteAddrs := map[string]int{}
+	curNode := ""
+
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		remoteAddrs[r.RemoteAddr]++
+		node := curNode
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("node=" + node))
+	}))
+	defer proxySrv.Close()
+
+	bridge := &isolatedProxyMockBridge{
+		proxyURL: proxySrv.URL,
+		onSelect: func(node string) {
+			mu.Lock()
+			curNode = node
+			mu.Unlock()
+		},
+	}
+	rt := NewRuntime(NewStore(t.TempDir(), false), bridge)
+	rt.allowPrivateHTTPForTest = true
+
+	inst := InstalledPlugin{
+		ID:      "probe-iso",
+		Enabled: true,
+		Manifest: Manifest{
+			ID: "probe-iso", Name: "Probe", Version: "1.0.0", Author: "a",
+			Capabilities: []string{CapAction},
+			Permissions:  []string{PermProxyHTTP},
+		},
+		GrantedPermissions: []string{PermProxyHTTP},
+	}
+	script := `
+function onAction(id, payload, ctx) {
+  var a = ctx.http.requestThroughNode('NODE-A', { url: 'http://example.com/a' });
+  var b = ctx.http.requestThroughNode('NODE-B', { url: 'http://example.com/b' });
+  return { message: a.body + '|' + b.body };
+}
+`
+	res, _, err := rt.RunAction(context.Background(), inst, script, "run", nil)
+	if err != nil {
+		t.Fatalf("RunAction failed: %v", err)
+	}
+	if res.Message != "node=NODE-A|node=NODE-B" {
+		t.Fatalf("unexpected probe response: %q", res.Message)
+	}
+	mu.Lock()
+	distinctConns := len(remoteAddrs)
+	mu.Unlock()
+	if distinctConns < 2 {
+		t.Fatalf("expected >=2 distinct TCP connections for isolated per-node probes, got %d (%v)", distinctConns, remoteAddrs)
+	}
+}
+
+type isolatedProxyMockBridge struct {
+	mockBridge
+	proxyURL string
+	onSelect func(node string)
+}
+
+func (b *isolatedProxyMockBridge) WithIsolatedNodeProxy(_ context.Context, nodeName string, fn func(proxyURL string) error) error {
+	if b.onSelect != nil {
+		b.onSelect(nodeName)
+	}
+	return fn(b.proxyURL)
+}

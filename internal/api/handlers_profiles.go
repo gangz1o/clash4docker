@@ -19,7 +19,7 @@ func (s *Server) handleProfilesRoot(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var req struct {
 			Profile  config.Profile `json:"profile"`
-			RawYAML  string         `json:"rawYaml"`
+			RawYAML  *string        `json:"rawYaml"`
 			Activate bool           `json:"activate"`
 		}
 		if err := decodeJSON(r, &req); err != nil {
@@ -57,7 +57,7 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 		case http.MethodPut:
 			var req struct {
 				Profile  config.Profile `json:"profile"`
-				RawYAML  string         `json:"rawYaml"`
+				RawYAML  *string        `json:"rawYaml"`
 				Activate bool           `json:"activate"`
 			}
 			if err := decodeJSON(r, &req); err != nil {
@@ -84,7 +84,7 @@ func (s *Server) handleProfileItem(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		raw, err := s.svc.Store().ReadProfileContent(id)
+		raw, err := s.svc.ReadProfileContent(id)
 		if err != nil {
 			writeJSONError(w, http.StatusNotFound, "未找到配置文件内容")
 			return

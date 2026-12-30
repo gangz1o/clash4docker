@@ -86,14 +86,14 @@ export function McpCapabilitiesCard({
 
       {info ? (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={info.enabled ? 'ok' : 'mute'} dot>
+          <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
+            <Badge tone={info.enabled ? 'ok' : 'mute'} dot className="whitespace-nowrap shrink-0">
               {info.enabled ? '已就绪' : '未启用'}
             </Badge>
-            <Badge tone="info">工具 {info.toolCount}</Badge>
-            <Badge tone="ai">模板 {info.promptCount}</Badge>
-            <Badge tone="mute">资源 {info.resourceCount}</Badge>
-            <Badge tone="mute">会话 {info.activeSessions}</Badge>
+            <Badge tone="info" className="whitespace-nowrap shrink-0">工具 {info.toolCount}</Badge>
+            <Badge tone="ai" className="whitespace-nowrap shrink-0">模板 {info.promptCount}</Badge>
+            <Badge tone="mute" className="whitespace-nowrap shrink-0">资源 {info.resourceCount}</Badge>
+            <Badge tone="mute" className="whitespace-nowrap shrink-0">会话 {info.activeSessions}</Badge>
           </div>
 
           <Collapsible open={toolsOpen} onOpenChange={setToolsOpen}>

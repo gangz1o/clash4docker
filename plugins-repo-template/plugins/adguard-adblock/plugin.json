@@ -7,12 +7,13 @@
   "author": "gangz1o",
   "authorUrl": "https://github.com/gangz1o",
   "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/adguard-adblock",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minGlashVersion": "3.2.0",
   "labels": ["去广告", "AdGuard", "分流", "隐私"],
   "capabilities": ["compile"],
   "permissions": [],
   "history": {
+    "1.2.0": "修复精简/标准规则源（切换至真实 8,480 条 Adblock Lite .mrs 与 AWAvenue .mrs、Privacy_Domain 完整库），并置顶 DNS 0ms 拦截策略优先级避免被 GFW/CN 策略短路",
     "1.1.0": "新增 DNS 层 0ms 极速拦截 (rcode://success)，带防断网安全护栏（仅在有效 DNS 启用时生效，且白名单自动双层放行）",
     "1.0.0": "首发：支持 AdGuard DNS Filter (.mrs) + 秋风 AWAvenue 三档去广告、白/黑名单及可选 AdGuard Home 上游 DNS 联动"
   },

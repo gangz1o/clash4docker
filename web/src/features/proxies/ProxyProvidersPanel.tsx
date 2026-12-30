@@ -68,17 +68,18 @@ export function ProxyProvidersPanel({
   };
 
   return (
-    <Card>
+    <Card className="p-3.5 sm:p-5">
       <CardHeader
         title={`节点集合（${providers.length}）`}
         actions={
           <Button
             size="sm"
             variant="secondary"
+            className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5"
             disabled={updatingAll || Boolean(busyName)}
             onClick={() => void handleUpdateAll()}
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${updatingAll ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${updatingAll ? 'animate-spin' : ''}`} />
             {updatingAll ? '刷新中...' : '全部刷新'}
           </Button>
         }
@@ -97,47 +98,51 @@ export function ProxyProvidersPanel({
             pct >= 90 ? 'var(--st-err-dot)' : pct >= 70 ? 'var(--st-warn-dot)' : 'var(--brand)';
 
           return (
-            <div key={p.name} className="p-3.5 rounded-card bg-well space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-base font-medium text-ink mr-0.5">{p.name}</span>
-                    <Badge variant="tag" size="xs" tone="info">{p.vehicleType}</Badge>
-                    <Badge variant="tag" size="xs" tone="mute">{p.proxies?.length ?? 0} 节点</Badge>
-                    {expireInfo && expireInfo.tone !== 'mute' ? (
-                      <Badge
-                        variant="pill"
-                        size="xs"
-                        dot={expireInfo.tone !== 'ok'}
-                        tone={expireInfo.tone}
-                        tooltip={`到期：${formatUnixDate(info?.Expire)}`}
-                      >
-                        {expireInfo.label}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="text-xs text-quiet mt-0.5 tabular">
-                    更新 {formatRelativeTime(p.updatedAt)}
-                  </div>
-                </div>
+            <div key={p.name} className="p-3 sm:p-3.5 rounded-card bg-well space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-nowrap">
+                <span className="text-sm sm:text-base font-medium text-ink truncate min-w-0">
+                  {p.name}
+                </span>
                 <Button
                   size="sm"
+                  className="h-7 px-2.5 sm:h-8 sm:px-3.5 shrink-0 whitespace-nowrap"
                   disabled={busyName === p.name || updatingAll}
                   onClick={() => void handleUpdate(p.name)}
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${busyName === p.name ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${busyName === p.name ? 'animate-spin' : ''}`} />
                   刷新
                 </Button>
+              </div>
+              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+                <Badge variant="tag" size="xs" tone="info" className="shrink-0 whitespace-nowrap">{p.vehicleType}</Badge>
+                <Badge variant="tag" size="xs" tone="mute" className="shrink-0 whitespace-nowrap">{p.proxies?.length ?? 0} 节点</Badge>
+                {expireInfo && expireInfo.tone !== 'mute' ? (
+                  <Badge
+                    variant="pill"
+                    size="xs"
+                    dot={expireInfo.tone !== 'ok'}
+                    tone={expireInfo.tone}
+                    tooltip={`到期：${formatUnixDate(info?.Expire)}`}
+                    className="shrink-0 whitespace-nowrap"
+                  >
+                    {expireInfo.label}
+                  </Badge>
+                ) : null}
+                <span className="text-xs text-quiet tabular whitespace-nowrap shrink-0 ml-auto">
+                  更新 {formatRelativeTime(p.updatedAt)}
+                </span>
               </div>
 
               {total > 0 ? (
                 <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-2 tabular">
-                    <span>
-                      已用 <strong className="text-ink">{formatBytes(used)}</strong> / {formatBytes(total)} ({pct}%)
-                      <span className="text-quiet ml-2">剩 {formatBytes(remaining)}</span>
-                    </span>
-                    <span className="text-quiet">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2 text-xs text-ink-2 tabular">
+                    <div className="flex items-center gap-x-2 flex-nowrap overflow-x-auto no-scrollbar">
+                      <span className="whitespace-nowrap shrink-0">
+                        已用 <strong className="text-ink">{formatBytes(used)}</strong> / {formatBytes(total)} ({pct}%)
+                      </span>
+                      <span className="text-quiet whitespace-nowrap shrink-0">剩 {formatBytes(remaining)}</span>
+                    </div>
+                    <span className="text-quiet whitespace-nowrap overflow-x-auto no-scrollbar">
                       ↑ {formatBytes(upload)} · ↓ {formatBytes(download)}
                       {info?.Expire ? ` · 到期 ${formatUnixDate(info.Expire)}` : ''}
                     </span>

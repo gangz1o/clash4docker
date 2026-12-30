@@ -38,6 +38,11 @@
   }
 }
 
+html[data-platform="android"] .android-solid-surface {
+  backdrop-filter: none;
+  background: var(--card);
+}
+
 @keyframes glash-shimmer {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }

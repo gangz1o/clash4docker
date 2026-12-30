@@ -1,8 +1,8 @@
 <div align="center">
   <img src="./web/public/icon-512.png" alt="glash Logo" width="88" height="88" />
   <h1>glash</h1>
-  <p><b>AI 时代的下一代一体化 Mihomo 代理控制中心</b></p>
-  <p>纯 Go 极简控制面 · 内置 MCP AI 运维 · 可视化链式代理 · 插件商店 · 3,000+ 规则库一键引入 · 延迟+IP 风控选路</p>
+  <p><b>AI 时代的下一代全平台一体化 Mihomo 代理控制中心</b></p>
+  <p>纯 Go 控制面 · 桌面端（macOS / Win / Linux）+ Android + 路由 / NAS 全平台覆盖 · WebDAV 跨端加密同步 · 回家网关 · MCP AI 运维 · 链式代理 · 插件商店</p>
 
   <p>
     <a href="https://github.com/gangz1o/clash4docker/stargazers"><img src="https://img.shields.io/github/stars/gangz1o/clash4docker?style=flat-square&color=f59e0b" alt="GitHub Stars" /></a>
@@ -10,7 +10,8 @@
     <a href="https://github.com/gangz1o/clash4docker/releases"><img src="https://img.shields.io/github/v/release/gangz1o/clash4docker?style=flat-square&color=10b981" alt="Latest Release" /></a>
     <a href="https://t.me/chat4glash"><img src="https://img.shields.io/badge/Telegram-%40chat4glash-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram Group" /></a>
     <a href="#feature-mcp"><img src="https://img.shields.io/badge/MCP-Streamable%20HTTP-7c3aed?style=flat-square" alt="MCP Ready" /></a>
-    <img src="https://img.shields.io/badge/Arch-amd64%20%7C%20arm64%20%7C%20armv7-475569?style=flat-square" alt="Multi-Arch" />
+    <a href="#clients"><img src="https://img.shields.io/badge/Desktop-macOS%20%7C%20Windows%20%7C%20Linux-0f172a?style=flat-square" alt="Desktop Clients" /></a>
+    <a href="#clients"><img src="https://img.shields.io/badge/Android-APK-3ddc84?style=flat-square&logo=android&logoColor=white" alt="Android Client" /></a>
     <img src="https://img.shields.io/badge/OpenWrt-22.03%2B-00b5e2?style=flat-square" alt="OpenWrt Plugin" />
     <img src="https://img.shields.io/badge/Merlin-Koolcenter-e63946?style=flat-square" alt="Merlin Plugin" />
   </p>
@@ -58,11 +59,35 @@
 
 ## 🔥 为什么选择 glash？
 
-相比传统裸跑 Mihomo、手改 YAML 或强绑定单一系统的路由插件，**glash** 用一个轻量纯 Go 单二进制，把 **AI 运维、链式落地、插件生态、全量规则库与零断网工程底座** 一次打穿：
+相比传统裸跑 Mihomo、手改 YAML 或强绑定单一系统的路由插件，**glash** 用一套轻量纯 Go 底座打通 **电脑桌面端、Android 手机端、NAS/Docker、OpenWrt 与华硕梅林**，把 **WebDAV 跨端同步、一键回家网关、AI 运维、链式落地、插件生态与零断网工程底座** 一次配齐：
+
+<a id="feature-cross-platform"></a>
+
+### 🖥️ 1. 全平台原生客户端 + WebDAV 跨端加密同步
+
+一套控制台贯通路由器、NAS、电脑与手机，所有客户端安装包均**内置对应平台 Mihomo 内核**，装完即用：
+
+- **macOS / Windows / Linux 原生桌面端**（[`desktop/README.md`](./desktop/README.md)）：基于纯 Go 无 CGO 框架构建；macOS 提供 **Apple 正式签名与公证 `.dmg`**（支持 Apple Silicon & Intel）、原生菜单栏实时网速与 Metal 磨砂浮窗；Windows 提供 NSIS 安装包与绿色便携 `.zip`、Mica 毛玻璃托盘浮窗与系统代理自动接管；Linux 提供 `.AppImage` / `.deb` / `.rpm` / `.tar.gz` 与 GTK4 原生窗口。
+- **Android 原生客户端**（[`android/README.md`](./android/README.md)）：内嵌 Go 控制面（`libglashd.so`）+ gVisor IPv4/IPv6 TUN 协议栈 + Mihomo 内核，支持系统下拉快捷磁贴、前台实时速率通知与分应用代理白/黑名单，**切换订阅、改规则或重启内核时 Android 系统 VPN 始终在线不断连**。
+- **WebDAV 跨平台云同步与 E2EE 加密备份**：在 **「设置 → 云端同步」** 一次配置即可在路由器、NAS、电脑和手机间自动同步订阅、规则、链式代理、策略图标与插件，默认隔离各端端口 / TUN / 回家网关；支持端到端加密（E2EE）、冲突检测、历史快照灾备回滚以及**首次引导向导直接从云端一键恢复**。
+
+---
+
+<a id="feature-home-gateway"></a>
+
+### 🏠 2. 内置回家网关 · 随时无感连回家里内网与 NAS
+
+不用再折腾一堆单独的 FRPS / WireGuard / 节点面板！在 **「设置 → 回家网关」** 一站打通多种回家方案：
+
+- **A · 多协议回家入站**：可视化创建 **Snell / Shadowsocks / VLESS-Reality / Hysteria2** 回家入口，支持「仅回内网 / 回家直连 / 走全规则 / 指定策略组」四种路由策略，一键生成二维码或导出 Surge / Shadowrocket / Clash 配置。
+- **B1 · Tailscale / Headscale 零公网穿透**：使用内置 [`docker-compose.home.yml`](./docker-compose.home.yml) 自动识别 Tailscale 状态、展示登录授权链接，并一键开启 **Mihomo 防冲突共存**。
+- **B2 · 轻量反向中继 (`glash-relay`)**：无公网 IP 时由家里 `glashd` 通过 TLS 1.3 主动反向连向你的轻量公网 VPS（支持 TCP 与 Hysteria2/SS UDP 透传），外网 iOS 手机仅开 Surge / Shadowrocket 单 App 即可无感回家，**不抢 iOS VPN 槽位**。
+
+---
 
 <a id="feature-mcp"></a>
 
-### 🤖 1. 原生内置 MCP 服务 · 一句话让 AI 帮你管代理
+### 🤖 3. 原生内置 MCP 服务 · 一句话让 AI 帮你管代理
 
 开启 **「设置 → AI / MCP」** 后自动识别局域网 IP 并生成独立 `glash_mcp_*` 令牌，一键复制 Prompt 即可接入 **Claude Code / Cursor / Antigravity / WorkBuddy / OpenClaw / Cherry Studio**（原生 Streamable HTTP，自动兼容 `mcp-remote`）。
 
@@ -75,7 +100,7 @@
 
 ---
 
-### ⛓️ 2. 可视化链式代理 · 机场中转 + 住宅家宽一键落地
+### ⛓️ 4. 可视化链式代理 · 机场中转 + 住宅家宽一键落地
 
 告别手写易错的 `dialer-proxy` YAML！在 **「代理节点 → 链式代理」** 中可视化编排多跳路径，专治 ChatGPT / Claude / Gemini / TikTok 降智与人机验证。
 
@@ -88,7 +113,7 @@
 
 ---
 
-### 🧩 3. 插件商店 & 社区插件联盟
+### 🧩 5. 插件商店 & 社区插件联盟
 
 内置官方与社区 <a href="https://github.com/gangz1o/glash-plugins"><b>glash-plugins</b></a> 插件生态，支持一键安装、在线升级、可视化表单配置与 Goja 沙箱隔离运行。
 
@@ -101,7 +126,7 @@
 
 ---
 
-### 📚 4. 一键添加远程规则集（3,000+ 开源规则库）& 穿透排障
+### 📚 6. 一键添加远程规则集（3,000+ 开源规则库）& 穿透排障
 
 不用再到处找 Raw 链接手粘 `rule-providers`！在 **「规则与覆写 → 规则库」** 直接检索并一键引入。
 
@@ -114,10 +139,10 @@
 
 ---
 
-### 🛡️ 5. 独家「延迟 + IP 风控」智能选路 & 全平台零断网底座
+### 🛡️ 7. 独家「延迟 + IP 风控」智能选路 & 全平台零断网底座
 
-- **隔离通道无感选路**：不止看延迟，更用隔离探测端口评估出口 IP 纯净度（原生住宅 vs 高风控机房 IP），支持同 IP 去重、滞回防抖与高风控自动熔断。
-- **全平台一套代码**：覆盖 **Docker / NAS、原生 Linux、OpenWrt（`.ipk/.apk` 官方签名源）与华硕梅林（免 U 盘内存盘模式）**；支持 **Official + Smart (LightGBM)** 双内核、**多机场本地融合**、**`mihomo -t` 预检 + 10 份快照回滚**、**免 `docker.sock` 面板内热更新**与 5 通道告警。
+- **多源纯净度风控 + 隔离无感选路**：不止看延迟，更通过隔离探测通道与多源纯净度级联（`ippure.com` → `proxycheck.io` → `ipquery.io` → `ip-api.com` + `ping0.cc`）精准识别住宅 ISP 与机房/高风控 IP，支持同 IP 去重、滞回防抖与高风控自动熔断；策略组卡片实时展示选中链路延时并支持自定义编辑 `GLOBAL` 全局策略组。
+- **全平台一套代码**：覆盖 **macOS / Windows / Linux 桌面端、Android、Docker / NAS、原生 Linux、OpenWrt（`.ipk/.apk` 官方签名源）与华硕梅林（免 U 盘内存盘模式）**；支持 **Official + Smart (LightGBM)** 双内核、**多机场本地融合**、**`mihomo -t` 预检 + 10 份快照回滚**、**免 `docker.sock` 面板内热更新**、低内存自适配与 5 通道告警。
 
 <p align="center">
   <img src="./docs/assets/screenshots/feature-autoswitch.png" alt="glash 延迟与 IP 风控智能选路评分榜" width="100%" />
@@ -128,14 +153,15 @@
 
 | 能力维度 | 裸跑 Mihomo | OpenClash | ShellCrash | **glash** |
 | :--- | :---: | :---: | :---: | :---: |
+| 桌面端（macOS / Win / Linux）+ Android 客户端 | ❌ | ❌ | ❌ | ✅ **内置内核开箱即用 + Apple 公证 + Android 无断连 VPN** |
+| WebDAV 跨平台云同步 & 端到端加密备份 | ❌ | ❌ | ❌ | ✅ **多端三向同步 + 冲突检测 + 端口/TUN 自动隔离** |
+| 一键回家网关（入站 + Tailscale 共存 + 反向中继） | ❌ | ❌ | ❌ | ✅ **Snell/SS/VLESS/Hy2 + Tailscale + `glash-relay` 穿透** |
 | 原生内置 MCP AI 运维（一句话管代理） | ❌ | ❌ | ❌ | ✅ **Streamable HTTP + 三档权限 + 预检回滚** |
 | 可视化多跳链式代理（中转 → 家宽落地） | ❌ | ❌ | ❌ | ✅ **三跳编排 + 实时拓扑与测速** |
 | 插件商店 & Clash Verge JS 扩展脚本 | ❌ | ❌ | ❌ | ✅ **Goja 沙箱插件市场 + `main()` 兼容** |
 | 3,000+ 开源远程规则库一键引入 | ❌ | ⚠️ 需手填 URL | ⚠️ 有限 | ✅ **4 大源全量检索 + 一键绑定 + 穿透排障** |
-| 延迟 + IP 风控纯净度智能选路 | ❌ | ❌ | ❌ | ✅ **隔离探测 + 滞回防抖 + 高风险熔断** |
-| 零环境变量 30s 向导开箱 & 多机场融合 | ❌ | ⚠️ 仅 OpenWrt | ⚠️ 纯 CLI | ✅ **全平台浏览器向导 + 本地零泄露直转** |
+| 延迟 + 多源 IP 风控纯净度智能选路 | ❌ | ❌ | ❌ | ✅ **多源纯净度级联 + 滞回防抖 + 高风险熔断** |
 | 改错预检 + 自动回滚不断网 | ❌ | ⚠️ 部分校验 | ⚠️ CLI 校验 | ✅ **`mihomo -t` + 10 份快照 + 崩溃自愈** |
-| 全平台覆盖 & 在线热更新 | 容器/二进制 | 仅 OpenWrt | Linux | ✅ **Docker / Linux / OpenWrt / 梅林全链路热更** |
 
 </details>
 
@@ -147,7 +173,11 @@
 
 | 你的设备 / 系统 | 推荐方案 | 硬件建议 | 一句话指引 |
 | :--- | :--- | :--- | :--- |
-| 🐳 **NAS / 服务器 / VPS**<br/><sub>群晖 · 飞牛OS · 威联通 · Unraid · PVE</sub> | **[Docker Compose](#docker)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 150MB | **最省心首选**，自动匹配 `amd64/arm64/armv7`，无需手动挑包 |
+| 🍎 **macOS 电脑**<br/><sub>Apple Silicon (M 系列) · Intel Mac</sub> | **[官方公证 `.dmg`](#clients)** | macOS 13.0+ | 双击拖入应用即可，内置 Mihomo 内核 + 菜单栏实时网速与磨砂浮窗 |
+| 🪟 **Windows 电脑**<br/><sub>Windows 11 / 10 (64 位)</sub> | **[NSIS 安装包 / 便携 `.zip`](#clients)** | x86_64 | 一键安装或绿色解压即用，内置内核 + Fluent 托盘浮窗自动接管系统代理 |
+| 💻 **Linux 桌面**<br/><sub>Ubuntu · Debian · Fedora · Arch</sub> | **[`.AppImage` / `.deb` / `.rpm`](#clients)** | x86_64 (GTK4) | 原生窗口 + GNOME/KDE 系统代理接管，内置内核开箱即用 |
+| 📱 **Android 手机 / 平板**<br/><sub>Android 7.0+ (`arm64-v8a`)</sub> | **[官方 `.apk`](#clients)** | Android 7.0+ (API 24+) | 内置 Go 控制面 + gVisor TUN + Mihomo，切配置不断连，支持分应用代理 |
+| 🐳 **NAS / 服务器 / VPS**<br/><sub>群晖 · 飞牛OS · 威联通 · Unraid · PVE</sub> | **[Docker Compose](#docker)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 150MB | **服务端首选**，自动匹配 `amd64/arm64/armv7`；回家网关配套 `docker-compose.home.yml` |
 | 📡 **OpenWrt / iStoreOS**<br/><sub>22.03 / 23.05 / 24.10 / 25.12+ (`fw4`)</sub> | **[官方签名软件源](#openwrt)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 100MB | 一键加源自动识别 `opkg/apk` 与芯片架构，LuCI 直接装与升级 |
 | 🛡️ **华硕梅林 / 官改**<br/><sub>Koolcenter 软件中心</sub> | **[离线安装包 `.tar.gz`](#merlin)** | 内存 ≥ 512MB（推荐 1GB+）<br/>JFFS ≥ 15MB（**免插 U 盘**） | 下载对应平台 **1 个 `.tar.gz`** 上传即可，自动启用无 U 盘内存盘模式；不支持老款 AC68U/AC88U |
 | 🐧 **纯 Linux 裸机 / 单板机**<br/><sub>Debian · Ubuntu · Alpine · 树莓派 · N1</sub> | **[Systemd 一键脚本](#linux)** | 内存 ≥ 256MB（推荐 512MB+）<br/>存储 ≥ 150MB | 无 Docker 环境直装静态二进制与 `glashd.service` |
@@ -189,9 +219,23 @@
 </details>
 
 <details>
-<summary><b>📦 最新版直链下载 & 具体机型挑包速查表（自动联动最新 Release）</b></summary>
+<summary><b>📦 最新版直链下载 & 具体机型挑包速查表（v3.9.0 全平台直链）</b></summary>
 
-#### 1. 华硕梅林（Koolcenter）一键下载（始终指向最新 Release）
+#### 1. 桌面端与 Android 客户端一键下载（v3.9.0 · 全部内置 Mihomo 内核）
+
+> 也可随时前往 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases/latest) 查看全部文件与 `client-checksums.txt` 校验和。
+
+| 平台 / 架构 | 安装包格式 | 说明 | 直链下载 |
+| :--- | :--- | :--- | :--- |
+| **macOS Apple Silicon** (`arm64`) | `.dmg` | M1/M2/M3/M4 专用，Apple 正式签名与公证 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-arm64.dmg) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-arm64.dmg) |
+| **macOS Intel** (`amd64`) | `.dmg` | Intel 芯片 Mac，Apple 正式签名与公证 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-amd64.dmg) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-amd64.dmg) |
+| **Windows 64 位** (`amd64`) | NSIS 安装包 `.exe` | 推荐，支持安装向导与开始菜单快捷方式 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-setup-3.9.0-amd64.exe) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-setup-3.9.0-amd64.exe) |
+| **Windows 64 位** (`amd64`) | 绿色便携 `.zip` | 免安装解压即运行 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-windows-amd64-portable.zip) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-windows-amd64-portable.zip) |
+| **Linux 桌面** (`x86_64`) | `.AppImage` | 通用发行版免安装运行 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-linux-x86_64.AppImage) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-linux-x86_64.AppImage) |
+| **Linux 桌面** (`amd64`) | `.deb` / `.rpm` | Debian / Ubuntu (`deb`) · Fedora / RHEL (`rpm`) | [⬇️ .deb](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash_3.9.0_amd64.deb) · [⬇️ .rpm](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/glash-3.9.0-1.x86_64.rpm) |
+| **Android 手机 / 平板** (`arm64-v8a`) | `.apk` | 主流 64 位 Android 设备（Android 7.0+） | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/Glash-3.9.0-android-arm64-v8a-release.apk) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.0/Glash-3.9.0-android-arm64-v8a-release.apk) |
+
+#### 2. 华硕梅林（Koolcenter）一键下载（始终指向最新 Release）
 
 | 平台 / 架构 | 典型华硕机型 | 推荐透明代理模式 | 最新版直链下载 |
 | :--- | :--- | :--- | :--- |
@@ -203,7 +247,7 @@
 
 > SSH 执行 `uname -m`：`aarch64` 选 `arm64`，`armv7l` 选 `armv7`。老款 `arm384`/`arm386`（AC68U / AC88U，Linux 2.6 内核）不支持。
 
-#### 2. OpenWrt 22.03+ 手动安装包直链（始终联动最新 Release）
+#### 3. OpenWrt 22.03+ 手动安装包直链（始终联动最新 Release）
 
 > 优先推荐使用下方 **[官方签名软件源](#openwrt)** 自动安装；若需手动下载（含 iStoreOS），请**成对下载**「对应架构核心包」+「LuCI 界面包」：
 > - **LuCI 界面包（必装）**：[⬇️ `luci-app-glash_all.ipk` (22.03–24.10)](https://gangz1o.github.io/clash4docker/latest/luci-app-glash_all.ipk) ｜ [⬇️ `luci-app-glash-noarch.apk` (25.12+)](https://gangz1o.github.io/clash4docker/latest/luci-app-glash-noarch.apk)
@@ -219,7 +263,7 @@
 
 > SSH 执行 `opkg print-architecture`（22.03–24.10）或 `apk --print-arch`（25.12+）可一行确认架构。Release 中的 `glashd-linux-*.gz` 仅供 Docker / Linux 面板在线热更新使用，路由器用户请忽略。
 
-#### 3. 硬件分档配置建议
+#### 4. 硬件分档配置建议
 
 | 档次 | 典型设备 | 推荐参数 |
 | :--- | :--- | :--- |
@@ -234,6 +278,16 @@
 <a id="quickstart"></a>
 
 ## 🚀 30 秒极速上手
+
+<a id="clients"></a>
+
+### 💻 桌面端（macOS / Windows / Linux）与 Android 客户端
+
+1. 前往 **[GitHub Releases](https://github.com/gangz1o/clash4docker/releases/latest)**（或展开上方 **「最新版直链下载速查表」**）下载对应平台的 `.dmg` / `.exe` / `.AppImage` / `.deb` / `.apk`。
+2. 首次启动即可按 30 秒引导粘贴订阅，或者直接填入你的 **WebDAV 地址与加密口令**，一键同步路由器/NAS 上已有的全部订阅、规则、链式代理与插件！
+3. 桌面端快捷键：`⌘,` / `Ctrl+,` 打开原生桌面偏好设置（开机自启、系统代理绕过、菜单栏网速）、`⌘⇧P` / `Ctrl+Shift+P` 一键开关系统代理、`⌘⇧G` / `Ctrl+Shift+G` 唤出主窗；Android 端支持通知栏下拉快捷磁贴与分应用白/黑名单代理。
+
+> 桌面端与 Android 客户端详细特性及本地打包教程见 [`desktop/README.md`](./desktop/README.md) 与 [`android/README.md`](./android/README.md)。
 
 <a id="docker"></a>
 
@@ -266,9 +320,9 @@ docker compose up -d
 <details>
 <summary><b>⚡ 透明旁路由网关（TUN）、Docker Run、只读单文件（:ro）与各家 NAS 抄作业</b></summary>
 
-#### 1. NAS / Linux 透明旁路由网关（TUN + `host` 网络）
+#### 1. NAS / Linux 透明旁路由网关（TUN）& 一键回家网关
 
-使用内置模板 [`docker-compose.gateway.yml`](./docker-compose.gateway.yml)：
+- **透明旁路由网关**：使用内置模板 [`docker-compose.gateway.yml`](./docker-compose.gateway.yml)：
 
 ```bash
 sudo sysctl -w net.ipv4.ip_forward=1
@@ -276,7 +330,13 @@ sudo sysctl -w net.ipv6.conf.all.forwarding=1
 docker compose -f docker-compose.gateway.yml up -d
 ```
 
-随后在控制台「设置 → TUN 旁路由」一键开启 TUN，推荐同步打开 Sniffer 域名嗅探。
+- **一键回家网关（含 Tailscale 零公网穿透与防冲突共存）**：使用内置模板 [`docker-compose.home.yml`](./docker-compose.home.yml)：
+
+```bash
+docker compose -f docker-compose.home.yml up -d
+```
+
+随后在控制台「设置 → TUN 旁路由」一键开启 TUN，或在「设置 → 回家网关」配置多协议入站、Tailscale 共存或 `glash-relay` 反向中继。
 
 #### 2. Docker Run & 只读单文件模式（`:ro`）
 
@@ -381,12 +441,14 @@ sudo bash scripts/install-linux.sh --variant official   # Smart 内核改为 --v
 ## ⚙️ 进阶配置与常见问题
 
 <details>
-<summary><b>🔄 全平台在线更新支持（Docker / Linux / OpenWrt / 华硕梅林）</b></summary>
+<summary><b>🔄 全平台在线更新支持（桌面端 / Android / Docker / Linux / OpenWrt / 华硕梅林）</b></summary>
 
-四大平台均支持 **Mihomo 内核 + GeoData** 与 **Glash 控制面 / 插件本体** 全链路在线更新：
+全平台均支持 **Mihomo 内核 + GeoData** 与 **Glash 控制面 / 客户端本体** 全链路更新：
 
-| 平台 | Mihomo 内核 & GeoData | Glash 本体 / 插件 | 更新入口 |
+| 平台 | Mihomo 内核 & GeoData | Glash 本体 / 客户端 | 更新入口 |
 | :--- | :---: | :---: | :--- |
+| 🖥️ **macOS / Win / Linux 桌面端** | ✅ 一键 + 定时自动 | ✅ **托盘 & 面板一键检测下载安装包** | 托盘菜单「检查更新」或面板「设置 → 系统维护」（SHA256 校验后自动拉起安装） |
+| 📱 **Android 客户端** | ✅ 一键 + 定时自动 | ✅ **面板内一键检测下载新 APK** | App 内「设置 → 系统维护」（SHA256 校验后一键调起系统安装器） |
 | 🐳 **Docker / NAS** | ✅ 一键 + 定时自动 | ✅ **免 `docker.sock` 面板原地热更新** | `:9090` 面板「设置 → 系统维护」（SHA256 校验 + 崩溃自动回滚；亦支持 Watchtower） |
 | 🐧 **Linux 裸机** | ✅ 一键 + 定时自动 | ✅ **面板原地热更新 + 定时自动** | `:9090` 面板「设置 → 系统维护」 |
 | 📡 **OpenWrt 22.03+** | ✅ 一键 + 定时自动 | ✅ **官方签名软件源在线升级** | LuCI「系统 → 软件包 → 更新列表 → 升级」或 `opkg upgrade` / `apk upgrade` |
@@ -478,8 +540,12 @@ docker exec glash /app/update_sub.sh   # 手动触发订阅更新
 <summary><b>🛠️ 项目架构与本地构建</b></summary>
 
 ```text
-cmd/glashd/                 # Go 1.24 控制面入口（内置 --healthcheck）
-internal/                   # api · app · autoswitch · compiler · config · diagnostics · mcp · memguard · mihomo · netprobe · notify · plugins · rulesets · selfupdate · subparser · telemetry
+cmd/
+├── glashd/                 # Go 1.24 控制面入口（内置 --healthcheck）
+└── glash-relay/            # 轻量公网反向中继服务端（支持 TCP / UDP 回家穿透）
+internal/                   # api · app · autoswitch · compiler · config · diagnostics · home · mcp · memguard · mihomo · netprobe · notify · plugins · relay · rulesets · scheduler · selfupdate · subparser · telemetry · webdav
+desktop/                    # macOS / Windows / Linux 跨平台原生桌面端（mygo 纯 Go 框架）
+android/                    # Android 原生 VPN 客户端（Kotlin + 内置 libglashd.so gVisor TUN + libmihomo.so）
 packaging/
 ├── openwrt/                # OpenWrt 22.03+ 双包插件与签名 Feed 构建脚本
 ├── merlin/                 # 华硕梅林 Koolcenter 软件中心离线插件（.tar.gz）
@@ -490,8 +556,11 @@ web/                        # React 19 + TypeScript + Vite + Tailwind v4 嵌入�
 ```bash
 go vet ./... && go test -race ./...                    # Go 静态检查与竞态测试
 pnpm --dir web install && pnpm --dir web check         # 前端类型检查与构建
+./desktop/build.sh all                                 # 打包 macOS / Windows / Linux 桌面端安装包
+./android/build.sh                                     # 打包 Android Release APK
 bash packaging/openwrt/build-packages.sh --format all  # 构建 OpenWrt .ipk/.apk
 bash packaging/merlin/build-packages.sh                # 构建梅林 Koolcenter .tar.gz
+bash tests/test_openwrt_scripts.sh                     # OpenWrt 脚本回归测试
 bash tests/test_merlin_package.sh                      # 梅林 arm64 容器全流程实测
 ```
 

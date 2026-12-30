@@ -201,12 +201,12 @@ export function ProfileEditorFields({
     <Field
       label="YAML 或分享链接"
       actions={
-        <div className="flex flex-wrap items-center justify-end gap-1">
-          <FilePickerInput accept=".yaml,.yml,.txt" onSelectFile={(file) => onUploadFile(file)}>
+        <div className="flex items-center gap-1 flex-nowrap shrink-0">
+          <FilePickerInput accept=".yaml,.yml,.txt" className="shrink-0" onSelectFile={(file) => onUploadFile(file)}>
             <Upload className="w-3.5 h-3.5" />
             上传
           </FilePickerInput>
-          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onParseLinks}>
+          <Button type="button" size="sm" variant="ghost" className="shrink-0" disabled={busy} onClick={onParseLinks}>
             <Sparkles className="w-3.5 h-3.5" />
             转换链接
           </Button>

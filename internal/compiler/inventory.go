@@ -47,6 +47,20 @@ func ApplyProxyAndGroupOverrides(root *yaml.Node, ov config.Overrides) error {
 	if err := applyNamedSequenceOverrides(root, "proxies", ov.ProxyPatches, ov.DeletedProxies); err != nil {
 		return fmt.Errorf("应用节点覆写失败: %w", err)
 	}
+	return ApplyGroupOverrides(root, ov)
+}
+
+// HasGroupOverrides reports whether ov contains any user-authored strategy group edits or deletions.
+func HasGroupOverrides(ov config.Overrides) bool {
+	return len(ov.GroupPatches) > 0 ||
+		len(ov.DeletedGroups) > 0 ||
+		len(ov.GroupMemberAdds) > 0 ||
+		len(ov.GroupMemberRemovals) > 0
+}
+
+// ApplyGroupOverrides merges persistent strategy-group patches, deletions, and incremental
+// member additions/removals into the YAML AST. Idempotent when re-applied after compile plugins.
+func ApplyGroupOverrides(root *yaml.Node, ov config.Overrides) error {
 	if err := applyNamedSequenceOverrides(root, "proxy-groups", ov.GroupPatches, ov.DeletedGroups); err != nil {
 		return fmt.Errorf("应用策略组覆写失败: %w", err)
 	}
@@ -67,6 +81,41 @@ func ApplyProxyAndGroupOverrides(root *yaml.Node, ov config.Overrides) error {
 		applyIncrementalGroupMembers(root, ov.GroupMemberAdds, ov.GroupMemberRemovals)
 	}
 	return nil
+}
+
+// collectDefinedMemberNames returns the set of all proxy and proxy-group names currently defined in root.
+func collectDefinedMemberNames(root *yaml.Node) map[string]struct{} {
+	names := make(map[string]struct{})
+	for _, p := range extractProxyNames(root) {
+		names[p] = struct{}{}
+	}
+	if groupsNode, _ := findMapValue(root, "proxy-groups"); groupsNode != nil && groupsNode.Kind == yaml.SequenceNode {
+		for _, g := range groupsNode.Content {
+			if g.Kind == yaml.MappingNode {
+				if gn := strings.TrimSpace(readStrKey(g, "name")); gn != "" {
+					names[gn] = struct{}{}
+				}
+			}
+		}
+	}
+	return names
+}
+
+// diffDroppedMemberNames returns member names that existed before plugins/scripts ran but were removed by them.
+func diffDroppedMemberNames(before, after map[string]struct{}) map[string]struct{} {
+	if len(before) == 0 {
+		return nil
+	}
+	var dropped map[string]struct{}
+	for name := range before {
+		if _, stillPresent := after[name]; !stillPresent {
+			if dropped == nil {
+				dropped = make(map[string]struct{})
+			}
+			dropped[name] = struct{}{}
+		}
+	}
+	return dropped
 }
 
 // ExtractInventory parses ordered proxies and proxy-groups from the compiled YAML.
@@ -309,7 +358,11 @@ func pruneGroupMemberReferences(root *yaml.Node, removed map[string]struct{}) {
 		}
 		if len(kept) == 0 {
 			useNode, _ := findMapValue(group, "use")
-			if useNode == nil || len(useNode.Content) == 0 {
+			hasDynamicMembers := (useNode != nil && len(useNode.Content) > 0) ||
+				strings.EqualFold(readStrKey(group, "include-all"), "true") ||
+				strings.EqualFold(readStrKey(group, "include-all-proxies"), "true") ||
+				strings.EqualFold(readStrKey(group, "include-all-providers"), "true")
+			if !hasDynamicMembers {
 				kept = append(kept, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "DIRECT"})
 			}
 		}

@@ -20,10 +20,10 @@ cleanup_policy_routes() {
 	ip -6 route flush table "$table" 2>/dev/null || true
 }
 
-cleanup_firewall() {
-	glash_load_config
+cleanup_prev_policy_routes() {
 	local prev_mark="$FW_MARK"
 	local prev_table="$ROUTE_TABLE"
+	local STATE_FW_MARK="" STATE_ROUTE_TABLE=""
 
 	if [ -f "$GLASH_FW_STATE" ]; then
 		# shellcheck disable=SC1090
@@ -32,16 +32,22 @@ cleanup_firewall() {
 		[ -n "${STATE_ROUTE_TABLE:-}" ] && prev_table="$STATE_ROUTE_TABLE"
 	fi
 
+	cleanup_policy_routes "$prev_mark" "$prev_table"
+	if [ "$prev_mark" != "$FW_MARK" ] || [ "$prev_table" != "$ROUTE_TABLE" ]; then
+		cleanup_policy_routes "$FW_MARK" "$ROUTE_TABLE"
+	fi
+}
+
+cleanup_firewall() {
+	glash_load_config
+
 	if command -v nft >/dev/null 2>&1; then
 		if nft list table inet glash >/dev/null 2>&1; then
 			nft delete table inet glash 2>/dev/null || true
 		fi
 	fi
 
-	cleanup_policy_routes "$prev_mark" "$prev_table"
-	if [ "$prev_mark" != "$FW_MARK" ] || [ "$prev_table" != "$ROUTE_TABLE" ]; then
-		cleanup_policy_routes "$FW_MARK" "$ROUTE_TABLE"
-	fi
+	cleanup_prev_policy_routes
 
 	local need_fw4_reload=0
 	if [ -f "$FW4_TUN_INPUT" ]; then
@@ -71,15 +77,31 @@ collect_wan_ifaces() {
 			[ -n "$dev" ] && ifaces="$ifaces $dev"
 		fi
 		dev="$(uci -q get "network.${net}.device" 2>/dev/null)"
-		[ -n "$dev" ] && ifaces="$ifaces $dev"
+		[ -n "$dev" ] || dev="$(uci -q get "network.${net}.ifname" 2>/dev/null)"
+		case "$dev" in
+			""|@*) ;;
+			*) ifaces="$ifaces $dev" ;;
+		esac
 	done
 	local user_ifaces
 	user_ifaces="$(uci -q get glash.proxy.bypass_ifaces 2>/dev/null || true)"
 	if [ -n "$user_ifaces" ]; then
 		ifaces="$ifaces $user_ifaces"
 	fi
-	# Deduplicate and sanitize interface names.
-	printf '%s\n' $ifaces | tr -cd 'a-zA-Z0-9._-\n' | awk 'NF && !seen[$0]++'
+	[ -n "$ifaces" ] || return 0
+	# Deduplicate and strictly validate interface names in awk (avoids BusyBox tr range-parsing
+	# bugs, shell glob expansion, netifd @aliases, and Linux IFNAMSIZ > 15 byte rejections in nftables).
+	printf '%s\n' "$ifaces" | awk '
+		{
+			gsub(/[,;\t\r\n]+/, " ")
+			n = split($0, parts, " ")
+			for (i = 1; i <= n; i++) {
+				v = parts[i]
+				gsub(/^["'\'']+|["'\'']+$/, "", v)
+				if (v ~ /^[a-zA-Z0-9._-]+$/ && v != "." && v != ".." && length(v) <= 15 && !seen[v]++) print v
+			}
+		}
+	'
 }
 
 join_nft_elements() {
@@ -90,17 +112,49 @@ join_nft_quoted_elements() {
 	awk 'BEGIN{first=1} NF { if (!first) printf ", "; printf "\"%s\"", $0; first=0 }'
 }
 
+summarize_nft_err() {
+	printf '%s\n' "$1" | awk '
+		/Error:/ { msg = $0; exit }
+		NF && msg == "" { msg = $0 }
+		END {
+			gsub(/[\t\r\n]+/, " ", msg)
+			gsub(/^ +| +$/, "", msg)
+			print substr(msg, 1, 200)
+		}
+	'
+}
+
 uci_list_values() {
 	local key="$1"
+	local family="any"
+	case "$key" in
+		*_ipv4) family="v4" ;;
+		*_ipv6) family="v6" ;;
+	esac
 	local raw
 	raw="$(uci -q get "glash.${key}" 2>/dev/null || true)"
 	[ -n "$raw" ] || return 0
-	printf '%s\n' $raw | tr -cd '0-9a-fA-F.:/\n' | awk 'NF && !seen[$0]++'
+	# Split and validate IP/CIDR entries in awk (handles space/comma/semicolon lists safely without globbing).
+	printf '%s\n' "$raw" | awk -v fam="$family" '
+		{
+			gsub(/[,;\t\r\n]+/, " ")
+			n = split($0, parts, " ")
+			for (i = 1; i <= n; i++) {
+				v = parts[i]
+				gsub(/^["'\'']+|["'\'']+$/, "", v)
+				is_v4 = (v ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/)
+				is_v6 = ((v ~ /::/ || v ~ /[0-9a-fA-F]:[0-9a-fA-F]/) && v ~ /^[0-9a-fA-F:.]+(\/[0-9]+)?$/)
+				ok = (fam == "v4" ? is_v4 : (fam == "v6" ? is_v6 : (is_v4 || is_v6)))
+				if (ok && !seen[v]++) print v
+			}
+		}
+	'
 }
 
 build_dns_hijack_chain() {
 	local bypass_ifaces_elems="$1"
 	local bypass_src_v4_elems="$2"
+	local bypass_src_v6_elems="${3:-}"
 
 	[ "$DNS_HIJACK" = "1" ] || return 0
 	[ "$DNS_MODE" != "none" ] || return 0
@@ -122,6 +176,9 @@ EOF
 	if [ -n "$bypass_src_v4_elems" ]; then
 		printf '\t\tip saddr @bypass_src_v4 return\n'
 	fi
+	if [ "$IPV6_PROXY" = "1" ] && [ -n "$bypass_src_v6_elems" ]; then
+		printf '\t\tip6 saddr @bypass_src_v6 return\n'
+	fi
 	printf '\t\tmeta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 redirect to :%s\n' "$target_port"
 	if [ "$IPV6_PROXY" = "1" ]; then
 		printf '\t\tmeta nfproto ipv6 meta l4proto { tcp, udp } th dport 53 redirect to :%s\n' "$target_port"
@@ -134,6 +191,9 @@ apply_tun_mode() {
 	if [ "$IPV6_PROXY" = "1" ]; then
 		sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1 || true
 	fi
+
+	# Clear any leftover TProxy policy routes when switching modes.
+	cleanup_prev_policy_routes
 
 	mkdir -p /usr/share/nftables.d/chain-pre/input /usr/share/nftables.d/chain-pre/forward
 	cat > "$FW4_TUN_INPUT" <<EOF
@@ -150,9 +210,13 @@ EOF
 
 	# Optional non-local DNS hijack in TUN mode so hardcoded LAN DNS (e.g. 8.8.8.8:53) is captured cleanly.
 	if [ "$DNS_HIJACK" = "1" ] && [ "$DNS_MODE" != "none" ] && command -v nft >/dev/null 2>&1; then
-		local bypass_ifaces_elems bypass_src_v4_elems
+		local bypass_ifaces_elems bypass_src_v4_elems bypass_src_v6_elems nft_err
 		bypass_ifaces_elems="$(collect_wan_ifaces | join_nft_quoted_elements)"
 		bypass_src_v4_elems="$(uci_list_values proxy.bypass_src_ipv4 | join_nft_elements)"
+		bypass_src_v6_elems=""
+		if [ "$IPV6_PROXY" = "1" ]; then
+			bypass_src_v6_elems="$(uci_list_values proxy.bypass_src_ipv6 | join_nft_elements)"
+		fi
 
 		{
 			printf 'table inet glash {\n'
@@ -160,17 +224,22 @@ EOF
 				printf '\tset bypass_ifaces {\n\t\ttype ifname\n\t\telements = { %s }\n\t}\n' "$bypass_ifaces_elems"
 			fi
 			if [ -n "$bypass_src_v4_elems" ]; then
-				printf '\tset bypass_src_v4 {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\telements = { %s }\n\t}\n' "$bypass_src_v4_elems"
+				printf '\tset bypass_src_v4 {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = { %s }\n\t}\n' "$bypass_src_v4_elems"
 			fi
-			build_dns_hijack_chain "$bypass_ifaces_elems" "$bypass_src_v4_elems"
+			if [ "$IPV6_PROXY" = "1" ] && [ -n "$bypass_src_v6_elems" ]; then
+				printf '\tset bypass_src_v6 {\n\t\ttype ipv6_addr\n\t\tflags interval\n\t\tauto-merge\n\t\telements = { %s }\n\t}\n' "$bypass_src_v6_elems"
+			fi
+			build_dns_hijack_chain "$bypass_ifaces_elems" "$bypass_src_v4_elems" "$bypass_src_v6_elems"
 			printf '}\n'
 		} > "$NFT_TMP"
 
 		nft list table inet glash >/dev/null 2>&1 && nft delete table inet glash 2>/dev/null || true
-		if ! nft -f "$NFT_TMP"; then
-			glash_log warn "加载 TUN DNS 劫持 nftables 规则失败，已回退到 Mihomo 内置 dns-hijack"
+		if ! nft_err="$(nft -f "$NFT_TMP" 2>&1)"; then
+			glash_log warn "加载 TUN DNS 劫持 nftables 规则失败（$(summarize_nft_err "$nft_err")），已回退到 Mihomo 内置 dns-hijack"
 		fi
 		rm -f "$NFT_TMP"
+	elif command -v nft >/dev/null 2>&1; then
+		nft list table inet glash >/dev/null 2>&1 && nft delete table inet glash 2>/dev/null || true
 	fi
 
 	cat > "$GLASH_FW_STATE" <<EOF
@@ -199,7 +268,7 @@ apply_tproxy_mode() {
 	[ -f "$FW4_TUN_FORWARD" ] && rm -f "$FW4_TUN_FORWARD" && need_fw4_reload=1
 	[ "$need_fw4_reload" = "1" ] && command -v fw4 >/dev/null 2>&1 && fw4 reload >/dev/null 2>&1 || true
 
-	cleanup_policy_routes "$FW_MARK" "$ROUTE_TABLE"
+	cleanup_prev_policy_routes
 	if ! ip -4 rule add fwmark "$FW_MARK" table "$ROUTE_TABLE" pref 100 2>/dev/null; then
 		glash_log err "添加 IPv4 策略路由规则失败（请确认已安装 ip-full）"
 		return 1
@@ -338,15 +407,16 @@ EOF
 			printf '\t}\n'
 		fi
 
-		build_dns_hijack_chain "$bypass_ifaces_elems" "$bypass_src_v4_elems"
+		build_dns_hijack_chain "$bypass_ifaces_elems" "$bypass_src_v4_elems" "$bypass_src_v6_elems"
 		printf '}\n'
 	} > "$NFT_TMP"
 
 	nft list table inet glash >/dev/null 2>&1 && nft delete table inet glash 2>/dev/null || true
-	if ! nft -f "$NFT_TMP"; then
-		glash_log err "加载 TProxy nftables 规则失败（请确认已安装 kmod-nft-tproxy），已回滚策略路由"
+	local nft_err
+	if ! nft_err="$(nft -f "$NFT_TMP" 2>&1)"; then
+		glash_log err "加载 TProxy nftables 规则失败（请确认已安装 kmod-nft-tproxy；$(summarize_nft_err "$nft_err")），已回滚策略路由"
 		cleanup_policy_routes "$FW_MARK" "$ROUTE_TABLE"
-		rm -f "$NFT_TMP"
+		rm -f "$GLASH_FW_STATE" "$NFT_TMP"
 		return 1
 	fi
 	rm -f "$NFT_TMP"

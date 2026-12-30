@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/Table';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { AutoSwitchScoreCards } from '@/features/proxies/AutoSwitchScoreCards';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { NodeEvaluation } from '@/types/autoswitch';
 
 interface AutoSwitchScoreTableProps {
@@ -48,6 +49,8 @@ export function AutoSwitchScoreTable({
   selectingNode,
   onSelectNode,
 }: AutoSwitchScoreTableProps) {
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
+
   if (!scores.length) {
     return (
       <div className="rounded-card bg-well px-3.5 py-3 text-xs text-quiet">
@@ -56,8 +59,8 @@ export function AutoSwitchScoreTable({
     );
   }
 
-  return (
-    <>
+  if (!isDesktop) {
+    return (
       <AutoSwitchScoreCards
         scores={scores}
         currentNode={currentNode}
@@ -67,7 +70,11 @@ export function AutoSwitchScoreTable({
         ipTypeLabel={ipTypeLabel}
         onSelectNode={onSelectNode}
       />
-      <Table wrapperClassName="hidden md:block" className="text-xs">
+    );
+  }
+
+  return (
+      <Table className="text-xs">
         <TableHeader>
           <TableRow>
             <TableHead>节点</TableHead>
@@ -121,7 +128,15 @@ export function AutoSwitchScoreTable({
                     </TableCell>
                     <TableCell>
                       {row.riskScore >= 0 ? (
-                        <Badge variant="pill" dot tone={riskTone(row.riskScore)} size="xs">{row.riskScore}/100</Badge>
+                        <Badge
+                          variant="pill"
+                          dot
+                          tone={riskTone(row.riskScore)}
+                          size="xs"
+                          tooltip={row.riskSource ? `数据源：${row.riskSource}` : undefined}
+                        >
+                          {row.riskScore}/100
+                        </Badge>
                       ) : (
                         <span className="text-quiet">--</span>
                       )}
@@ -169,6 +184,5 @@ export function AutoSwitchScoreTable({
           })}
         </TableBody>
       </Table>
-    </>
   );
 }

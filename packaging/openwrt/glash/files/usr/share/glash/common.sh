@@ -45,13 +45,14 @@ glash_load_config() {
 	CONFIG_DIR="$(glash_uci_get main.config_dir /etc/glash)"
 	CORE_VARIANT="$(glash_uci_get main.core_variant official)"
 	AUTO_DOWNLOAD_CORE="$(glash_uci_get main.auto_download_core 1)"
+	GEODATA_LITE="$(glash_uci_get main.geodata_lite 1)"
 	GITHUB_MIRROR="$(glash_uci_get main.github_mirror '')"
 	START_TIMEOUT="$(glash_uci_get main.start_timeout 30s)"
 	ALLOW_LUCI_IFRAME="$(glash_uci_get main.allow_luci_iframe 1)"
 	LOW_MEMORY="$(glash_uci_get main.low_memory 1)"
-	GLASH_MEM_LIMIT="$(glash_uci_get main.glash_mem_limit 24MiB)"
-	MIHOMO_MEM_LIMIT="$(glash_uci_get main.mihomo_mem_limit 128MiB)"
-	MIHOMO_GOGC="$(glash_uci_get main.mihomo_gogc 40)"
+	GLASH_MEM_LIMIT="$(glash_uci_get main.glash_mem_limit '')"
+	MIHOMO_MEM_LIMIT="$(glash_uci_get main.mihomo_mem_limit '')"
+	MIHOMO_GOGC="$(glash_uci_get main.mihomo_gogc '')"
 
 	PROXY_MODE="$(glash_uci_get proxy.mode off)"
 	TUN_DEVICE="$(glash_uci_get proxy.tun_device glash0)"
@@ -77,7 +78,7 @@ glash_load_config() {
 		ROUTING_MARK=255
 		FW_MARK=128
 	fi
-	TUN_DEVICE="$(printf '%s' "$TUN_DEVICE" | tr -cd 'a-zA-Z0-9_-')"
+	TUN_DEVICE="$(printf '%s\n' "$TUN_DEVICE" | awk 'NR==1 { gsub(/[^a-zA-Z0-9_-]/, ""); print substr($0, 1, 15) }')"
 	[ -n "$TUN_DEVICE" ] || TUN_DEVICE="glash0"
 }
 
@@ -119,7 +120,7 @@ glash_detect_mihomo_arch() {
 glash_apply_mirror() {
 	local raw_url="$1"
 	local mirror="$2"
-	mirror="$(printf '%s' "$mirror" | sed 's:/*$::')"
+	mirror="$(printf '%s' "$mirror" | sed 's/[[:space:]]//g; s:/*$::')"
 	if [ -n "$mirror" ]; then
 		printf '%s/%s' "$mirror" "$raw_url"
 	else

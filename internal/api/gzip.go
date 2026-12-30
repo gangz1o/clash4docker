@@ -48,6 +48,11 @@ func shouldAttemptGzip(r *http.Request) bool {
 	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		return false
 	}
+	// Bypass dynamic gzip on direct loopback clients (Android / Desktop WebView) to avoid
+	// ~300KB flate buffer churn over local memory sockets; pre-compressed .gz assets still serve directly.
+	if isDirectLoopbackRequest(r) {
+		return false
+	}
 	p := r.URL.Path
 	// Never wrap /healthz, /mcp (Streamable HTTP), Mihomo reverse-proxied streams, or WebSocket-capable endpoints.
 	if p == "/healthz" || p == "/mcp" || strings.HasPrefix(p, "/mcp/") || strings.HasPrefix(p, "/api/glash/mihomo/") || isLegacyMihomoPath(p) {
@@ -61,6 +66,22 @@ func shouldAttemptGzip(r *http.Request) bool {
 		}
 	}
 	return true
+}
+
+func isDirectLoopbackRequest(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("X-Real-IP") != "" {
+		return false
+	}
+	host := strings.TrimSpace(r.RemoteAddr)
+	if host == "" {
+		return false
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func isCompressibleContentType(ct string) bool {

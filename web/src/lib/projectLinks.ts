@@ -13,6 +13,7 @@ export interface ProjectLinkItem {
 }
 
 export const PROJECT_REPO_URL = 'https://github.com/gangz1o/clash4docker';
+export const PROJECT_RELEASES_URL = `${PROJECT_REPO_URL}/releases/latest`;
 export const TELEGRAM_GROUP_URL = 'https://t.me/chat4glash';
 export const TELEGRAM_GROUP_HANDLE = '@chat4glash';
 
