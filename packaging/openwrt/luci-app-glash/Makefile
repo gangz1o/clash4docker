@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+glash +luci-base
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-glash
-PKG_VERSION:=3.7.0
+PKG_VERSION:=3.8.0
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=gangz1o <https://github.com/gangz1o/clash4docker>
