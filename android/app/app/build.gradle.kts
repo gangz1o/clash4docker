@@ -3,8 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val glashVersionName = providers.environmentVariable("GLASH_VERSION").orElse("3.9.0-android").get()
-val glashVersionCode = providers.environmentVariable("GLASH_VERSION_CODE").orElse("30900").get().toIntOrNull() ?: 30900
+val glashVersionName = providers.environmentVariable("GLASH_VERSION").orElse("3.9.1-android").get()
+val glashVersionCode = providers.environmentVariable("GLASH_VERSION_CODE").orElse("30901").get().toIntOrNull() ?: 30901
 
 android {
     namespace = "dev.glash.android"

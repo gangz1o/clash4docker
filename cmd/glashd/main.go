@@ -25,7 +25,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/selfupdate"
 )
 
-var version = "3.9.0"
+var version = "3.9.1"
 
 func main() {
 	// Fast-path relay-server subcommand for VPS deployments using the same binary/image.

@@ -25,14 +25,22 @@
     padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
 
+  .workspace-topbar-inner {
+    padding-left: max(12px, env(safe-area-inset-left, 0px), var(--desktop-topbar-pad-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px), var(--desktop-topbar-pad-right, 0px));
+  }
+
   .workspace-content {
     padding-top: 8px;
     padding-bottom: 24px;
   }
 
   @media (min-width: 640px) {
-    .workspace-topbar-inner,
     .workspace-content { padding-left: 24px; padding-right: 24px; }
+    .workspace-topbar-inner {
+      padding-left: max(24px, var(--desktop-topbar-pad-left, 0px));
+      padding-right: max(24px, var(--desktop-topbar-pad-right, 0px));
+    }
   }
 
   @media (min-width: 1024px) {
@@ -55,7 +63,7 @@
       align-items: stretch;
       background: transparent;
       border-right: 0;
-      padding: 12px 12px 14px;
+      padding: max(12px, var(--desktop-rail-top-inset, 12px)) 12px 14px;
       min-width: 0;
       gap: 10px;
       overflow-y: auto;
@@ -65,7 +73,10 @@
 
     .icon-rail::-webkit-scrollbar { display: none; }
 
-    .workspace-topbar-inner { padding-left: 28px; padding-right: 28px; }
+    .workspace-topbar-inner {
+      padding-left: max(28px, var(--desktop-topbar-pad-left-desktop, 0px));
+      padding-right: max(28px, var(--desktop-topbar-pad-right, 0px));
+    }
     .workspace-content { padding: 18px 28px 34px; }
   }
 
@@ -172,7 +183,7 @@
     position: sticky;
     top: 0;
     z-index: 30;
-    min-height: var(--topbar-h);
+    min-height: var(--desktop-topbar-h, var(--topbar-h));
     padding-top: var(--safe-top, env(safe-area-inset-top, 0px));
     display: flex;
     align-items: center;

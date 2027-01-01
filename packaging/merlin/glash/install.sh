@@ -22,7 +22,7 @@ install_now() {
 	local DESCR="一体化 Mihomo 代理控制中心与梅林透明网关"
 	local PLVER
 	PLVER="$(tr -d ' \r\n' < "${DIR}/version" 2>/dev/null)"
-	[ -n "${PLVER}" ] || PLVER="3.9.0"
+	[ -n "${PLVER}" ] || PLVER="3.9.1"
 
 	if [ ! -f "${DIR}/bin/glashd" ]; then
 		echo_date "错误：安装包缺少 bin/glashd 二进制文件！"

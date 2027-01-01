@@ -20,6 +20,15 @@
     opacity: 0;
     transform: translateX(28px);
   }
+  .ui-drawer-header {
+    padding-top: 1rem;
+  }
+
+  @media (min-width: 640px) {
+    .ui-drawer-header {
+      padding-top: max(1rem, var(--desktop-drawer-top-inset, 0px));
+    }
+  }
 
   @media (max-width: 639px) {
     .ui-drawer-popup { box-shadow: var(--sh-dialog); }

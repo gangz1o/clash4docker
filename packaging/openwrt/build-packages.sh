@@ -177,24 +177,26 @@ for spec in ${NEED_GOARCHES}; do
   fi
 done
 
-# Create maintainer scripts used by both .ipk and .apk packages.
-cat > "${WORK_DIR}/scripts/glash.postinst" <<'EOF'
-#!/bin/sh
-[ -n "${IPKG_INSTROOT}" ] && exit 0
-mkdir -p /etc/glash/hooks.d /usr/share/glash/geodata /usr/libexec/glash
-/etc/init.d/glash enable >/dev/null 2>&1 || true
-/etc/init.d/glash restart >/dev/null 2>&1 || true
-exit 0
-EOF
+extract_makefile_script() {
+  local makefile="$1"
+  local block_name="$2"
+  local out_file="$3"
+  awk -v hdr="define ${block_name}" '
+    $0 == hdr { flag = 1; next }
+    $0 == "endef" && flag { flag = 0; exit }
+    flag { gsub(/\$\$/, "$"); print }
+  ' "${makefile}" > "${out_file}"
+  if [[ ! -s "${out_file}" ]]; then
+    echo "ERROR: failed to extract ${block_name} from ${makefile}" >&2
+    exit 1
+  fi
+  sh -n "${out_file}"
+}
 
-cat > "${WORK_DIR}/scripts/glash.prerm" <<'EOF'
-#!/bin/sh
-[ -n "${IPKG_INSTROOT}" ] && exit 0
-/etc/init.d/glash stop >/dev/null 2>&1 || true
-/etc/init.d/glash disable >/dev/null 2>&1 || true
-/usr/share/glash/lifecycle.sh down >/dev/null 2>&1 || true
-exit 0
-EOF
+# Extract canonical glash maintainer scripts from packaging/openwrt/glash/Makefile (single source of truth).
+extract_makefile_script "${SCRIPT_DIR}/glash/Makefile" "Package/glash/postinst" "${WORK_DIR}/scripts/glash.postinst"
+extract_makefile_script "${SCRIPT_DIR}/glash/Makefile" "Package/glash/prerm" "${WORK_DIR}/scripts/glash.prerm"
+extract_makefile_script "${SCRIPT_DIR}/glash/Makefile" "Package/glash/postrm" "${WORK_DIR}/scripts/glash.postrm"
 
 cat > "${WORK_DIR}/scripts/luci.postinst" <<'EOF'
 #!/bin/sh
@@ -438,7 +440,7 @@ for ow_arch in "${ARCH_LIST[@]}"; do
       "${root_dir}" \
       "${WORK_DIR}/scripts/glash.postinst" \
       "${WORK_DIR}/scripts/glash.prerm" \
-      "" \
+      "${WORK_DIR}/scripts/glash.postrm" \
       "/etc/config/glash" \
       "${OUT_DIR}/glash_${VERSION}-r${RELEASE}_${ow_arch}.ipk"
   fi
@@ -452,7 +454,7 @@ for ow_arch in "${ARCH_LIST[@]}"; do
       "${root_dir}" \
       "glash.postinst" \
       "glash.prerm" \
-      "" \
+      "glash.postrm" \
       "glash-${VERSION}-r${RELEASE}-${ow_arch}.apk"
   fi
 done

@@ -1,3 +1,4 @@
+import type { SelectOptionItem } from '@/components/ui/Select';
 import type {
   ChainHop,
   ChainHopMode,
@@ -5,6 +6,42 @@ import type {
   ProxyChain,
   ResidentialProxySpec,
 } from '@/types/chains';
+import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
+
+const AUTO_ENTRY_GROUP_TYPES = new Set(['url-test', 'fallback', 'smart', 'load-balance']);
+
+export function cloneChainDraft(chain: ProxyChain): ProxyChain {
+  return {
+    ...chain,
+    entry: { ...chain.entry },
+    relay: { ...chain.relay },
+    exit: { ...chain.exit },
+    addToGroups: [...(chain.addToGroups ?? [])],
+  };
+}
+
+export function pickDefaultChainTargets(
+  entryGroups: GroupItemSummary[],
+  nodes: ProxyItemSummary[],
+): { group: string; entry: string } {
+  const defaultAddGroup = entryGroups[0]?.name ?? '';
+  const preferredAutoEntry = entryGroups.find(
+    (g) => g.name !== defaultAddGroup && AUTO_ENTRY_GROUP_TYPES.has(g.type.toLowerCase()),
+  );
+  const alternateGroupEntry = entryGroups.find((g) => g.name !== defaultAddGroup);
+  return {
+    group: defaultAddGroup,
+    entry: preferredAutoEntry?.name || alternateGroupEntry?.name || defaultAddGroup || nodes[0]?.name || '',
+  };
+}
+
+export function buildProfileCatalogOptions(catalog: ProfileNodeCatalogEntry[]): SelectOptionItem[] {
+  return catalog.map((c) => ({
+    value: c.profileId,
+    label: `${c.profileName} (${c.nodes.length} 节点)`,
+    group: c.sourceFormat === 'nodes' || c.type === 'local' ? '自建 / 本地订阅' : '其他订阅',
+  }));
+}
 
 export function defaultResidentialSpec(): ResidentialProxySpec {
   return {

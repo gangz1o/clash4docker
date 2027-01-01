@@ -1,4 +1,4 @@
-import { ArrowRight, Save, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Save, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { opsApi } from '@/api/ops';
 import { Badge } from '@/components/ui/Badge';
@@ -11,7 +11,13 @@ import { Switch } from '@/components/ui/Switch';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
 import { ChainHopCard } from '@/features/proxies/ChainHopCard';
-import { emptyChainDraft, hopSummaryText } from '@/features/proxies/chainHelpers';
+import {
+  buildProfileCatalogOptions,
+  cloneChainDraft,
+  emptyChainDraft,
+  hopSummaryText,
+  pickDefaultChainTargets,
+} from '@/features/proxies/chainHelpers';
 import { protocolLabel } from '@/lib/proxyMatcher';
 import type { ChainHop, ChainStatusItem, ProfileNodeCatalogEntry, ProxyChain } from '@/types/chains';
 import type { GroupItemSummary, Inventory, ProxyItemSummary } from '@/types/glash';
@@ -41,23 +47,18 @@ export function ChainEditorDrawer({
   const [busy, setBusy] = useState(false);
 
   const entryGroups = useMemo(() => groups.filter((g) => g.name !== 'GLOBAL'), [groups]);
+  const entryGroupNameSet = useMemo(() => new Set(entryGroups.map((g) => g.name)), [entryGroups]);
+
+  const defaultTargets = useMemo(() => pickDefaultChainTargets(entryGroups, nodes), [entryGroups, nodes]);
 
   // Keep defaults in a ref so parent list refreshes never wipe in-progress edits while drawer is open.
-  const defaultsRef = useRef({ group: '', firstNode: '' });
-  defaultsRef.current = { group: entryGroups[0]?.name ?? '', firstNode: nodes[0]?.name ?? '' };
+  const defaultsRef = useRef(defaultTargets);
+  defaultsRef.current = defaultTargets;
 
   useEffect(() => {
     if (!open) return;
-    const { group, firstNode } = defaultsRef.current;
-    const next = editing
-      ? {
-          ...editing,
-          entry: { ...editing.entry },
-          relay: { ...editing.relay },
-          exit: { ...editing.exit },
-          addToGroups: [...(editing.addToGroups ?? [])],
-        }
-      : emptyChainDraft(group, group || firstNode);
+    const { group, entry } = defaultsRef.current;
+    const next = editing ? cloneChainDraft(editing) : emptyChainDraft(group, entry);
     setDraft(next);
     setInitialSnap(JSON.stringify(next));
 
@@ -89,15 +90,7 @@ export function ChainEditorDrawer({
     return [...groupOpts, ...hopNodeOptions];
   }, [entryGroups, hopNodeOptions]);
 
-  const profileOptions = useMemo<SelectOptionItem[]>(
-    () =>
-      catalog.map((c) => ({
-        value: c.profileId,
-        label: `${c.profileName} (${c.nodes.length} 节点)`,
-        group: c.sourceFormat === 'nodes' || c.type === 'local' ? '自建 / 本地订阅' : '其他订阅',
-      })),
-    [catalog],
-  );
+  const profileOptions = useMemo<SelectOptionItem[]>(() => buildProfileCatalogOptions(catalog), [catalog]);
 
   const handleEntryChange = useCallback((entry: ChainHop) => setDraft((prev) => ({ ...prev, entry })), []);
   const handleRelayChange = useCallback((relay: ChainHop) => setDraft((prev) => ({ ...prev, relay })), []);
@@ -150,6 +143,12 @@ export function ChainEditorDrawer({
   };
 
   const hasRelay = draft.relay.mode !== 'none';
+  const entryTarget = (draft.entry.target ?? '').trim();
+  const hasSelfLoopRisk =
+    draft.entry.mode === 'existing' &&
+    entryTarget !== '' &&
+    entryGroupNameSet.has(entryTarget) &&
+    draft.addToGroups.includes(entryTarget);
 
   return (
     <InspectorDrawer
@@ -222,6 +221,14 @@ export function ChainEditorDrawer({
                 </PillChip>
               ))}
             </div>
+            {hasSelfLoopRisk ? (
+              <div className="flex items-start gap-2 text-xs px-3 py-2 rounded-card bg-st-warn-bg text-st-warn-tx">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>
+                  入口策略组「{entryTarget}」同时在加入列表中：请勿在该组内直接选中本链路（会造成循环依赖），建议将入口改为其他地区/自动测速组，或仅加入独立分流组。
+                </span>
+              </div>
+            ) : null}
           </div>
         ) : null}
 

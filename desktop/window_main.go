@@ -1,6 +1,7 @@
 package main
 
 import (
+	"image/color"
 	"log"
 	"runtime"
 	"strings"
@@ -205,7 +206,7 @@ func (d *desktopApp) showMainWindow() {
 		AlwaysOnTop:     d.settings.Get().AlwaysOnTop,
 		BackgroundColor: nativeWindowBackground(),
 		TitleBarStyle:   mygo.TitleBarHidden,
-		TitleBarHeight:  46,
+		TitleBarHeight:  48,
 		AutoHideMenuBar: runtime.GOOS != "darwin",
 		StateKey:        "glash-main-window",
 		Page: mygo.PageOptions{
@@ -221,7 +222,7 @@ func (d *desktopApp) showMainWindow() {
 
 	win = mygo.NewWindow(winOpts)
 	_ = win.SetIcon(appIconPNG)
-	configureMainPage(win.Page())
+	configureMainPage(win)
 
 	// Show once initial frame is ready, with a cancellable fallback timer so closing or hiding
 	// within 1.2s never pops the window back up.
@@ -328,9 +329,22 @@ func (d *desktopApp) showSettingsWindow() {
 	}
 }
 
-func configureMainPage(page *mygo.Page) {
+func configureMainPage(win *mygo.Window) {
+	if win == nil {
+		return
+	}
+	page := win.Page()
 	if page == nil {
 		return
+	}
+	syncWindowButtonsTheme := func(c color.NRGBA, ok bool) {
+		if !win.IsDestroyed() {
+			win.SetWindowButtonsTheme(windowButtonsThemeForColor(c, ok))
+		}
+	}
+	page.OnThemeColorChanged(syncWindowButtonsTheme)
+	if c, ok := page.ThemeColor(); ok {
+		syncWindowButtonsTheme(c, true)
 	}
 	page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
 		if strings.HasPrefix(req.URL, "http://") || strings.HasPrefix(req.URL, "https://") {
@@ -351,6 +365,19 @@ func configureMainPage(page *mygo.Page) {
 			log.Printf("[glash-desktop][webview:error] %s (%s:%d)", m.Text, m.URL, m.Line)
 		}
 	})
+}
+
+func windowButtonsThemeForColor(c color.NRGBA, ok bool) mygo.ThemeSource {
+	if !ok || c.A == 0 {
+		return mygo.ThemeSystem
+	}
+	// Perceived sRGB luminance (Rec. 709): dark surface needs white glyphs (ThemeDark),
+	// light surface needs dark glyphs (ThemeLight).
+	luma := 0.2126*float64(c.R) + 0.7152*float64(c.G) + 0.0722*float64(c.B)
+	if luma < 128 {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
 }
 
 func themeSourceFor(t string) mygo.ThemeSource {

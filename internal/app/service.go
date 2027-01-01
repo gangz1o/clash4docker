@@ -160,6 +160,12 @@ type cachedRuntimeMeta struct {
 	hasAuth     bool
 }
 
+type cachedChainStatuses struct {
+	stamp   config.FileStamp
+	valid   bool
+	entries []compiler.ChainCompileStatus
+}
+
 type Service struct {
 	opts           Options
 	store          *config.Store
@@ -195,7 +201,8 @@ type Service struct {
 	inflight      map[string]bool
 	geoDownloadMu sync.Mutex
 	metaMu        sync.RWMutex
-	rtMeta     cachedRuntimeMeta
+	rtMeta        cachedRuntimeMeta
+	chainCache    cachedChainStatuses
 
 	diagMu    sync.Mutex
 	diagCache diagnostics.Report
@@ -1105,6 +1112,7 @@ func (s *Service) refreshRuntimeMetaFromParsed(parsed compiler.RuntimeMeta) cach
 	}
 	s.metaMu.Lock()
 	s.rtMeta = meta
+	s.chainCache.valid = false
 	s.metaMu.Unlock()
 	return meta
 }
@@ -1112,6 +1120,7 @@ func (s *Service) refreshRuntimeMetaFromParsed(parsed compiler.RuntimeMeta) cach
 func (s *Service) invalidateRuntimeMeta() {
 	s.metaMu.Lock()
 	s.rtMeta.valid = false
+	s.chainCache.valid = false
 	s.metaMu.Unlock()
 }
 

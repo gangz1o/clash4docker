@@ -1,8 +1,34 @@
 #!/bin/sh
 # Koolcenter Software Center uninstaller for glash.
-# Stops services and cleans all iptables/dnsmasq/cron/init.d hooks while preserving user data directory.
+# Stops services, cleans iptables/dnsmasq/cron/init.d hooks and Glash-managed
+# runtime assets (Mihomo core, GeoData, ruleset/cache), while preserving user
+# configs, subscriptions, and non-lifecycle dbus settings.
 export KSROOT=/koolshare
 [ -f "$KSROOT/scripts/base.sh" ] && . "$KSROOT/scripts/base.sh"
+
+sanitize_data_dir() {
+	local raw="$1"
+	raw="$(printf '%s' "$raw" | tr -cd 'a-zA-Z0-9_./-' | sed 's://*:/:g')"
+	while [ "${raw%/}" != "$raw" ]; do
+		raw="${raw%/}"
+	done
+	case "$raw" in
+		""|/|/jffs|/koolshare|/tmp|/tmp/mnt|/mnt|/etc|/usr|/var|/opt|*..*)
+			printf '%s' ""
+			;;
+		/*)
+			printf '%s' "$raw"
+			;;
+		*)
+			printf '%s' ""
+			;;
+	esac
+}
+
+# Read configured data directory before removing helper scripts (non-lifecycle dbus keys are preserved).
+RAW_DATA_DIR="$(dbus get glash_data_dir 2>/dev/null || true)"
+[ -n "$RAW_DATA_DIR" ] || RAW_DATA_DIR="/koolshare/glash"
+DATA_DIR="$(sanitize_data_dir "$RAW_DATA_DIR")"
 
 # Mark disabled and drop watchdog/init links first so nothing can revive glash mid-uninstall.
 dbus set glash_enable=0 >/dev/null 2>&1 || true
@@ -23,7 +49,11 @@ fi
 killall glashd >/dev/null 2>&1 || true
 if [ -f /var/run/glash-mihomo.pid ]; then
 	mpid="$(tr -cd '0-9' < /var/run/glash-mihomo.pid 2>/dev/null || true)"
-	[ -n "$mpid" ] && kill -TERM "$mpid" 2>/dev/null || true
+	if [ -n "$mpid" ] && kill -0 "$mpid" 2>/dev/null; then
+		kill -TERM "$mpid" 2>/dev/null || true
+		sleep 1
+		kill -0 "$mpid" 2>/dev/null && kill -KILL "$mpid" 2>/dev/null || true
+	fi
 fi
 dns_dirty=0
 if [ -f /var/run/glash-dnsmasq.active ] || [ -f /jffs/configs/dnsmasq.d/99-glash.conf ]; then
@@ -66,6 +96,19 @@ rm -f \
 	/tmp/glashd.log
 
 rm -rf /var/run/glash-core-dl.lock /var/run/glash-plugin-up.lock /var/run/glash-ctl.lock /tmp/glash-runtime 2>/dev/null || true
+
+# Clean Glash-managed runtime artifacts (Mihomo core, GeoData, ruleset/cache, dangling RAM symlinks)
+# while preserving user subscriptions/configs and any external or manually placed binaries.
+if [ -n "$DATA_DIR" ] && [ -d "$DATA_DIR" ]; then
+	CONFIG_DIR="${DATA_DIR}/config"
+	rm -rf "${DATA_DIR}/geodata" 2>/dev/null || true
+	if [ -d "$CONFIG_DIR" ]; then
+		rm -rf "${CONFIG_DIR}/glash/bin" "${CONFIG_DIR}/ruleset" "${CONFIG_DIR}/cache.db" 2>/dev/null || true
+		for gf in geoip.metadb geoip.dat GeoIP.dat geosite.dat GeoSite.dat country.mmdb Country.mmdb ASN.mmdb Model.bin; do
+			rm -f "${CONFIG_DIR}/${gf}" 2>/dev/null || true
+		done
+	fi
+fi
 
 for field in name title description version install md5 home_url; do
 	dbus remove "softcenter_module_glash_${field}" >/dev/null 2>&1 || true

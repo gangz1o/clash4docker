@@ -162,7 +162,11 @@ export function ChainsPanel({
               <div className="p-3 rounded-card bg-well min-w-0">
                 <div className="flex items-center justify-between gap-2 flex-nowrap text-2xs text-quiet mb-1">
                   <span className="whitespace-nowrap shrink-0">入口</span>
-                  <Badge variant="tag" size="xs" tone="info" className="shrink-0 whitespace-nowrap">{hopModeLabel(chain.entry.mode)}</Badge>
+                  <Badge variant="tag" size="xs" tone="info" className="shrink-0 whitespace-nowrap">
+                    {chain.entry.mode === 'existing' && item.resolvedEntry?.startsWith('策略组 · ')
+                      ? '策略组'
+                      : hopModeLabel(chain.entry.mode)}
+                  </Badge>
                 </div>
                 <div className="text-xs font-medium text-ink break-words md:truncate">
                   {hopSummaryText(chain.entry, item.resolvedEntry)}

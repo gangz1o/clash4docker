@@ -50,9 +50,10 @@ type Options struct {
 }
 
 type CompileResult struct {
-	YAML       []byte
-	Meta       RuntimeMeta
-	ScriptLogs []string
+	YAML          []byte
+	Meta          RuntimeMeta
+	ScriptLogs    []string
+	ChainStatuses []ChainCompileStatus
 }
 
 type Compiler struct{}
@@ -99,9 +100,9 @@ func (c *Compiler) CompileDetailed(
 		defer memguard.ReleaseOSMemory()
 	}
 
-	rendered, meta, logs, err := c.renderYAML(ctx, baseYAML, settings, overrides, opts)
+	rendered, meta, logs, chainStatuses, err := c.renderYAML(ctx, baseYAML, settings, overrides, opts)
 	if err != nil {
-		return CompileResult{Meta: meta, ScriptLogs: logs}, err
+		return CompileResult{Meta: meta, ScriptLogs: logs, ChainStatuses: chainStatuses}, err
 	}
 
 	// AST has already been validated in-memory and gone out of scope before spawning `mihomo -t`,
@@ -109,17 +110,18 @@ func (c *Compiler) CompileDetailed(
 	if !opts.SkipMihomoTest {
 		if opts.BeforeMihomoTest != nil {
 			if err := opts.BeforeMihomoTest(ctx, rendered); err != nil {
-				return CompileResult{Meta: meta, ScriptLogs: logs}, err
+				return CompileResult{Meta: meta, ScriptLogs: logs, ChainStatuses: chainStatuses}, err
 			}
 		}
 		if err := validatePrecheckedBytesWithMihomo(ctx, opts.MihomoBin, opts.ConfigDir, rendered, opts.SafePaths); err != nil {
-			return CompileResult{Meta: meta, ScriptLogs: logs}, err
+			return CompileResult{Meta: meta, ScriptLogs: logs, ChainStatuses: chainStatuses}, err
 		}
 	}
 	return CompileResult{
-		YAML:       rendered,
-		Meta:       meta,
-		ScriptLogs: logs,
+		YAML:          rendered,
+		Meta:          meta,
+		ScriptLogs:    logs,
+		ChainStatuses: chainStatuses,
 	}, nil
 }
 
@@ -129,17 +131,17 @@ func (c *Compiler) renderYAML(
 	settings config.Settings,
 	overrides config.Overrides,
 	opts Options,
-) ([]byte, RuntimeMeta, []string, error) {
+) ([]byte, RuntimeMeta, []string, []ChainCompileStatus, error) {
 	doc, root, err := parseMappingDoc(baseYAML)
 	if err != nil {
-		return nil, RuntimeMeta{}, nil, err
+		return nil, RuntimeMeta{}, nil, nil, err
 	}
 	if err := applyCoreLayers(root, settings, overrides, opts); err != nil {
-		return nil, RuntimeMeta{}, nil, err
+		return nil, RuntimeMeta{}, nil, nil, err
 	}
 	overrideFlags, err := mergeYAMLOverrides(root, overrides)
 	if err != nil {
-		return nil, RuntimeMeta{}, nil, err
+		return nil, RuntimeMeta{}, nil, nil, err
 	}
 
 	var prePluginMembers map[string]struct{}
@@ -149,7 +151,7 @@ func (c *Compiler) renderYAML(
 
 	doc, root, scriptLogs, ranPluginOrScript, err := runPluginsAndScripts(ctx, doc, root, overrides, opts)
 	if err != nil {
-		return nil, RuntimeMeta{}, scriptLogs, err
+		return nil, RuntimeMeta{}, scriptLogs, nil, err
 	}
 	if ranPluginOrScript {
 		// Preserve user UI strategy-group overrides (including custom GLOBAL or edits to plugin-generated
@@ -157,7 +159,7 @@ func (c *Compiler) renderYAML(
 		// member references to proxies/groups that compile plugins (e.g. node-cleaner) intentionally dropped.
 		if HasGroupOverrides(overrides) {
 			if err := ApplyGroupOverrides(root, overrides); err != nil {
-				return nil, RuntimeMeta{}, scriptLogs, err
+				return nil, RuntimeMeta{}, scriptLogs, nil, err
 			}
 			postPluginMembers := collectDefinedMemberNames(root)
 			if dropped := diffDroppedMemberNames(prePluginMembers, postPluginMembers); len(dropped) > 0 {
@@ -168,32 +170,43 @@ func (c *Compiler) renderYAML(
 		// "app settings write-back" semantics) so scripts cannot break container ports,
 		// allow-lan, managed DNS/TUN/Sniffer, or Smart defaults.
 		if err := applyManagedSettingsWriteback(root, settings, opts.EnsureDefaults, opts.ConfigDir); err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
+			return nil, RuntimeMeta{}, scriptLogs, nil, err
 		}
+	}
+	// Apply declarative proxy chains AFTER YAML overrides, compile plugins (e.g. region-auto-routing,
+	// node-cleaner), JS override scripts, and post-plugin group overrides so chains can reference
+	// dynamically synthesized strategy groups/nodes as entry hops and attach to them cleanly without
+	// being wiped or polluted into auto-test groups.
+	chainStatuses, err := ApplyProxyChains(root, overrides.Chains, opts.ProfileNodeLoader, opts.StrictChains)
+	if err != nil {
+		return nil, RuntimeMeta{}, scriptLogs, chainStatuses, err
+	}
+	if hasActiveChainStatus(chainStatuses) && len(overrides.GroupMemberAdds) > 0 {
+		applyIncrementalGroupMembers(root, overrides.GroupMemberAdds, overrides.GroupMemberRemovals)
 	}
 	// Strip any dangling `rule-set:<name>` selectors in DNS policies/filters whose provider
 	// no longer exists in `rule-providers` (e.g. after downstream JS scripts or overrides replace providers).
 	pruneDanglingDNSRuleSets(root)
 	if opts.EnsureDefaults {
 		if err := applyDefaultOptimizations(root, settings, overrides, overrideFlags); err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
+			return nil, RuntimeMeta{}, scriptLogs, chainStatuses, err
 		}
 	}
 	if err := applyRuntimeInjections(root, settings, opts); err != nil {
-		return nil, RuntimeMeta{}, scriptLogs, err
+		return nil, RuntimeMeta{}, scriptLogs, chainStatuses, err
 	}
 
 	// Validate directly against the in-memory AST before encoding (zero extra YAML parses).
 	if !opts.RunHooks || opts.HooksDir == "" {
 		if err := validateRootBasic(root); err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
+			return nil, RuntimeMeta{}, scriptLogs, chainStatuses, err
 		}
 	}
 
 	meta := extractRuntimeMetaFromRoot(root)
 	rendered, err := encodeDocWithHint(doc, len(baseYAML)+4096)
 	if err != nil {
-		return nil, RuntimeMeta{}, scriptLogs, fmt.Errorf("编码 YAML 失败: %w", err)
+		return nil, RuntimeMeta{}, scriptLogs, chainStatuses, fmt.Errorf("编码 YAML 失败: %w", err)
 	}
 	doc = nil
 	root = nil
@@ -201,10 +214,10 @@ func (c *Compiler) renderYAML(
 	if opts.RunHooks && opts.HooksDir != "" {
 		rendered, meta, err = finalizePostHooks(ctx, rendered, settings, opts)
 		if err != nil {
-			return nil, RuntimeMeta{}, scriptLogs, err
+			return nil, RuntimeMeta{}, scriptLogs, chainStatuses, err
 		}
 	}
-	return rendered, meta, scriptLogs, nil
+	return rendered, meta, scriptLogs, chainStatuses, nil
 }
 
 func applyCoreLayers(root *yaml.Node, settings config.Settings, overrides config.Overrides, opts Options) error {
@@ -229,9 +242,6 @@ func applyCoreLayers(root *yaml.Node, settings config.Settings, overrides config
 		return err
 	}
 	if err := ApplyProxyAndGroupOverrides(root, overrides); err != nil {
-		return err
-	}
-	if _, err := ApplyProxyChains(root, overrides.Chains, opts.ProfileNodeLoader, opts.StrictChains); err != nil {
 		return err
 	}
 	if err := applySmartDefaults(root, settings.Smart); err != nil {

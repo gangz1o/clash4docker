@@ -47,6 +47,16 @@ else
 fi
 
 if [ "$UNINSTALL" = "1" ]; then
+	cfg_dir="$(uci -q get glash.main.config_dir 2>/dev/null || true)"
+	[ -n "$cfg_dir" ] || cfg_dir="/etc/glash"
+	cfg_dir="$(printf '%s' "$cfg_dir" | tr -cd 'a-zA-Z0-9_./-' | sed 's://*:/:g')"
+	while [ "${cfg_dir%/}" != "$cfg_dir" ]; do cfg_dir="${cfg_dir%/}"; done
+	case "$cfg_dir" in
+		""|/|/etc|/usr|/var|/tmp|/root|/overlay|*..*) cfg_dir="" ;;
+		/*) ;;
+		*) cfg_dir="" ;;
+	esac
+
 	/etc/init.d/glash stop >/dev/null 2>&1 || true
 	/usr/share/glash/lifecycle.sh down >/dev/null 2>&1 || true
 	if [ "$PKG_MGR" = "apk" ]; then
@@ -54,7 +64,18 @@ if [ "$UNINSTALL" = "1" ]; then
 	else
 		opkg remove luci-app-glash glash || true
 	fi
-	echo "glash 与 luci-app-glash 已卸载（/etc/glash 配置目录已保留）。"
+
+	# Idempotent runtime cleanup (also covers uninstalling older packages built before postrm cleanup).
+	if [ -n "$cfg_dir" ] && [ -d "$cfg_dir" ]; then
+		rm -rf "${cfg_dir}/glash/bin" "${cfg_dir}/ruleset" "${cfg_dir}/cache.db" 2>/dev/null || true
+		for gf in geoip.metadb geoip.dat GeoIP.dat geosite.dat GeoSite.dat country.mmdb Country.mmdb ASN.mmdb Model.bin; do
+			rm -f "${cfg_dir}/${gf}" 2>/dev/null || true
+		done
+	fi
+	rm -rf /usr/share/glash/geodata /var/run/glash-core-dl.lock /tmp/glash-openwrt.log /var/run/glash-mihomo.pid /var/run/glash-fw.state /var/run/glash-dnsmasq.state 2>/dev/null || true
+	rmdir /usr/share/glash /usr/libexec/glash 2>/dev/null || true
+
+	echo "glash 与 luci-app-glash 已卸载（Mihomo 内核、GeoData 与运行缓存已清理，${cfg_dir:-/etc/glash} 中的订阅与配置已保留）。"
 	exit 0
 fi
 

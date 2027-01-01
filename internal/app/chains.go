@@ -107,16 +107,105 @@ func (s *Service) loadProfileNodeYAML(profileID, nodeName string) (*yaml.Node, e
 	return compiler.ExtractNamedProxyFromYAML(raw, nodeName)
 }
 
+func (s *Service) setCachedChainStatuses(statuses []compiler.ChainCompileStatus) {
+	s.setCachedChainStatusesForStamp(s.store.RuntimeConfigStamp(), statuses)
+}
+
+func (s *Service) setCachedChainStatusesForStamp(stamp config.FileStamp, statuses []compiler.ChainCompileStatus) {
+	cp := cloneChainCompileStatuses(statuses)
+	s.metaMu.Lock()
+	s.chainCache = cachedChainStatuses{
+		stamp:   stamp,
+		valid:   stamp.Exists && stamp.Size > 0,
+		entries: cp,
+	}
+	s.metaMu.Unlock()
+}
+
+func (s *Service) getCachedChainStatuses(chains []config.ProxyChain) ([]compiler.ChainCompileStatus, bool) {
+	stamp := s.store.RuntimeConfigStamp()
+	if !stamp.Exists || stamp.Size == 0 {
+		return nil, false
+	}
+	s.metaMu.RLock()
+	if !s.chainCache.valid || s.chainCache.stamp != stamp {
+		s.metaMu.RUnlock()
+		return nil, false
+	}
+	byID := make(map[string]compiler.ChainCompileStatus, len(s.chainCache.entries))
+	for _, st := range s.chainCache.entries {
+		byID[st.ChainID] = st
+	}
+	for _, ch := range chains {
+		st, ok := byID[ch.ID]
+		if !ok || (ch.Enabled && st.Status == "disabled") || (!ch.Enabled && st.Status != "disabled") {
+			s.metaMu.RUnlock()
+			return nil, false
+		}
+	}
+	out := cloneChainCompileStatuses(s.chainCache.entries)
+	s.metaMu.RUnlock()
+	return out, true
+}
+
+func cloneChainCompileStatuses(src []compiler.ChainCompileStatus) []compiler.ChainCompileStatus {
+	if len(src) == 0 {
+		return []compiler.ChainCompileStatus{}
+	}
+	out := make([]compiler.ChainCompileStatus, len(src))
+	for i, st := range src {
+		out[i] = st
+		if len(st.Warnings) > 0 {
+			out[i].Warnings = append([]string{}, st.Warnings...)
+		}
+	}
+	return out
+}
+
 func (s *Service) GetChains() ([]ChainStatusItem, error) {
 	_, ov := s.activeOverrideScope()
 	if len(ov.Chains) == 0 {
 		return []ChainStatusItem{}, nil
 	}
-	var baseYAML []byte
-	if profiles, err := s.store.LoadProfiles(); err == nil && profiles.ActiveID != "" {
-		baseYAML, _ = s.resolveProfileSourceYAML(profiles, profiles.ActiveID)
+
+	var activeProf config.Profile
+	profiles, profErr := s.store.LoadProfiles()
+	if profErr == nil && profiles.ActiveID != "" {
+		for _, item := range profiles.Items {
+			if item.ID == profiles.ActiveID {
+				activeProf = item
+				break
+			}
+		}
 	}
-	statuses := compiler.InspectProxyChains(baseYAML, ov, s.loadProfileNodeYAML)
+
+	var statuses []compiler.ChainCompileStatus
+	if activeProf.ID != "" {
+		if cached, ok := s.getCachedChainStatuses(ov.Chains); ok {
+			statuses = cached
+		} else if stampBefore := s.store.RuntimeConfigStamp(); stampBefore.Exists && stampBefore.Size > 0 {
+			if runtimeYAML, readErr := s.store.ReadRuntimeConfig(); readErr == nil && len(runtimeYAML) > 0 {
+				inspectChains := ov.Chains
+				if effOv, effErr := s.effectiveOverridesForProfile(activeProf); effErr == nil && len(effOv.Chains) > 0 {
+					inspectChains = effOv.Chains
+				}
+				statuses = compiler.InspectProxyChainsFromRuntime(runtimeYAML, inspectChains, s.loadProfileNodeYAML)
+				if s.store.RuntimeConfigStamp() == stampBefore {
+					s.setCachedChainStatusesForStamp(stampBefore, statuses)
+				}
+			}
+		}
+		if statuses == nil {
+			baseYAML, _ := s.resolveProfileSourceYAML(profiles, profiles.ActiveID)
+			inspectOv := ov
+			if effOv, effErr := s.effectiveOverridesForProfile(activeProf); effErr == nil {
+				inspectOv = effOv
+			}
+			statuses = compiler.InspectProxyChains(baseYAML, inspectOv, s.loadProfileNodeYAML)
+		}
+	} else {
+		statuses = compiler.InspectProxyChains(nil, ov, s.loadProfileNodeYAML)
+	}
 	statusByID := make(map[string]compiler.ChainCompileStatus, len(statuses))
 	for _, st := range statuses {
 		statusByID[st.ChainID] = st

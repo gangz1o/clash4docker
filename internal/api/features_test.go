@@ -522,6 +522,147 @@ func TestSelfBuiltNodeProfileAndProxyChainsAPI(t *testing.T) {
 	}
 }
 
+func TestProxyChainWithScriptGeneratedStrategyGroupAPI(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+	t.Setenv("GLASH_SETUP_TOKEN", "")
+
+	mockCtl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"v1.19.33","meta":true}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/configs":
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer mockCtl.Close()
+
+	cfgDir := t.TempDir()
+	fakeBin := filepath.Join(cfgDir, "mihomo")
+	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"-t\" ]; then exit 0; fi\nexec sleep 30\n"
+	if err := os.WriteFile(fakeBin, []byte(fakeScript), 0o755); err != nil {
+		t.Fatalf("write fake mihomo: %v", err)
+	}
+
+	svc, err := app.NewService(app.Options{
+		ConfigDir:   cfgDir,
+		MihomoBin:   fakeBin,
+		InternalCtl: strings.TrimPrefix(mockCtl.URL, "http://"),
+	}, "test")
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap failed: %v", err)
+	}
+	defer svc.Shutdown()
+
+	settings := config.DefaultSettings()
+	settings.Initialized = true
+	_ = svc.Store().SaveSettings(settings)
+
+	srv := NewServer(svc)
+	h := srv.Handler()
+
+	// 1. Activate a profile whose original proxy-groups do NOT contain 🚀 节点选择 or 🤖 AI 服务.
+	baseYAML := "mixed-port: 7892\nproxies:\n  - name: HK-01\n    type: ss\n    server: hk.example.com\n    port: 8388\n    cipher: aes-256-gcm\n    password: p\n    udp: true\nproxy-groups:\n  - name: RawMain\n    type: select\n    proxies:\n      - HK-01\nrules:\n  - MATCH,RawMain\n"
+	createBody, _ := json.Marshal(map[string]any{
+		"profile":  map[string]any{"name": "主力订阅", "type": "local"},
+		"rawYaml":  baseYAML,
+		"activate": true,
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles", bytes.NewReader(createBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create profile failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Enable JS override script synthesizing 🚀 节点选择 / ♻️ 自动选择 / 🤖 AI 服务 (same pattern as region-auto-routing).
+	ovBody, _ := json.Marshal(map[string]any{
+		"prependRules":  []any{},
+		"ruleSets":      []any{},
+		"yamlOverride":  "",
+		"scriptEnabled": true,
+		"script": `function main(config) {
+  config["proxy-groups"] = [
+    { name: "🚀 节点选择", type: "select", proxies: ["♻️ 自动选择", "HK-01", "DIRECT"] },
+    { name: "♻️ 自动选择", type: "url-test", proxies: ["HK-01"] },
+    { name: "🤖 AI 服务", type: "select", proxies: ["🚀 节点选择"] }
+  ];
+  config["rules"] = ["MATCH,🚀 节点选择"];
+  return config;
+}`,
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/overrides", bytes.NewReader(ovBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save script overrides failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Create proxy chain using dynamically synthesized strategy group 🚀 节点选择 as Entry (Issue #71).
+	chainPayload, _ := json.Marshal(config.ProxyChain{
+		Name:    "住宅代理",
+		Enabled: true,
+		Entry:   config.ChainHop{Mode: config.ChainHopExisting, Target: "🚀 节点选择"},
+		Relay:   config.ChainHop{Mode: config.ChainHopNone},
+		Exit: config.ChainHop{
+			Mode: config.ChainHopResidential,
+			Residential: &config.ResidentialProxySpec{
+				Protocol: "socks5",
+				Server:   "us-eu.zooproxy.com",
+				Port:     5000,
+				Username: "u1",
+				Password: "p1",
+			},
+		},
+		AddToGroups: []string{"🤖 AI 服务"},
+	})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/inventory/chains", bytes.NewReader(chainPayload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upsert chain with script-generated strategy group failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var saveResp struct {
+		Items []app.ChainStatusItem `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &saveResp); err != nil {
+		t.Fatalf("unmarshal chain save response: %v", err)
+	}
+	if len(saveResp.Items) != 1 || saveResp.Items[0].Status != "active" || saveResp.Items[0].ResolvedEntry != "策略组 · 🚀 节点选择" {
+		t.Fatalf("expected active chain targeting 🚀 节点选择, got %+v", saveResp.Items)
+	}
+
+	// 4. Simulate cold daemon restart (fresh Service instance with empty in-memory cache) and verify GET /inventory/chains.
+	svcCold, err := app.NewService(app.Options{
+		ConfigDir:   cfgDir,
+		MihomoBin:   fakeBin,
+		InternalCtl: strings.TrimPrefix(mockCtl.URL, "http://"),
+	}, "test")
+	if err != nil {
+		t.Fatalf("cold NewService failed: %v", err)
+	}
+	defer svcCold.Shutdown()
+	hCold := NewServer(svcCold).Handler()
+	rec = httptest.NewRecorder()
+	hCold.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/glash/inventory/chains", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cold GET /inventory/chains failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var coldResp struct {
+		Items []app.ChainStatusItem `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &coldResp); err != nil {
+		t.Fatalf("unmarshal cold GET chains: %v", err)
+	}
+	if len(coldResp.Items) != 1 || coldResp.Items[0].Status != "active" || coldResp.Items[0].ResolvedEntry != "策略组 · 🚀 节点选择" {
+		t.Fatalf("expected active chain after cold restart, got %+v", coldResp.Items)
+	}
+}
+
 func TestCompositeProfileTemplateClearAndContentAPI(t *testing.T) {
 	t.Setenv("SUB_URL", "")
 	t.Setenv("SECRET", "")

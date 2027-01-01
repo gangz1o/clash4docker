@@ -530,9 +530,24 @@ rm -rf /tmp/mock-rel-src /tmp/mock-rel-srv
 echo "PASS: Test 10"
 
 echo ""
-echo "=== [Test 11] Real uninstall.sh clean removal (preserving user config data) ==="
-mkdir -p /koolshare/glash/config
+echo "=== [Test 11] Real uninstall.sh clean removal (cleans managed core/GeoData/cache, preserves user configs & dbus) ==="
+mkdir -p /koolshare/glash/config/glash/bin /koolshare/glash/geodata /koolshare/glash/bin
 touch /koolshare/glash/config/user-keep-marker
+printf '{"profiles":[]}\n' > /koolshare/glash/config/glash/state.json
+# Glash-managed runtime assets in persistent data dir (must be cleaned on uninstall)
+printf 'managed-mihomo' > /koolshare/glash/config/glash/bin/mihomo
+printf '{"version":"v1.19.33"}\n' > /koolshare/glash/config/glash/bin/meta.json
+printf 'managed-mihomo-bak' > /koolshare/glash/config/glash/bin/mihomo.bak
+printf 'geoip-data' > /koolshare/glash/geodata/geoip.metadb
+printf 'geosite-data' > /koolshare/glash/config/geosite.dat
+printf 'smart-model' > /koolshare/glash/config/Model.bin
+# External / manually placed binaries (must NOT be touched by uninstall)
+printf 'external-mihomo' > /koolshare/bin/mihomo
+printf 'manual-mihomo' > /koolshare/glash/bin/mihomo
+# Non-lifecycle dbus settings (must be preserved for reinstall continuity)
+dbus set glash_listen_port=9091
+dbus set glash_data_dir=/koolshare/glash
+
 /koolshare/scripts/uninstall_glash.sh
 
 ! pidof glashd >/dev/null 2>&1
@@ -544,11 +559,26 @@ test ! -e /koolshare/scripts/glash_update.sh
 test ! -e /koolshare/init.d/S99glash.sh
 test ! -e /koolshare/init.d/N99glash.sh
 test ! -d /tmp/glash-runtime
+test ! -e /koolshare/glash/config/glash/bin
+test ! -e /koolshare/glash/geodata
+test ! -e /koolshare/glash/config/geoip.metadb
+test ! -L /koolshare/glash/config/geoip.metadb
+test ! -e /koolshare/glash/config/geosite.dat
+test ! -e /koolshare/glash/config/Model.bin
+test ! -e /koolshare/glash/config/ruleset
+test ! -L /koolshare/glash/config/ruleset
+test ! -e /koolshare/glash/config/cache.db
+test ! -L /koolshare/glash/config/cache.db
 ! grep -q "glash_watchdog" /tmp/mock-cru.list
 ! grep -q "glash_dnsmasq.sh" /jffs/scripts/dnsmasq.postconf
 test -z "$(dbus get softcenter_module_glash_install)"
 test -z "$(dbus get glash_enable)"
+test "$(dbus get glash_listen_port)" = "9091"
+test "$(dbus get glash_data_dir)" = "/koolshare/glash"
 test -f /koolshare/glash/config/user-keep-marker
+test -f /koolshare/glash/config/glash/state.json
+test -f /koolshare/bin/mihomo
+test -f /koolshare/glash/bin/mihomo
 echo "PASS: Test 11"
 
 killall dnsmasq 2>/dev/null || true

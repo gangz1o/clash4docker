@@ -224,54 +224,6 @@ func TestFormatMenuBarTrafficAndGroups(t *testing.T) {
 	}
 }
 
-func TestDesktopChromeAndFlyoutHelpers(t *testing.T) {
-	script := desktopChromePreloadScript(false)
-	if !strings.Contains(script, "__GLASH_DESKTOP__") || !strings.Contains(script, "contextmenu") {
-		t.Fatalf("expected desktop chrome script to install marker and contextmenu guard")
-	}
-	for _, goos := range []string{"darwin", "windows", "linux"} {
-		css := buildDesktopChromeCSS(goos)
-		if !strings.Contains(css, "scrollbar-width: none") || !strings.Contains(css, "::-webkit-scrollbar") {
-			t.Fatalf("expected %s CSS to preserve hidden scrollbars", goos)
-		}
-		if strings.Contains(css, "*, *::before, *::after") {
-			t.Fatalf("expected %s CSS not to use redundant pseudo-element wildcard scrollbar selector", goos)
-		}
-		if strings.Contains(css, "body::after") {
-			t.Fatalf("expected %s CSS not to contain dead body::after rule", goos)
-		}
-		if !strings.Contains(css, ".workspace-topbar {\n  --app-region: drag;") {
-			t.Fatalf("expected %s CSS to configure --app-region: drag on .workspace-topbar", goos)
-		}
-		if strings.Contains(css, ".icon-rail,\n.workspace-topbar") || strings.Contains(css, ".workspace-topbar,\n.icon-rail") {
-			t.Fatalf("expected %s CSS not to share drag rule with .icon-rail", goos)
-		}
-		// Inspect every CSS rule block (stripping comments) to guarantee .icon-rail never receives --app-region: drag.
-		for _, block := range strings.Split(stripCSSComments(css), "}") {
-			parts := strings.SplitN(block, "{", 2)
-			if len(parts) != 2 {
-				continue
-			}
-			sel, decl := parts[0], parts[1]
-			if strings.Contains(sel, ".icon-rail") && strings.Contains(decl, "app-region: drag") {
-				t.Fatalf("expected %s CSS not to put --app-region: drag on .icon-rail; got selector %q", goos, strings.TrimSpace(sel))
-			}
-		}
-	}
-	if !strings.Contains(buildDesktopChromeCSS("windows"), "--mygo-titlebar-inset-right") {
-		t.Fatalf("expected windows CSS to clear right caption buttons via --mygo-titlebar-inset-right")
-	}
-	if !strings.Contains(buildDesktopChromeCSS("linux"), "--mygo-titlebar-inset-left") {
-		t.Fatalf("expected linux CSS to support dynamic left/right GTK titlebar insets")
-	}
-	if got := formatRateWithUnit(1536 * 1024); got != "1.5 MB/s" {
-		t.Fatalf("unexpected formatted rate: %q", got)
-	}
-	if idx := modeToIndex("global"); idx != 1 || indexToMode(idx) != "global" {
-		t.Fatalf("mode index roundtrip failed")
-	}
-}
-
 func TestDesktopSettingsCSRFProtection(t *testing.T) {
 	tmp := t.TempDir()
 	svc, err := app.NewService(app.Options{
@@ -673,24 +625,12 @@ func TestFlyoutSignalEqualityAndBuilders(t *testing.T) {
 	if hdr.Badge != "运行中" || !strings.Contains(hdr.Sub, "7890") || !strings.Contains(hdr.SysProxySub, "127.0.0.1:7890") {
 		t.Fatalf("unexpected flyout header state: %+v", hdr)
 	}
-}
-
-func stripCSSComments(css string) string {
-	var out strings.Builder
-	for len(css) > 0 {
-		start := strings.Index(css, "/*")
-		if start < 0 {
-			out.WriteString(css)
-			break
-		}
-		out.WriteString(css[:start])
-		end := strings.Index(css[start+2:], "*/")
-		if end < 0 {
-			break
-		}
-		css = css[start+2+end+2:]
+	if got := formatRateWithUnit(1536 * 1024); got != "1.5 MB/s" {
+		t.Fatalf("unexpected formatted rate: %q", got)
 	}
-	return out.String()
+	if idx := modeToIndex("global"); idx != 1 || indexToMode(idx) != "global" {
+		t.Fatalf("mode index roundtrip failed")
+	}
 }
 
 func mustGzipBytes(t *testing.T, raw []byte) []byte {

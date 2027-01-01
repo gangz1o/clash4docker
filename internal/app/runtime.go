@@ -886,11 +886,15 @@ func (s *Service) compileAndApplyActiveCustomLocked(
 	if s.shouldSkipConcurrentMihomoTest() {
 		opts.SkipMihomoTest = true
 	}
-	compiled, meta, err := s.compiler.CompileWithMeta(ctx, raw, settings, overrides, opts)
+	res, err := s.compiler.CompileDetailed(ctx, raw, settings, overrides, opts)
 	if err != nil {
 		return err
 	}
-	return s.applyCompiledConfigWithMetaLocked(ctx, compiled, &meta, reason)
+	if err := s.applyCompiledConfigWithMetaLocked(ctx, res.YAML, &res.Meta, reason); err != nil {
+		return err
+	}
+	s.setCachedChainStatuses(res.ChainStatuses)
+	return nil
 }
 
 func (s *Service) compileBytes(ctx context.Context, raw []byte, settings config.Settings, overrides config.Overrides, runHooks bool, profileName string) ([]byte, error) {

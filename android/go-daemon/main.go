@@ -25,7 +25,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/memguard"
 )
 
-var androidVersion = "3.9.0-android"
+var androidVersion = "3.9.1-android"
 
 const proxyEndpointCacheTTL = 2 * time.Second
 

@@ -34,11 +34,78 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
+sanitize_abs_dir() {
+  local raw="$1"
+  raw="$(printf '%s' "${raw}" | tr -cd 'a-zA-Z0-9_./-' | sed 's://*:/:g')"
+  while [[ "${raw%/}" != "${raw}" ]]; do
+    raw="${raw%/}"
+  done
+  case "${raw}" in
+    ""|/|/etc|/usr|/var|/var/lib|/tmp|/root|/opt|/home|*..*)
+      printf '%s' ""
+      ;;
+    /*)
+      printf '%s' "${raw}"
+      ;;
+    *)
+      printf '%s' ""
+      ;;
+  esac
+}
+
+read_env_override() {
+  local key="$1"
+  local file="/etc/default/glash"
+  [[ -r "${file}" ]] || return 0
+  awk -F= -v k="${key}" '
+    /^[[:space:]]*#/ || !NF { next }
+    {
+      lhs = $1
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", lhs)
+      if (lhs == k) {
+        sub(/^[^=]*=/, "")
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+        gsub(/^["'\'']|["'\'']$/, "")
+        val = $0
+      }
+    }
+    END { if (val != "") print val }
+  ' "${file}" 2>/dev/null || true
+}
+
 if [[ "${UNINSTALL}" == "true" ]]; then
+  env_cfg="$(read_env_override CONFIG_DIR)"
+  env_geo="$(read_env_override GEODATA_DIR)"
+  if [[ -n "${env_cfg}" ]]; then
+    CONFIG_DIR="${env_cfg}"
+  fi
+  if [[ -n "${env_geo}" ]]; then
+    GEODATA_DIR="${env_geo}"
+  fi
+  safe_cfg="$(sanitize_abs_dir "${CONFIG_DIR}")"
+  safe_geo="$(sanitize_abs_dir "${GEODATA_DIR}")"
+
   systemctl disable --now glashd 2>/dev/null || true
-  rm -f "${SERVICE_FILE}" "${BIN_DIR}/glashd" "${BIN_DIR}/mihomo"
+  rm -f "${SERVICE_FILE}" "${BIN_DIR}/glashd" "${BIN_DIR}/mihomo" /run/glash-mihomo.pid
+
+  # Clean Glash-managed runtime artifacts (in-panel updated core, GeoData, ruleset/cache)
+  # while preserving user subscriptions, profiles, configs, and /etc/default/glash.
+  if [[ -n "${safe_cfg}" && -d "${safe_cfg}" ]]; then
+    rm -rf "${safe_cfg}/glash/bin" "${safe_cfg}/ruleset" "${safe_cfg}/cache.db" 2>/dev/null || true
+    for gf in geoip.metadb geoip.dat GeoIP.dat geosite.dat GeoSite.dat country.mmdb Country.mmdb ASN.mmdb Model.bin; do
+      rm -f "${safe_cfg}/${gf}" 2>/dev/null || true
+    done
+  fi
+  if [[ -n "${safe_geo}" && -d "${safe_geo}" ]]; then
+    for gf in geoip.metadb geoip.dat GeoIP.dat geosite.dat GeoSite.dat country.mmdb Country.mmdb ASN.mmdb Model.bin; do
+      rm -f "${safe_geo}/${gf}" 2>/dev/null || true
+    done
+    rmdir "${safe_geo}" 2>/dev/null || true
+  fi
+  rmdir /var/lib/glash 2>/dev/null || true
+
   systemctl daemon-reload 2>/dev/null || true
-  echo "glash 已卸载（配置目录 ${CONFIG_DIR} 已保留，如需彻底清理请手动删除）。"
+  echo "glash 已卸载（Mihomo 内核、GeoData 与运行缓存已清理；配置目录 ${CONFIG_DIR} 已保留，如需彻底清理请手动删除）。"
   exit 0
 fi
 

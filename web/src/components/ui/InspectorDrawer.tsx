@@ -52,7 +52,7 @@ export function InspectorDrawer({
               <div className="sm:hidden pt-2.5 pb-0.5 flex justify-center shrink-0" aria-hidden="true">
                 <span className="w-9 h-1 rounded-full bg-faint" />
               </div>
-              <header className="flex items-start justify-between gap-3 px-4 sm:px-5 pt-4 pb-3 shrink-0">
+              <header className="ui-drawer-header flex items-start justify-between gap-3 px-4 sm:px-5 pb-3 shrink-0">
                 <div className="min-w-0">
                   <Dialog.Title className="text-md font-semibold tracking-[-0.02em] text-ink m-0 truncate">
                     {title}

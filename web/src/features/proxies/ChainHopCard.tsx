@@ -126,7 +126,7 @@ export const ChainHopCard = memo(function ChainHopCard({
           value={hop.target ?? ''}
           options={existingOptions}
           placeholder={meta.allowGroups ? '选择策略组或节点...' : '选择代理节点...'}
-          searchPlaceholder="搜索节点..."
+          searchPlaceholder={meta.allowGroups ? '搜索策略组或节点...' : '搜索节点...'}
           onChange={(e) => onChange({ mode: 'existing', target: e.target.value })}
         />
       ) : null}

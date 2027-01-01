@@ -159,69 +159,85 @@ func ExtractInventory(compiledYAML []byte, ov config.Overrides) (Inventory, erro
 		}{prefix: ChainInternalPrefix + cn + " · ", id: ch.ID})
 	}
 
-	if proxiesNode, _ := findMapValue(root, "proxies"); proxiesNode != nil && proxiesNode.Kind == yaml.SequenceNode {
-		inv.Proxies = make([]ProxyItemSummary, 0, len(proxiesNode.Content))
-		for _, item := range proxiesNode.Content {
-			if item.Kind != yaml.MappingNode {
-				continue
-			}
-			name := readStrKey(item, "name")
-			if name == "" {
-				continue
-			}
-			rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
-			_, isCustom := ov.ProxyPatches[name]
-			chainID := ""
-			chainRole := ""
-			if cid, ok := chainExitByName[name]; ok {
-				chainID = cid
-				chainRole = "exit"
-			} else if strings.HasPrefix(name, ChainInternalPrefix) {
-				chainRole = "internal"
-				for _, p := range chainInternalPrefixes {
-					if strings.HasPrefix(name, p.prefix) {
-						chainID = p.id
-						break
+	if proxiesNode, _ := findMapValue(root, "proxies"); proxiesNode != nil {
+		if proxiesNode.Kind == yaml.AliasNode && proxiesNode.Alias != nil {
+			proxiesNode = proxiesNode.Alias
+		}
+		if proxiesNode.Kind == yaml.SequenceNode {
+			inv.Proxies = make([]ProxyItemSummary, 0, len(proxiesNode.Content))
+			for _, item := range proxiesNode.Content {
+				if item.Kind == yaml.AliasNode && item.Alias != nil {
+					item = item.Alias
+				}
+				if item.Kind != yaml.MappingNode {
+					continue
+				}
+				name := readStrKey(item, "name")
+				if name == "" {
+					continue
+				}
+				rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
+				_, isCustom := ov.ProxyPatches[name]
+				chainID := ""
+				chainRole := ""
+				if cid, ok := chainExitByName[name]; ok {
+					chainID = cid
+					chainRole = "exit"
+				} else if strings.HasPrefix(name, ChainInternalPrefix) {
+					chainRole = "internal"
+					for _, p := range chainInternalPrefixes {
+						if strings.HasPrefix(name, p.prefix) {
+							chainID = p.id
+							break
+						}
 					}
 				}
+				inv.Proxies = append(inv.Proxies, ProxyItemSummary{
+					Name:       name,
+					Type:       readStrKey(item, "type"),
+					Server:     readStrKey(item, "server"),
+					Port:       readIntKey(item, "port"),
+					YAML:       rawItem,
+					Customized: isCustom,
+					ChainID:    chainID,
+					ChainRole:  chainRole,
+				})
 			}
-			inv.Proxies = append(inv.Proxies, ProxyItemSummary{
-				Name:       name,
-				Type:       readStrKey(item, "type"),
-				Server:     readStrKey(item, "server"),
-				Port:       readIntKey(item, "port"),
-				YAML:       rawItem,
-				Customized: isCustom,
-				ChainID:    chainID,
-				ChainRole:  chainRole,
-			})
 		}
 	}
 
-	if groupsNode, _ := findMapValue(root, "proxy-groups"); groupsNode != nil && groupsNode.Kind == yaml.SequenceNode {
-		inv.Groups = make([]GroupItemSummary, 0, len(groupsNode.Content))
-		for _, item := range groupsNode.Content {
-			if item.Kind != yaml.MappingNode {
-				continue
+	if groupsNode, _ := findMapValue(root, "proxy-groups"); groupsNode != nil {
+		if groupsNode.Kind == yaml.AliasNode && groupsNode.Alias != nil {
+			groupsNode = groupsNode.Alias
+		}
+		if groupsNode.Kind == yaml.SequenceNode {
+			inv.Groups = make([]GroupItemSummary, 0, len(groupsNode.Content))
+			for _, item := range groupsNode.Content {
+				if item.Kind == yaml.AliasNode && item.Alias != nil {
+					item = item.Alias
+				}
+				if item.Kind != yaml.MappingNode {
+					continue
+				}
+				name := readStrKey(item, "name")
+				if name == "" || name == ProbeGroupName {
+					continue
+				}
+				rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
+				_, isPatched := ov.GroupPatches[name]
+				isCustom := isPatched || len(ov.GroupMemberAdds[name]) > 0 || len(ov.GroupMemberRemovals[name]) > 0
+				inv.Groups = append(inv.Groups, GroupItemSummary{
+					Name:       name,
+					Type:       readStrKey(item, "type"),
+					Proxies:    readStrListKey(item, "proxies"),
+					Use:        readStrListKey(item, "use"),
+					URL:        readStrKey(item, "url"),
+					Interval:   readRawIntKey(item, "interval"),
+					Tolerance:  readRawIntKey(item, "tolerance"),
+					YAML:       rawItem,
+					Customized: isCustom,
+				})
 			}
-			name := readStrKey(item, "name")
-			if name == "" || name == ProbeGroupName {
-				continue
-			}
-			rawItem, _ := encodeMappingNodeToBuf(&encBuf, item)
-			_, isPatched := ov.GroupPatches[name]
-			isCustom := isPatched || len(ov.GroupMemberAdds[name]) > 0 || len(ov.GroupMemberRemovals[name]) > 0
-			inv.Groups = append(inv.Groups, GroupItemSummary{
-				Name:       name,
-				Type:       readStrKey(item, "type"),
-				Proxies:    readStrListKey(item, "proxies"),
-				Use:        readStrListKey(item, "use"),
-				URL:        readStrKey(item, "url"),
-				Interval:   readRawIntKey(item, "interval"),
-				Tolerance:  readRawIntKey(item, "tolerance"),
-				YAML:       rawItem,
-				Customized: isCustom,
-			})
 		}
 	}
 	return inv, nil
@@ -524,6 +540,9 @@ func readStrKey(mapping *yaml.Node, key string) string {
 
 func readStrListKey(mapping *yaml.Node, key string) []string {
 	v, _ := findMapValue(mapping, key)
+	if v != nil && v.Kind == yaml.AliasNode && v.Alias != nil {
+		v = v.Alias
+	}
 	if v == nil || v.Kind != yaml.SequenceNode {
 		return []string{}
 	}

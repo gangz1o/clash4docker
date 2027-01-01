@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=glash
-PKG_VERSION:=3.9.0
+PKG_VERSION:=3.9.1
 PKG_RELEASE:=1
 
 PKG_LICENSE:=MIT
@@ -61,7 +61,7 @@ endef
 
 define Package/glash/postinst
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -n "$${IPKG_INSTROOT:-}" ] && exit 0
 mkdir -p /etc/glash/hooks.d /usr/share/glash/geodata /usr/libexec/glash
 /etc/init.d/glash enable >/dev/null 2>&1 || true
 /etc/init.d/glash restart >/dev/null 2>&1 || true
@@ -70,10 +70,39 @@ endef
 
 define Package/glash/prerm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ -n "$${IPKG_INSTROOT:-}" ] && exit 0
 /etc/init.d/glash stop >/dev/null 2>&1 || true
 /etc/init.d/glash disable >/dev/null 2>&1 || true
 /usr/share/glash/lifecycle.sh down >/dev/null 2>&1 || true
+exit 0
+endef
+
+define Package/glash/postrm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT:-}" ] && exit 0
+# Skip cleanup during opkg upgrade (opkg passes "upgrade"; apk post-deinstall only runs on apk del).
+case "$${1:-}" in
+	upgrade|failed-upgrade|abort-install|abort-upgrade|disappear)
+		exit 0
+		;;
+esac
+cfg_dir="$$(uci -q get glash.main.config_dir 2>/dev/null || true)"
+[ -n "$$cfg_dir" ] || cfg_dir="/etc/glash"
+cfg_dir="$$(printf '%s' "$$cfg_dir" | tr -cd 'a-zA-Z0-9_./-' | sed 's://*:/:g')"
+while [ "$${cfg_dir%/}" != "$$cfg_dir" ]; do cfg_dir="$${cfg_dir%/}"; done
+case "$$cfg_dir" in
+	""|/|/etc|/usr|/var|/tmp|/root|/overlay|*..*) cfg_dir="" ;;
+	/*) ;;
+	*) cfg_dir="" ;;
+esac
+if [ -n "$$cfg_dir" ] && [ -d "$$cfg_dir" ]; then
+	rm -rf "$$cfg_dir/glash/bin" "$$cfg_dir/ruleset" "$$cfg_dir/cache.db" 2>/dev/null || true
+	for gf in geoip.metadb geoip.dat GeoIP.dat geosite.dat GeoSite.dat country.mmdb Country.mmdb ASN.mmdb Model.bin; do
+		rm -f "$$cfg_dir/$$gf" 2>/dev/null || true
+	done
+fi
+rm -rf /usr/share/glash/geodata /var/run/glash-core-dl.lock /tmp/glash-openwrt.log /var/run/glash-mihomo.pid /var/run/glash-fw.state /var/run/glash-dnsmasq.state 2>/dev/null || true
+rmdir /usr/share/glash /usr/libexec/glash 2>/dev/null || true
 exit 0
 endef
 

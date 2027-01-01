@@ -238,6 +238,70 @@ for line in "DISTRIB_ARCH='x86_64'" 'DISTRIB_ARCH="aarch64_cortex-a72"' "DISTRIB
 done
 echo "PASS: Test 9"
 
+echo "=== [Test 10] Verify glash Makefile maintainer scripts & postrm upgrade vs remove/apk-del ==="
+# Verify build-packages.sh extracts canonical maintainer scripts from Makefile (no duplicate copy).
+for blk in postinst prerm postrm; do
+  grep -Fq "Package/glash/${blk}" /repo/packaging/openwrt/build-packages.sh
+  awk -v hdr="define Package/glash/${blk}" '
+    $0 == hdr { flag = 1; next }
+    $0 == "endef" && flag { flag = 0; exit }
+    flag { gsub(/\$\$/, "$"); print }
+  ' /repo/packaging/openwrt/glash/Makefile > "/tmp/test-glash-${blk}.sh"
+  test -s "/tmp/test-glash-${blk}.sh"
+  sh -n "/tmp/test-glash-${blk}.sh"
+done
+
+seed_openwrt_runtime() {
+  mkdir -p /etc/glash/glash/bin /etc/glash/ruleset /usr/share/glash/geodata /usr/libexec/glash /usr/bin
+  printf 'user-config\n' > /etc/glash/config.yaml
+  printf '{"profiles":[]}\n' > /etc/glash/glash/state.json
+  printf 'managed-mihomo' > /etc/glash/glash/bin/mihomo
+  printf '{"version":"v1.19.33"}\n' > /etc/glash/glash/bin/meta.json
+  printf 'cache-data' > /etc/glash/cache.db
+  printf 'rule-data' > /etc/glash/ruleset/proxy.mrs
+  printf 'geoip-data' > /etc/glash/geoip.metadb
+  printf 'model-data' > /etc/glash/Model.bin
+  printf 'geoip-share' > /usr/share/glash/geodata/geoip.metadb
+  printf 'manual-libexec' > /usr/libexec/glash/mihomo
+  printf 'external-usrbin' > /usr/bin/mihomo
+}
+
+# 10a. opkg upgrade MUST NOT remove managed core/GeoData/cache
+seed_openwrt_runtime
+sh /tmp/test-glash-postrm.sh upgrade
+test -f /etc/glash/glash/bin/mihomo
+test -f /usr/share/glash/geodata/geoip.metadb
+test -f /etc/glash/cache.db
+test -f /etc/glash/ruleset/proxy.mrs
+
+# 10b. opkg remove MUST remove managed core/GeoData/cache while keeping user configs & external binaries
+sh /tmp/test-glash-postrm.sh remove
+test ! -e /etc/glash/glash/bin
+test ! -e /etc/glash/ruleset
+test ! -e /etc/glash/cache.db
+test ! -e /etc/glash/geoip.metadb
+test ! -e /etc/glash/Model.bin
+test ! -e /usr/share/glash/geodata
+test -f /etc/glash/config.yaml
+test -f /etc/glash/glash/state.json
+test -f /etc/config/glash
+test -f /usr/libexec/glash/mihomo
+test -f /usr/bin/mihomo
+
+# 10c. APKv3 post-deinstall (passes old package version, e.g. 3.9.0-r1) MUST also clean managed runtime assets
+seed_openwrt_runtime
+sh /tmp/test-glash-postrm.sh 3.9.0-r1
+test ! -e /etc/glash/glash/bin
+test ! -e /etc/glash/ruleset
+test ! -e /etc/glash/cache.db
+test ! -e /etc/glash/geoip.metadb
+test ! -e /usr/share/glash/geodata
+test -f /etc/glash/config.yaml
+test -f /etc/glash/glash/state.json
+test -f /usr/libexec/glash/mihomo
+test -f /usr/bin/mihomo
+echo "PASS: Test 10"
+
 echo ""
 echo "========================================="
 echo "ALL OPENWRT BUSYBOX & NFT TESTS PASSED!"

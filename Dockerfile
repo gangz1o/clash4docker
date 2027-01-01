@@ -18,7 +18,7 @@ RUN pnpm check
 FROM --platform=$BUILDPLATFORM golang:1.24-alpine AS go-builder
 
 ARG TARGETARCH
-ARG GLASH_VERSION=3.9.0
+ARG GLASH_VERSION=3.9.1
 ARG GLASH_PLUGIN_STATS_URL=""
 
 WORKDIR /src
@@ -107,7 +107,7 @@ RUN mkdir -p /build/geodata && \
 # ==================== 4. 最终精简运行时镜像 ====================
 FROM alpine:3.21
 
-ARG GLASH_VERSION=3.9.0
+ARG GLASH_VERSION=3.9.1
 ARG MIHOMO_VARIANT=official
 
 LABEL maintainer="gangz1o"

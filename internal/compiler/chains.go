@@ -57,6 +57,10 @@ func ApplyProxyChains(
 	}
 
 	proxiesNode, _ := findMapValue(root, "proxies")
+	if proxiesNode != nil && proxiesNode.Kind == yaml.AliasNode && proxiesNode.Alias != nil {
+		proxiesNode = cloneNodeWithoutAnchors(proxiesNode.Alias)
+		setMapValue(root, "proxies", proxiesNode)
+	}
 	if proxiesNode == nil || proxiesNode.Kind != yaml.SequenceNode {
 		proxiesNode = &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 		setMapValue(root, "proxies", proxiesNode)
@@ -64,36 +68,12 @@ func ApplyProxyChains(
 	proxiesNode.Style = 0
 
 	groupsNode, _ := findMapValue(root, "proxy-groups")
-
-	// Index existing proxies and groups from the base config (plus overrides).
-	proxyByName := map[string]*yaml.Node{}
-	for _, item := range proxiesNode.Content {
-		if item.Kind != yaml.MappingNode {
-			continue
-		}
-		if name := strings.TrimSpace(readStrKey(item, "name")); name != "" {
-			proxyByName[name] = item
-		}
-	}
-	groupByName := map[string]*yaml.Node{}
-	if groupsNode != nil && groupsNode.Kind == yaml.SequenceNode {
-		for _, item := range groupsNode.Content {
-			if item.Kind != yaml.MappingNode {
-				continue
-			}
-			if name := strings.TrimSpace(readStrKey(item, "name")); name != "" {
-				groupByName[name] = item
-			}
-		}
+	if groupsNode != nil && groupsNode.Kind == yaml.AliasNode && groupsNode.Alias != nil {
+		groupsNode = cloneNodeWithoutAnchors(groupsNode.Alias)
+		setMapValue(root, "proxy-groups", groupsNode)
 	}
 
-	usedNames := map[string]bool{}
-	for n := range proxyByName {
-		usedNames[n] = true
-	}
-	for n := range groupByName {
-		usedNames[n] = true
-	}
+	idx := indexChainTargets(proxiesNode, groupsNode)
 
 	statuses := make([]ChainCompileStatus, 0, len(chains))
 	for _, ch := range chains {
@@ -105,7 +85,7 @@ func ApplyProxyChains(
 		}
 
 		name := strings.TrimSpace(ch.Name)
-		if err := validateChainName(name, usedNames); err != nil {
+		if err := validateChainName(name, idx.usedNames); err != nil {
 			if strict {
 				return statuses, err
 			}
@@ -120,7 +100,7 @@ func ApplyProxyChains(
 		stageUsed := map[string]bool{}
 		allocUnique := func(base string) string {
 			cand := base
-			for seq := 2; usedNames[cand] || stageUsed[cand]; seq++ {
+			for seq := 2; idx.usedNames[cand] || stageUsed[cand]; seq++ {
 				cand = fmt.Sprintf("%s #%d", base, seq)
 			}
 			stageUsed[cand] = true
@@ -128,9 +108,7 @@ func ApplyProxyChains(
 		}
 
 		// 1. Entry hop (required; may reference a strategy group OR concrete node).
-		entryRef, entryLabel, entryNode, err := resolveChainHop(
-			ch.Entry, "入口", true, proxyByName, groupByName, loader,
-		)
+		entryRef, entryLabel, entryNode, err := resolveChainHop(ch.Entry, "入口", true, idx, loader)
 		if err != nil {
 			if strict {
 				return statuses, fmt.Errorf("链式代理「%s」%w", name, err)
@@ -141,6 +119,7 @@ func ApplyProxyChains(
 			continue
 		}
 		var prevNode *yaml.Node
+		entryIsGroup := false
 		if entryNode != nil {
 			entryName := allocUnique(ChainInternalPrefix + name + " · 入口")
 			_ = setMapScalar(entryNode, "name", entryName)
@@ -149,18 +128,22 @@ func ApplyProxyChains(
 			entryRef = entryName
 			prevNode = entryNode
 		} else {
-			prevNode = proxyByName[entryRef]
+			prevNode = idx.proxyByName[entryRef]
+			_, entryIsGroup = idx.groupByName[entryRef]
 		}
 		st.ResolvedEntry = entryLabel
 
 		prevRef := entryRef
 		var warnings []string
+		if entryIsGroup {
+			if w := checkEntryGroupLoopWarning(entryRef, name, ch.AddToGroups); w != "" {
+				warnings = append(warnings, w)
+			}
+		}
 
 		// 2. Relay hop (optional; must resolve to a concrete node).
 		if ch.Relay.Mode != "" && ch.Relay.Mode != config.ChainHopNone {
-			_, relayLabel, relayNode, relayErr := resolveChainHop(
-				ch.Relay, "中转", false, proxyByName, groupByName, loader,
-			)
+			_, relayLabel, relayNode, relayErr := resolveChainHop(ch.Relay, "中转", false, idx, loader)
 			if relayErr != nil {
 				if strict {
 					return statuses, fmt.Errorf("链式代理「%s」%w", name, relayErr)
@@ -183,9 +166,7 @@ func ApplyProxyChains(
 		}
 
 		// 3. Exit hop (required; must resolve to a concrete node, named as chain.Name).
-		_, exitLabel, exitNode, exitErr := resolveChainHop(
-			ch.Exit, "出口", false, proxyByName, groupByName, loader,
-		)
+		_, exitLabel, exitNode, exitErr := resolveChainHop(ch.Exit, "出口", false, idx, loader)
 		if exitErr != nil {
 			if strict {
 				return statuses, fmt.Errorf("链式代理「%s」%w", name, exitErr)
@@ -206,10 +187,8 @@ func ApplyProxyChains(
 
 		// Commit staged nodes into root proxies & indices.
 		for _, node := range staged {
-			n := strings.TrimSpace(readStrKey(node, "name"))
 			proxiesNode.Content = append(proxiesNode.Content, node)
-			proxyByName[n] = node
-			usedNames[n] = true
+			idx.registerProxy(node)
 		}
 
 		// Attach final exit node to requested strategy groups incrementally.
@@ -222,6 +201,79 @@ func ApplyProxyChains(
 	}
 
 	return statuses, nil
+}
+
+type chainTargetIndex struct {
+	proxyByName  map[string]*yaml.Node
+	proxyTrimmed map[string]string
+	groupByName  map[string]*yaml.Node
+	groupTrimmed map[string]string
+	usedNames    map[string]bool
+}
+
+func indexChainTargets(proxiesNode, groupsNode *yaml.Node) *chainTargetIndex {
+	idx := &chainTargetIndex{
+		proxyByName:  map[string]*yaml.Node{},
+		proxyTrimmed: map[string]string{},
+		groupByName:  map[string]*yaml.Node{},
+		groupTrimmed: map[string]string{},
+		usedNames:    map[string]bool{},
+	}
+	if proxiesNode != nil && proxiesNode.Kind == yaml.SequenceNode {
+		for _, item := range proxiesNode.Content {
+			node := derefNode(item)
+			if node != nil && node.Kind == yaml.MappingNode {
+				idx.registerProxy(node)
+			}
+		}
+	}
+	if groupsNode != nil && groupsNode.Kind == yaml.SequenceNode {
+		for _, item := range groupsNode.Content {
+			node := derefNode(item)
+			if node == nil || node.Kind != yaml.MappingNode {
+				continue
+			}
+			rawName := readStrKey(node, "name")
+			trimmed := strings.TrimSpace(rawName)
+			if trimmed == "" {
+				continue
+			}
+			idx.groupByName[rawName] = node
+			if _, exists := idx.groupTrimmed[trimmed]; !exists {
+				idx.groupTrimmed[trimmed] = rawName
+			}
+			idx.usedNames[rawName] = true
+			idx.usedNames[trimmed] = true
+		}
+	}
+	return idx
+}
+
+func (idx *chainTargetIndex) registerProxy(node *yaml.Node) {
+	rawName := readStrKey(node, "name")
+	trimmed := strings.TrimSpace(rawName)
+	if trimmed == "" {
+		return
+	}
+	idx.proxyByName[rawName] = node
+	if _, exists := idx.proxyTrimmed[trimmed]; !exists {
+		idx.proxyTrimmed[trimmed] = rawName
+	}
+	idx.usedNames[rawName] = true
+	idx.usedNames[trimmed] = true
+}
+
+func checkEntryGroupLoopWarning(entryGroup, chainName string, addToGroups []string) string {
+	entryTrimmed := strings.TrimSpace(entryGroup)
+	for _, g := range addToGroups {
+		if strings.TrimSpace(g) == entryTrimmed {
+			return fmt.Sprintf(
+				"入口策略组「%s」同时在“加入策略组”中，请勿在该组内直接选中「%s」（会造成循环依赖）；建议将入口改为其他地区/自动测速组，或仅加入独立分流组",
+				entryTrimmed, chainName,
+			)
+		}
+	}
+	return ""
 }
 
 // BuildSingleProxyNodeYAML converts a ProxyChain hop's residential spec or raw URI into normalized single-node YAML.
@@ -252,55 +304,6 @@ func BuildSingleProxyNodeYAML(hop config.ChainHop) (string, error) {
 	}
 }
 
-// InspectProxyChains evaluates the effective status of all chains against the raw source profile YAML
-// using fast top-level YAML slicing (skipping unrelated rules sections).
-func InspectProxyChains(
-	baseYAML []byte,
-	ov config.Overrides,
-	loader ProfileNodeLoader,
-) []ChainCompileStatus {
-	if len(ov.Chains) == 0 {
-		return []ChainCompileStatus{}
-	}
-	var root *yaml.Node
-	if len(baseYAML) > 0 {
-		if _, r, err := parseSelectedMappingDoc(baseYAML, "proxies", "proxy-groups"); err == nil && r != nil {
-			root = r
-		}
-	}
-	if root == nil {
-		root = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	}
-	_ = ApplyProxyAndGroupOverrides(root, ov)
-	statuses, _ := ApplyProxyChains(root, ov.Chains, loader, false)
-	return statuses
-}
-
-// ExtractNamedProxyFromYAML locates a specific proxy mapping node by name from a Clash YAML document.
-func ExtractNamedProxyFromYAML(clashYAML []byte, nodeName string) (*yaml.Node, error) {
-	target := strings.TrimSpace(nodeName)
-	if target == "" {
-		return nil, fmt.Errorf("未指定节点名称")
-	}
-	_, root, err := parseSelectedMappingDoc(clashYAML, "proxies")
-	if err != nil {
-		return nil, err
-	}
-	proxiesNode, _ := findMapValue(root, "proxies")
-	if proxiesNode == nil || proxiesNode.Kind != yaml.SequenceNode {
-		return nil, fmt.Errorf("配置源中未包含 proxies 列表")
-	}
-	for _, item := range proxiesNode.Content {
-		if item.Kind != yaml.MappingNode {
-			continue
-		}
-		if strings.TrimSpace(readStrKey(item, "name")) == target {
-			return cloneNode(item), nil
-		}
-	}
-	return nil, fmt.Errorf("配置源中未找到节点「%s」", target)
-}
-
 func validateChainName(name string, usedNames map[string]bool) error {
 	if name == "" {
 		return fmt.Errorf("链式代理名称不能为空")
@@ -321,8 +324,7 @@ func resolveChainHop(
 	hop config.ChainHop,
 	roleLabel string,
 	allowGroupRef bool,
-	proxyByName map[string]*yaml.Node,
-	groupByName map[string]*yaml.Node,
+	idx *chainTargetIndex,
 	loader ProfileNodeLoader,
 ) (refName string, displayLabel string, clonedNode *yaml.Node, err error) {
 	switch hop.Mode {
@@ -330,24 +332,42 @@ func resolveChainHop(
 		return "", "", nil, fmt.Errorf("必须配置%s节点", roleLabel)
 
 	case config.ChainHopExisting:
-		target := strings.TrimSpace(hop.Target)
+		rawTarget := hop.Target
+		target := strings.TrimSpace(rawTarget)
 		if target == "" {
 			return "", "", nil, fmt.Errorf("请选择%s目标", roleLabel)
 		}
-		if _, isGroup := groupByName[target]; isGroup {
-			if !allowGroupRef {
-				return "", "", nil, fmt.Errorf("%s必须选择具体代理节点，策略组「%s」仅可用作入口", roleLabel, target)
-			}
-			return target, "策略组 · " + target, nil, nil
+		exactGroup := ""
+		if _, isGroup := idx.groupByName[rawTarget]; isGroup {
+			exactGroup = rawTarget
+		} else if matched, isGroup := idx.groupTrimmed[target]; isGroup {
+			exactGroup = matched
 		}
-		pNode, ok := proxyByName[target]
-		if !ok {
+		if exactGroup != "" {
+			if !allowGroupRef {
+				return "", "", nil, fmt.Errorf("%s必须选择具体代理节点，策略组「%s」仅可用作入口", roleLabel, strings.TrimSpace(exactGroup))
+			}
+			return exactGroup, "策略组 · " + strings.TrimSpace(exactGroup), nil, nil
+		}
+		exactProxy := ""
+		var pNode *yaml.Node
+		if n, ok := idx.proxyByName[rawTarget]; ok {
+			exactProxy = rawTarget
+			pNode = n
+		} else if matched, ok := idx.proxyTrimmed[target]; ok {
+			exactProxy = matched
+			pNode = idx.proxyByName[matched]
+		}
+		if pNode == nil {
+			if allowGroupRef {
+				return "", "", nil, fmt.Errorf("%s节点或策略组「%s」在当前配置中不存在", roleLabel, target)
+			}
 			return "", "", nil, fmt.Errorf("%s节点「%s」在当前配置中不存在", roleLabel, target)
 		}
 		if allowGroupRef {
-			return target, target, nil, nil
+			return exactProxy, strings.TrimSpace(exactProxy), nil, nil
 		}
-		return "", target, cloneNode(pNode), nil
+		return "", strings.TrimSpace(exactProxy), cloneNodeWithoutAnchors(pNode), nil
 
 	case config.ChainHopProfileNode:
 		pid := strings.TrimSpace(hop.ProfileID)
@@ -499,7 +519,11 @@ func attachChainToGroups(groupsNode *yaml.Node, chainName string, targetGroups [
 	if len(wanted) == 0 {
 		return
 	}
-	for _, group := range groupsNode.Content {
+	for i, group := range groupsNode.Content {
+		if group.Kind == yaml.AliasNode && group.Alias != nil {
+			group = cloneNodeWithoutAnchors(group.Alias)
+			groupsNode.Content[i] = group
+		}
 		if group.Kind != yaml.MappingNode {
 			continue
 		}
