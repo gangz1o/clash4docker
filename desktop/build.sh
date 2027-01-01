@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-VERSION="${GLASH_VERSION:-3.9.1}"
+VERSION="${GLASH_VERSION:-3.9.2}"
 DIST_DIR="${SCRIPT_DIR}/dist"
 CACHE_DIR="${SCRIPT_DIR}/.cache"
 SKIP_WEB_BUILD="${SKIP_WEB_BUILD:-0}"

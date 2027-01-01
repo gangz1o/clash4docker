@@ -21,7 +21,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/memguard"
 )
 
-var desktopVersion = "3.9.1-desktop"
+var desktopVersion = "3.9.2-desktop"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print glash-desktop version and exit")

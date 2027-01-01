@@ -1,26 +1,6 @@
-import {
-  drawActiveCountries2D,
-  drawCountryBase2D,
-} from '@/features/overview/globe/globeCountriesDraw';
-import {
-  arcColor,
-  beaconColor,
-  drawBeaconCore,
-  drawFlagPill,
-  drawSecondaryFlagPills,
-  makeArcHit,
-  makeBeaconHit,
-  pickBestHit,
-  type HitEntry,
-  type LabelRect,
-} from '@/features/overview/globe/globeDrawUtils';
-import {
-  computeMap2DRect,
-  project2D,
-  sampleQuadArc2D,
-  type Map2DRect,
-  type Point2D,
-} from '@/features/overview/globe/globeProjection';
+import { drawActiveCountries2D, drawCountryBase2D } from '@/features/overview/globe/globeCountriesDraw';
+import { arcColor, beaconColor, drawBeaconCore, drawFlagPill, drawSecondaryFlagPills, makeArcHit, makeBeaconHit, pickBestHit, type HitEntry, type LabelRect } from '@/features/overview/globe/globeDrawUtils';
+import { computeMap2DRect, project2D, sampleQuadArc2D, type Map2DRect, type Point2D } from '@/features/overview/globe/globeProjection';
 import { rgba, type GlobePalette } from '@/features/overview/globe/globeTheme';
 import type { HoverTarget, RouteRadarModel } from '@/features/overview/globe/routeTypes';
 import { getFlatLandDots } from '@/features/overview/globe/worldLandMask';
@@ -34,6 +14,7 @@ export interface Render2DInput {
   reducedMotion: boolean;
   palette: GlobePalette;
   model: RouteRadarModel;
+  arcPhases?: ReadonlyMap<string, number>;
   activeRouteId: string | null;
   pointer: { x: number; y: number } | null;
 }
@@ -47,9 +28,12 @@ interface BaseMapCache {
 }
 
 let baseCache: BaseMapCache | null = null;
-const arc2DCache = new WeakMap<RouteRadarModel, { sizeKey: string; arcs: Point2D[][] }>();
+let arc2DSizeKey = '';
+const arc2DCurves = new Map<string, Point2D[]>();
 
 export function releaseGlobe2DCache(): void {
+  arc2DCurves.clear();
+  arc2DSizeKey = '';
   if (!baseCache) return;
   baseCache.canvas.width = 0;
   baseCache.canvas.height = 0;
@@ -138,24 +122,25 @@ function getStaticBaseMap(width: number, height: number, dpr: number, p: GlobePa
 
 function getCachedArcs2D(model: RouteRadarModel, rect: Map2DRect, height: number): Point2D[][] {
   const sizeKey = `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)},${height}`;
-  const hit = arc2DCache.get(model);
-  if (hit && hit.sizeKey === sizeKey) return hit.arcs;
-  const arcs = model.arcs.map((a) =>
-    sampleQuadArc2D(
-      project2D(a.from.lat, a.from.lon, rect),
-      project2D(a.to.lat, a.to.lon, rect),
-      STEPS_2D,
-      0.22,
-      34,
-      height - 24,
-    ),
-  );
-  arc2DCache.set(model, { sizeKey, arcs });
-  return arcs;
+  if (arc2DSizeKey !== sizeKey) {
+    arc2DCurves.clear();
+    arc2DSizeKey = sizeKey;
+  } else if (arc2DCurves.size > 128) {
+    arc2DCurves.clear();
+  }
+  return model.arcs.map((a) => {
+    const k = `${a.from.lat.toFixed(2)},${a.from.lon.toFixed(2)}>${a.to.lat.toFixed(2)},${a.to.lon.toFixed(2)}`;
+    let pts = arc2DCurves.get(k);
+    if (!pts) {
+      pts = sampleQuadArc2D(project2D(a.from.lat, a.from.lon, rect), project2D(a.to.lat, a.to.lon, rect), STEPS_2D, 0.22, 34, height - 24);
+      arc2DCurves.set(k, pts);
+    }
+    return pts;
+  });
 }
 
 export function renderMap2D(input: Render2DInput): HoverTarget | null {
-  const { ctx, width, height, dpr, timeSec, reducedMotion, palette: p, model, activeRouteId, pointer } = input;
+  const { ctx, width, height, dpr, timeSec, reducedMotion, palette: p, model, arcPhases, activeRouteId, pointer } = input;
   const { canvas: baseCanvas, rect } = getStaticBaseMap(width, height, dpr, p);
   ctx.drawImage(baseCanvas, 0, 0, width, height);
   drawActiveCountries2D(ctx, rect, model, p);
@@ -188,10 +173,10 @@ export function renderMap2D(input: Render2DInput): HoverTarget | null {
     ctx.stroke();
 
     if (!reducedMotion && !dimmed) {
-      const speed = arc.standby ? 0.24 : 0.32 + Math.min(0.65, Math.log10(1 + arc.downSpeed + arc.upSpeed) * 0.085);
+      const basePhase = arcPhases?.get(arc.id) ?? ((timeSec * 0.3 + ai * 0.31) % 1);
       const count = isFocus || arc.weight > 0.65 ? 2 : 1;
       for (let pk = 0; pk < count; pk++) {
-        const phase = (timeSec * speed + ai * 0.31 + pk * 0.5) % 1;
+        const phase = (basePhase + pk * 0.5) % 1;
         const headIdx = phase * STEPS_2D;
         for (let t = 6; t >= 0; t--) {
           const idxF = headIdx - t * 0.7;

@@ -8,8 +8,8 @@ ANDROID_APP_DIR="${SCRIPT_DIR}/app"
 DIST_DIR="${SCRIPT_DIR}/dist"
 CACHE_DIR="${SCRIPT_DIR}/.cache"
 
-VERSION="${GLASH_VERSION:-3.9.1-android}"
-VERSION_CODE="${GLASH_VERSION_CODE:-30901}"
+VERSION="${GLASH_VERSION:-3.9.2-android}"
+VERSION_CODE="${GLASH_VERSION_CODE:-30902}"
 ABIS="${ABIS:-arm64-v8a}"                         # 支持 arm64-v8a, armeabi-v7a, x86_64（逗号或空格分隔）
 BUILD_TYPE="${BUILD_TYPE:-release}"               # release | debug
 SKIP_WEB_BUILD="${SKIP_WEB_BUILD:-0}"

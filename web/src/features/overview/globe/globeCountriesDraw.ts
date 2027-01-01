@@ -57,13 +57,13 @@ export function drawCountryBase2D(
 }
 
 interface ActivePaths2D {
-  sizeKey: string;
+  key: string;
   origin: Path2D | null;
   direct: Path2D | null;
   proxy: Path2D | null;
 }
 
-const active2DCache = new WeakMap<RouteRadarModel, ActivePaths2D>();
+let active2DCache: ActivePaths2D | null = null;
 
 function buildPath2D(rings: CountryRing[], rect: Map2DRect, match: (code: string) => boolean): Path2D | null {
   const path = new Path2D();
@@ -80,9 +80,6 @@ function buildPath2D(rings: CountryRing[], rect: Map2DRect, match: (code: string
 
 function getActivePaths2D(model: RouteRadarModel, rect: Map2DRect): ActivePaths2D {
   const sizeKey = `${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.w)},${Math.round(rect.h)}`;
-  const cached = active2DCache.get(model);
-  if (cached && cached.sizeKey === sizeKey) return cached;
-
   const originCode = (model.origin.code || '').toLowerCase();
   const proxyCodes = new Set<string>();
   const directCodes = new Set<string>();
@@ -99,15 +96,17 @@ function getActivePaths2D(model: RouteRadarModel, rect: Map2DRect): ActivePaths2
     else proxyCodes.add(cc);
   }
 
+  const key = `${sizeKey}|${originCode}|${Array.from(proxyCodes).sort().join(',')}|${Array.from(directCodes).sort().join(',')}`;
+  if (active2DCache && active2DCache.key === key) return active2DCache;
+
   const rings = getCountryRings();
-  const entry: ActivePaths2D = {
-    sizeKey,
+  active2DCache = {
+    key,
     origin: originCode ? buildPath2D(rings, rect, (c) => c === originCode) : null,
     direct: directCodes.size > 0 ? buildPath2D(rings, rect, (c) => directCodes.has(c) && !proxyCodes.has(c)) : null,
     proxy: proxyCodes.size > 0 ? buildPath2D(rings, rect, (c) => proxyCodes.has(c)) : null,
   };
-  active2DCache.set(model, entry);
-  return entry;
+  return active2DCache;
 }
 
 /**

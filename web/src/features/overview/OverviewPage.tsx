@@ -65,7 +65,6 @@ export function OverviewPage({ onNavigate, onOpenTunSettings }: OverviewPageProp
     trackSpeeds: !radarCollapsed,
   });
   const traffic = useMihomoTraffic(activeBackendId, canStream, {
-    enableMemoryStream: false,
     externalMemory: conn.memory,
   });
   const data = useOverviewData(activeBackendId, canStream, proxyRunning, mihomoConfig?.mode);

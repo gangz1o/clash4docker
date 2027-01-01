@@ -1,4 +1,5 @@
 import { useEffect, type MutableRefObject, type RefObject } from 'react';
+import { ArcMotionTracker } from '@/features/overview/globe/arcMotionState';
 import { renderMap2D } from '@/features/overview/globe/globeRenderer2d';
 import { renderGlobe3D } from '@/features/overview/globe/globeRenderer3d';
 import { readGlobePalette, rgba, type GlobePalette } from '@/features/overview/globe/globeTheme';
@@ -45,20 +46,21 @@ export function useRadarRenderLoop({
 
     const mql = window.matchMedia('(prefers-reduced-motion: reduce)');
     const android = isAndroidApp();
-    const passiveStepMs = android ? 42 : 33;
+    const arcMotion = new ArcMotionTracker();
     let reduced = mql.matches;
     let inView = true;
     let visible = isAppVisible();
     let hasFocus = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
     let rafId = 0;
-    let paceTimer: number | null = null;
-    let lastStepTs = 0;
+    let lastDrawTs = 0;
     const startTs = performance.now();
 
     const hasPassiveAnimation = (): boolean => {
-      if (reduced || !inView || !visible || !hasFocus) return false;
+      if (reduced || !inView || !visible) return false;
       const cur = modelRef.current;
-      return !cur.isStandby && cur.arcs.length > 0 && cur.totalDownSpeed + cur.totalUpSpeed > 0;
+      if (cur.arcs.length === 0) return false;
+      if (android && cur.isStandby) return false;
+      return true;
     };
 
     const stopLoop = () => {
@@ -66,22 +68,19 @@ export function useRadarRenderLoop({
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
-      if (paceTimer !== null) {
-        window.clearTimeout(paceTimer);
-        paceTimer = null;
-      }
-      lastStepTs = 0;
+      lastDrawTs = 0;
     };
 
     const drawFrame = (now: number) => {
-      const dtSec = lastStepTs > 0 ? (now - lastStepTs) / 1000 : 1 / 60;
-      lastStepTs = now;
+      const dtSec = lastDrawTs > 0 ? Math.min(0.05, Math.max(0, (now - lastDrawTs) / 1000)) : 1 / 60;
+      lastDrawTs = now;
       const { w, h, dpr } = sizeRef.current;
       const palette = paletteRef.current ?? readGlobePalette();
       const cam = camRef.current;
       const curMode = modeRef.current;
       const curModel = modelRef.current;
-      const allowAutoSpin = !android && w >= 640 && hasPassiveAnimation();
+      const timeSec = (now - startTs) / 1000;
+      const allowAutoSpin = !android && w >= 640 && hasFocus && !curModel.isStandby && hasPassiveAnimation();
 
       if (curMode === '3d') {
         stepCamera3D(
@@ -95,6 +94,8 @@ export function useRadarRenderLoop({
         );
       }
 
+      const arcPhases = arcMotion.step(curModel.arcs, reduced ? 0 : dtSec, timeSec);
+
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = rgba(palette.ocean, 1);
       ctx.fillRect(0, 0, w, h);
@@ -104,10 +105,11 @@ export function useRadarRenderLoop({
         width: w,
         height: h,
         dpr,
-        timeSec: (now - startTs) / 1000,
+        timeSec,
         reducedMotion: reduced,
         palette,
         model: curModel,
+        arcPhases,
         activeRouteId: activeRouteRef.current,
         pointer: cam.dragging ? null : pointerRef.current,
       };
@@ -123,21 +125,20 @@ export function useRadarRenderLoop({
       onHitChange(hit);
     };
 
+    // Pure VSync rAF loop (zero setTimeout double-wait judder):
+    // 2D desktop/web runs at full VSync; 3D desktop caps at 60 FPS; Android caps at 30 FPS.
     const tick = (now: number) => {
       rafId = 0;
       if (!inView || !visible) return;
-      drawFrame(now);
-      if (isCameraMoving(camRef.current)) {
+      const camMoving = isCameraMoving(camRef.current);
+      const minStepMs = camMoving ? 0 : android ? 31 : modeRef.current === '3d' ? 15 : 0;
+      if (lastDrawTs === 0 || minStepMs === 0 || now - lastDrawTs >= minStepMs) {
+        drawFrame(now);
+      }
+      if (camMoving || hasPassiveAnimation()) {
         rafId = window.requestAnimationFrame(tick);
-      } else if (hasPassiveAnimation()) {
-        paceTimer = window.setTimeout(() => {
-          paceTimer = null;
-          if (inView && visible && !rafId) {
-            rafId = window.requestAnimationFrame(tick);
-          }
-        }, passiveStepMs);
       } else {
-        lastStepTs = 0;
+        lastDrawTs = 0;
       }
     };
 
@@ -145,10 +146,6 @@ export function useRadarRenderLoop({
       if (!inView || !visible) {
         stopLoop();
         return;
-      }
-      if (paceTimer !== null) {
-        window.clearTimeout(paceTimer);
-        paceTimer = null;
       }
       if (!rafId) rafId = window.requestAnimationFrame(tick);
     };
@@ -202,6 +199,7 @@ export function useRadarRenderLoop({
 
     return () => {
       stopLoop();
+      arcMotion.reset();
       io.disconnect();
       unsubVis();
       mql.removeEventListener('change', onMotion);

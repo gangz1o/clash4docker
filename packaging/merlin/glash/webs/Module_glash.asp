@@ -978,7 +978,7 @@ function clearRunLogs() {
 										<div class="g-header">
 											<div class="g-title-group">
 												<span class="g-title">Glash · Mihomo 代理控制中心</span>
-												<span id="g_plugin_ver_badge" class="g-badge">插件 v3.9.1</span>
+												<span id="g_plugin_ver_badge" class="g-badge">插件 v3.9.2</span>
 												<span id="g_model_badge" class="g-badge g-badge-neutral g-hidden"></span>
 												<a class="g-badge" href="https://github.com/gangz1o/clash4docker" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
 											</div>

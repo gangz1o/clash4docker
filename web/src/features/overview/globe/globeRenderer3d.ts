@@ -17,6 +17,7 @@ export interface Render3DInput {
   reducedMotion: boolean;
   palette: GlobePalette;
   model: RouteRadarModel;
+  arcPhases?: ReadonlyMap<string, number>;
   activeRouteId: string | null;
   pointer: { x: number; y: number } | null;
 }
@@ -80,7 +81,7 @@ function flushArcBucket(
 }
 
 export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
-  const { ctx, width, height, dpr, yaw, pitch, timeSec, reducedMotion, palette: p, model, activeRouteId, pointer } = input;
+  const { ctx, width, height, dpr, yaw, pitch, timeSec, reducedMotion, palette: p, model, arcPhases, activeRouteId, pointer } = input;
   const cx = width * 0.5;
   const cy = height * 0.515;
   const maxExtentY = Math.min(cy - SAFE_TOP, height - SAFE_BOTTOM - cy);
@@ -185,10 +186,10 @@ export function renderGlobe3D(input: Render3DInput): HoverTarget | null {
     flushArcBucket(ctx, arcSegBuckets[2], rgba(color, baseAlpha * 0.95), lineW);
 
     if (!reducedMotion && !dimmed) {
-      const speed = arc.standby ? 0.24 : 0.3 + Math.min(0.65, Math.log10(1 + arc.downSpeed + arc.upSpeed) * 0.085);
+      const basePhase = arcPhases?.get(arc.id) ?? ((timeSec * 0.3 + ai * 0.29) % 1);
       const packets = isFocus || arc.weight > 0.65 ? 2 : 1;
       for (let pk = 0; pk < packets; pk++) {
-        const phase = (timeSec * speed + ai * 0.29 + pk * 0.5) % 1;
+        const phase = (basePhase + pk * 0.5) % 1;
         const headIdx = phase * ARC_STEPS;
         for (let t = 6; t >= 0; t--) {
           const idxF = headIdx - t * 0.7;
