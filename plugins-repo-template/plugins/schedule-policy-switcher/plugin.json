@@ -1,0 +1,132 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "schedule-policy-switcher",
+  "name": "分时段策略调度与一键场景切换",
+  "description": "按日常低倍率省流与晚高峰专线时段自动切换策略组，支持跨午夜时段、关键词测速优选，并在状态面板提供一键批量场景切换按钮。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/schedule-policy-switcher",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["定时切换", "场景", "晚高峰", "省流"],
+  "capabilities": ["cron", "action", "view"],
+  "permissions": ["mihomo:read", "mihomo:select", "storage"],
+  "defaultCron": "*/15 * * * *",
+  "actions": [
+    {
+      "id": "apply-schedule",
+      "label": "按当前时段立即执行",
+      "description": "根据当前时间自动切换至日常或晚高峰目标"
+    },
+    {
+      "id": "switch-day",
+      "label": "切至日常/省流模式",
+      "description": "立即应用日常时段策略组配置"
+    },
+    {
+      "id": "switch-peak",
+      "label": "切至晚高峰/专线模式",
+      "description": "立即应用晚高峰专线策略组配置"
+    },
+    {
+      "id": "switch-custom",
+      "label": "切至自定义场景",
+      "description": "立即应用自定义场景的批量策略组切换规则"
+    }
+  ],
+  "history": {
+    "1.0.0": "首发：支持独立时区早晚高峰自动调度、跨午夜时段、关键词测速优选与多策略组自定义场景一键切换"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "主调度策略组",
+      "type": "proxy_group_select",
+      "required": true,
+      "description": "需为手动选择（Selector）策略组"
+    },
+    {
+      "key": "peakStartHour",
+      "label": "晚高峰开始小时（0–23，含）",
+      "type": "number",
+      "default": 19,
+      "min": 0,
+      "max": 23,
+      "description": "支持跨午夜时段（如开始 22、结束 2）"
+    },
+    {
+      "key": "peakEndHour",
+      "label": "晚高峰结束小时（1–24，不含）",
+      "type": "number",
+      "default": 24,
+      "min": 1,
+      "max": 24
+    },
+    {
+      "key": "timezoneOffset",
+      "label": "时区偏移（UTC+小时）",
+      "type": "number",
+      "default": 8,
+      "min": -12,
+      "max": 14,
+      "description": "独立于宿主机 TZ 环境变量，北京时间填 8"
+    },
+    {
+      "key": "dayTarget",
+      "label": "日常/低谷时段目标",
+      "type": "string",
+      "default": "0.1x|0.2x|0.5x|低倍率|香港|自动",
+      "placeholder": "精确名称或 | 分隔关键词正则",
+      "description": "优先精确匹配，其次按关键词正则在策略组成员中挑选"
+    },
+    {
+      "key": "peakTarget",
+      "label": "晚高峰时段目标",
+      "type": "string",
+      "default": "IEPL|IPLC|专线|日本|新加坡",
+      "placeholder": "精确名称或 | 分隔关键词正则"
+    },
+    {
+      "key": "preferLowestDelay",
+      "label": "多候选命中时测速优选最低延迟项",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "dayExtraBindings",
+      "label": "日常模式附加联动规则（每行一条）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "🎬 流媒体 => 🇭🇰 香港",
+      "description": "格式：策略组 => 目标节点或关键词（兼容 -> 或 = 分隔）"
+    },
+    {
+      "key": "peakExtraBindings",
+      "label": "晚高峰模式附加联动规则（每行一条）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "🎬 流媒体 => 🇸🇬 新加坡"
+    },
+    {
+      "key": "customSceneName",
+      "label": "自定义场景按钮显示名",
+      "type": "string",
+      "default": "🎮 游戏/流媒体场景"
+    },
+    {
+      "key": "customSceneBindings",
+      "label": "自定义场景批量切换规则（每行一条）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "🚀 节点选择 => 🇯🇵 日本\n🎬 流媒体 => 🇸🇬 新加坡"
+    },
+    {
+      "key": "respectManualOverride",
+      "label": "手动切场景后在本时段内暂停定时覆盖",
+      "type": "boolean",
+      "default": true,
+      "description": "跨入下一个日常或晚高峰时段后自动恢复定时调度"
+    }
+  ]
+}

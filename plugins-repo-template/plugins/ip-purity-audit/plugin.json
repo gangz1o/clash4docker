@@ -1,0 +1,71 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "ip-purity-audit",
+  "name": "全节点 IP 体检与套壳去重报告",
+  "description": "批量扫描策略组内节点的真实出口 IP、归属地、ASN、家宽/机房标签与风控分，自动高亮多节点共享同 IP 的套壳复用，并在家宽 IP 变动或降级时告警。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/ip-purity-audit",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["IP体检", "纯净度", "探测", "风控"],
+  "capabilities": ["cron", "action", "view"],
+  "permissions": ["proxy_http", "mihomo:read", "storage", "notify"],
+  "defaultCron": "0 */12 * * *",
+  "actions": [
+    {
+      "id": "run-audit",
+      "label": "立即执行全组 IP 体检",
+      "description": "批量检测出口 IP、家宽/机房类型、风控分与同 IP 套壳复用"
+    }
+  ],
+  "history": {
+    "1.0.0": "首发：支持三级容错 IP 纯净度探针（ippure / ip-api / Cloudflare trace）、套壳复用去重清单与历史变动告警"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "待体检策略组",
+      "type": "proxy_group_select",
+      "required": true,
+      "description": "选择需要批量体检出口 IP 的策略组（支持嵌套子组递归展开）"
+    },
+    {
+      "key": "maxNodes",
+      "label": "单次最多体检节点数",
+      "type": "number",
+      "default": 12,
+      "min": 1,
+      "max": 30,
+      "description": "合理控制探测数量以兼顾路由器内存与耗时"
+    },
+    {
+      "key": "excludePattern",
+      "label": "排除节点正则",
+      "type": "string",
+      "default": "剩余|到期|官网|流量|重置|过期|套餐|频道",
+      "description": "自动跳过匹配到的信息/广告节点"
+    },
+    {
+      "key": "highRiskThreshold",
+      "label": "高风控分告警阈值（0–100）",
+      "type": "number",
+      "default": 70,
+      "min": 10,
+      "max": 100
+    },
+    {
+      "key": "alertOnIpChange",
+      "label": "出口 IP 变动或家宽降级为机房时告警",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "alertOnDuplicateIp",
+      "label": "发现多节点共享同 IP（套壳）时告警",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}

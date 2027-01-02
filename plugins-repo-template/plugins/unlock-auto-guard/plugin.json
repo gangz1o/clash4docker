@@ -1,0 +1,83 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "unlock-auto-guard",
+  "name": "AI / 流媒体解锁掉线自愈",
+  "description": "定时仅探测策略组当前选中节点，一旦 ChatGPT / Claude / Gemini / Netflix / YouTube 掉解锁，自动按延迟顺序探测候选并无感自愈切换。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/unlock-auto-guard",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["自愈", "AI", "流媒体", "选路"],
+  "capabilities": ["cron", "action", "view"],
+  "permissions": ["proxy_http", "mihomo:read", "mihomo:select", "storage", "notify"],
+  "defaultCron": "*/20 * * * *",
+  "actions": [
+    {
+      "id": "check-now",
+      "label": "立即检测并自愈",
+      "description": "检测当前节点解锁状态，失效时自动切至可用候选节点"
+    },
+    {
+      "id": "force-reselect",
+      "label": "强制重选最优节点",
+      "description": "忽略当前状态，重新按延迟与解锁筛出最优候选节点并切换"
+    }
+  ],
+  "history": {
+    "1.0.0": "首发：支持 ChatGPT / Claude / Gemini / Netflix / YouTube 解锁巡检、低延迟候选优先切换与自愈历史视图"
+  },
+  "configSchema": [
+    {
+      "key": "targetGroup",
+      "label": "守护的策略组",
+      "type": "proxy_group_select",
+      "required": true,
+      "description": "必须为手动选择（Selector）策略组，掉线时插件将自动切换其成员"
+    },
+    {
+      "key": "requiredServices",
+      "label": "必须同时解锁的平台",
+      "type": "multiselect",
+      "default": ["chatgpt", "claude"],
+      "options": [
+        { "label": "ChatGPT", "value": "chatgpt" },
+        { "label": "Claude", "value": "claude" },
+        { "label": "Gemini", "value": "gemini" },
+        { "label": "Netflix", "value": "netflix" },
+        { "label": "YouTube", "value": "youtube" }
+      ],
+      "description": "任一已勾选平台失去解锁即触发候选节点自愈切换"
+    },
+    {
+      "key": "excludePattern",
+      "label": "排除候选节点正则",
+      "type": "string",
+      "default": "香港|HK|Hong|剩余|到期|官网|流量|重置|过期",
+      "description": "匹配到的成员节点不会作为自愈切换目标"
+    },
+    {
+      "key": "maxProbeCandidates",
+      "label": "掉线时最多探测的候选数",
+      "type": "number",
+      "default": 8,
+      "min": 1,
+      "max": 20,
+      "description": "控制单次探测请求次数，兼顾自愈成功率与低内存路由性能"
+    },
+    {
+      "key": "preferLowDelay",
+      "label": "优先尝试低延迟候选节点",
+      "type": "boolean",
+      "default": true,
+      "description": "探测前先测速并按延迟升序排序，优先切至既快又解锁的节点"
+    },
+    {
+      "key": "notifyOnSwitch",
+      "label": "自动自愈切换或全组不可用时发送告警",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

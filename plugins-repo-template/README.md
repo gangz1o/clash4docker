@@ -32,6 +32,11 @@
 | **流媒体与 AI 解锁检测** | [`media-unlock-check`](./plugins/media-unlock-check) | 定时 · 操作 · 状态页 | `proxy_http` · `mihomo:read` · `storage` · `notify` | 借用 `__glash_probe__` 隔离通道无感批量探测 ChatGPT/Claude/Netflix/YouTube 解锁矩阵 |
 | **节点健康每日巡检日报** | [`sub-expiry-digest`](./plugins/sub-expiry-digest) | 定时 · 操作 · 状态页 | `mihomo:read` · `storage` · `notify` | 定时巡检策略组存活率与平均延迟，生成明细报表并在低存活时告警 |
 | **钉钉自定义机器人通知** | [`notify-dingtalk`](./plugins/notify-dingtalk) | 通知渠道 | `http` | 将 Glash 全部系统与插件告警推送到钉钉群，内置 HMAC-SHA256 加签 |
+| **PT / BT 防偷跑与影音 NAS 护航** | [`pt-nas-guard`](./plugins/pt-nas-guard) | 编译 | 零网络权限 | 下载机 IP / BT 端口与进程直连、PT Tracker 防封号，兼顾 Emby/Plex/TMDB 刮削分流 |
+| **游戏与主机联机分流加速** | [`game-accelerator`](./plugins/game-accelerator) | 编译 | 零网络权限 | 游戏下载 CDN 优先直连、8 大平台 `.mrs` 联机分流、主机 IP 整机加速与自动低延迟子组 |
+| **AI / 流媒体解锁掉线自愈** | [`unlock-auto-guard`](./plugins/unlock-auto-guard) | 定时 · 操作 · 状态页 | `proxy_http` · `mihomo:read` · `mihomo:select` · `storage` · `notify` | 定时巡检当前节点解锁状态，失效时按延迟优选候选节点自动无感自愈切换 |
+| **全节点 IP 体检与套壳去重报告** | [`ip-purity-audit`](./plugins/ip-purity-audit) | 定时 · 操作 · 状态页 | `proxy_http` · `mihomo:read` · `storage` · `notify` | 三级容错纯净度探针，高亮同 IP 套壳复用节点并监控家宽 IP 变动与降级 |
+| **分时段策略调度与一键场景切换** | [`schedule-policy-switcher`](./plugins/schedule-policy-switcher) | 定时 · 操作 · 状态页 | `mihomo:read` · `mihomo:select` · `storage` | 支持独立时区跨午夜日常/晚高峰自动调度、测速优选及多策略组自定义场景一键切换 |
 
 ---
 

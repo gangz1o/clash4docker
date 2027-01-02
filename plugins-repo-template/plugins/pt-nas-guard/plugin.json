@@ -1,0 +1,100 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "pt-nas-guard",
+  "name": "PT / BT 防偷跑与影音 NAS 护航",
+  "description": "一键直连下载机 IP、BT 监听端口、常见下载进程与 PT Tracker 防止机场流量偷跑及封号，并支持 Emby / Plex / TMDB 刮削独立分流。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/pt-nas-guard",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["PT/BT", "NAS", "分流", "防偷跑"],
+  "capabilities": ["compile"],
+  "permissions": [],
+  "history": {
+    "1.0.0": "首发：支持下载机 IP / BT 端口 / 进程直连、PT Tracker 防封号规则集与 Emby/Plex/TMDB 影音刮削独立分流"
+  },
+  "configSchema": [
+    {
+      "key": "nasDirectIps",
+      "label": "纯下载机局域网 IP（每行一个）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "192.168.1.50\n192.168.1.51/32",
+      "description": "整机直连（自动补全 /32 或 /128）；若与 Emby 同机建议留空改用下方进程/端口规则"
+    },
+    {
+      "key": "btPorts",
+      "label": "BT / PT 监听端口（每行一个）",
+      "type": "tags",
+      "default": ["51413"],
+      "placeholder": "51413\n6881-6889",
+      "description": "同时为 SRC-PORT 与 DST-PORT 添加直连规则，支持单端口或起止范围"
+    },
+    {
+      "key": "directBtProcesses",
+      "label": "自动直连常见 BT / PT 下载进程",
+      "type": "boolean",
+      "default": true,
+      "description": "匹配 qBittorrent / Transmission / Aria2 / Deluge 等进程并挂载 Loyalsoldier applications 规则集"
+    },
+    {
+      "key": "ptRuleMode",
+      "label": "PT 站点与 Tracker 直连规则源",
+      "type": "select",
+      "default": "mrs",
+      "options": [
+        { "label": "MetaCubeX 二进制 .mrs（省内存首选）", "value": "mrs" },
+        { "label": "blackmatrix7 PrivateTracker (YAML)", "value": "bm7" },
+        { "label": "双源叠加（覆盖最全）", "value": "both" }
+      ],
+      "description": "自动将常见 PT 站点与 Tracker 加入直连，防止多 IP 汇报触发封号"
+    },
+    {
+      "key": "ptWebDomains",
+      "label": "需代理访问网页的 PT 站点域名（每行一个）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "kp.m-team.cc\nhdsky.me",
+      "description": "网页走代理策略组，同时自动保持 tracker.<域名> 强制直连"
+    },
+    {
+      "key": "ptWebTarget",
+      "label": "PT 网页代理目标策略组",
+      "type": "proxy_group_select",
+      "default": "",
+      "description": "留空时自动回退至订阅中首个可用代理策略组"
+    },
+    {
+      "key": "enableMediaRouting",
+      "label": "开启 Emby / Plex / TMDB / TVDB 影音刮削分流",
+      "type": "boolean",
+      "default": true,
+      "description": "将刮削元数据站点与 Emby/Plex 公益服单独分流，提升海报墙加载速度"
+    },
+    {
+      "key": "mediaGroup",
+      "label": "影音与刮削目标策略组",
+      "type": "proxy_group_select",
+      "default": "",
+      "description": "留空时自动创建「🎬 影音与刮削」策略组"
+    },
+    {
+      "key": "extraMediaDomains",
+      "label": "自定义 Emby / Jellyfin / Plex 域名（每行一个）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "emby.example.com\nplex.example.com",
+      "description": "自定义公益服或外网影音服务器域名，将一并走影音策略组"
+    },
+    {
+      "key": "githubMirror",
+      "label": "规则集 GitHub 加速镜像前缀（可选）",
+      "type": "string",
+      "default": "",
+      "placeholder": "https://ghfast.top",
+      "description": "国内直连下载规则集较慢时可填写加速镜像前缀"
+    }
+  ]
+}

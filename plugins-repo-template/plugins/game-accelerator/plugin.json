@@ -1,0 +1,93 @@
+{
+  "$schema": "../../schemas/plugin.schema.json",
+  "id": "game-accelerator",
+  "name": "游戏与主机联机分流加速",
+  "description": "自动将 Steam / Epic / 主机国内下载 CDN 走直连省流量，商店与联机走低延迟 UDP 游戏组，支持 PS5 / Xbox / Switch 局域网 IP 整机加速与可选禁 QUIC。",
+  "icon": "icon.svg",
+  "author": "gangz1o",
+  "authorUrl": "https://github.com/gangz1o",
+  "homepage": "https://github.com/gangz1o/glash-plugins/tree/main/plugins/game-accelerator",
+  "version": "1.0.0",
+  "minGlashVersion": "3.2.0",
+  "labels": ["游戏", "主机", "分流", "低延迟"],
+  "capabilities": ["compile"],
+  "permissions": [],
+  "history": {
+    "1.0.0": "首发：支持下载直连优先与 8 大平台 .mrs 联机分流、主机 IP 整机路由、自动低延迟子组与可选禁 QUIC"
+  },
+  "configSchema": [
+    {
+      "key": "gameGroupName",
+      "label": "游戏联机策略组名称",
+      "type": "string",
+      "default": "🎮 游戏联机",
+      "required": true
+    },
+    {
+      "key": "downloadTarget",
+      "label": "游戏本体下载 CDN 策略",
+      "type": "proxy_group_select",
+      "default": "DIRECT",
+      "description": "推荐保持 DIRECT 直连，避免百 GB 游戏更新耗尽机场流量"
+    },
+    {
+      "key": "platforms",
+      "label": "启用分流的游戏平台",
+      "type": "multiselect",
+      "default": ["steam", "epic", "playstation", "xbox", "nintendo"],
+      "options": [
+        { "label": "Steam", "value": "steam" },
+        { "label": "Epic", "value": "epic" },
+        { "label": "PlayStation", "value": "playstation" },
+        { "label": "Xbox", "value": "xbox" },
+        { "label": "Nintendo", "value": "nintendo" },
+        { "label": "EA", "value": "ea" },
+        { "label": "Ubisoft", "value": "ubisoft" },
+        { "label": "Blizzard", "value": "blizzard" }
+      ]
+    },
+    {
+      "key": "consoleIps",
+      "label": "游戏主机局域网 IP（每行一个）",
+      "type": "tags",
+      "default": [],
+      "placeholder": "192.168.1.88\n192.168.1.89/32",
+      "description": "PS5 / Xbox / Switch 整机流量直走游戏策略组（推荐在路由器绑定静态 DHCP）"
+    },
+    {
+      "key": "forceUDP",
+      "label": "批量开启全部节点 UDP 转发",
+      "type": "boolean",
+      "default": true,
+      "description": "主机联机与 NAT 类型优化必备"
+    },
+    {
+      "key": "includeRegionPattern",
+      "label": "优先纳入游戏组的低延迟节点正则",
+      "type": "string",
+      "default": "香港|HK|台湾|TW|日本|JP|韩国|KR|新加坡|SG|游戏|IEPL|IPLC",
+      "description": "未命中任何节点时会自动回退全部可用节点，防止空组报错"
+    },
+    {
+      "key": "autoTestGroup",
+      "label": "生成「⚡ 游戏自动低延迟」url-test 子组",
+      "type": "boolean",
+      "default": true,
+      "description": "每 180 秒自动优选最低延迟节点并置顶为游戏组默认候选"
+    },
+    {
+      "key": "blockQuic",
+      "label": "拦截 UDP/443 (QUIC) 减少高丢包卡顿",
+      "type": "boolean",
+      "default": false,
+      "description": "强制 HTTPS 回退 TCP，改善部分跨运营商网络丢包或断流"
+    },
+    {
+      "key": "githubMirror",
+      "label": "规则集 GitHub 加速镜像前缀（可选）",
+      "type": "string",
+      "default": "",
+      "placeholder": "https://ghfast.top"
+    }
+  ]
+}
