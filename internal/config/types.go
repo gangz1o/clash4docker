@@ -48,10 +48,21 @@ type MCPSettings struct {
 }
 
 type GeneralSettings struct {
-	Mode     string `yaml:"mode,omitempty" json:"mode"`
-	AllowLAN *bool  `yaml:"allow_lan,omitempty" json:"allowLan"`
-	IPv6     *bool  `yaml:"ipv6,omitempty" json:"ipv6"`
-	LogLevel string `yaml:"log_level,omitempty" json:"logLevel"`
+	Mode                         string `yaml:"mode,omitempty" json:"mode"`
+	AllowLAN                     *bool  `yaml:"allow_lan,omitempty" json:"allowLan"`
+	IPv6                         *bool  `yaml:"ipv6,omitempty" json:"ipv6"`
+	LogLevel                     string `yaml:"log_level,omitempty" json:"logLevel"`
+	CloseConnectionsOnModeSwitch *bool  `yaml:"close_connections_on_mode_switch,omitempty" json:"closeConnectionsOnModeSwitch"`
+}
+
+// ShouldCloseConnectionsOnModeSwitch reports whether switching proxy mode should close
+// existing connections so keep-alive sessions immediately adopt the new routing mode.
+// Defaults to true when unset.
+func (g GeneralSettings) ShouldCloseConnectionsOnModeSwitch() bool {
+	if g.CloseConnectionsOnModeSwitch == nil {
+		return true
+	}
+	return *g.CloseConnectionsOnModeSwitch
 }
 
 type PortSettings struct {

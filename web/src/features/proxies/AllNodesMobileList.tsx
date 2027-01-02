@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DelayPill } from '@/components/ui/DelayPill';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
+import { latestNodeHistoryDelay } from '@/lib/proxyHistory';
 import { protocolBadgeTone, protocolLabel, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -23,6 +24,7 @@ interface AllNodesMobileListProps {
   rows: UnifiedNodeRow[];
   totalCount: number;
   delays: Record<string, number>;
+  testUrl?: string;
   testingNodes: Record<string, boolean>;
   canEdit: boolean;
   onTestNode: (name: string) => void;
@@ -34,6 +36,7 @@ export function AllNodesMobileList({
   rows,
   totalCount,
   delays,
+  testUrl,
   testingNodes,
   canEdit,
   onTestNode,
@@ -46,7 +49,7 @@ export function AllNodesMobileList({
         {totalCount} 个节点
       </div>
       {rows.map((item) => {
-        const lastHist = item.runtime?.history?.slice(-1)[0]?.delay;
+        const lastHist = latestNodeHistoryDelay(item.runtime, testUrl);
         const d = delays[item.name] !== undefined ? delays[item.name] : lastHist;
         const isTesting = Boolean(testingNodes[item.name]);
 

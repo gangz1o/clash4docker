@@ -76,18 +76,20 @@ type tunEngine struct {
 	mtu         uint32
 	ipv6        bool
 	dnsTarget   string
-	attachedAt  time.Time
-	lastErr     string
-	sessionCtx  context.Context
-	cancelSess  context.CancelFunc
+	attachedAt         time.Time
+	lastErr            string
+	dynamicDNSFallback string
+	sessionCtx         context.Context
+	cancelSess         context.CancelFunc
 
-	activeTCP atomic.Int64
-	activeUDP atomic.Int64
-	totalTCP  atomic.Int64
-	totalUDP  atomic.Int64
-	totalDNS  atomic.Int64
-	bytesTx   atomic.Int64
-	bytesRx   atomic.Int64
+	activeTCP       atomic.Int64
+	activeUDP       atomic.Int64
+	totalTCP        atomic.Int64
+	totalUDP        atomic.Int64
+	totalDNS        atomic.Int64
+	bytesTx         atomic.Int64
+	bytesRx         atomic.Int64
+	lastDNSErrLogNs atomic.Int64
 
 	// Optional overrides for unit tests; zero values use production defaults.
 	newLinkEP         func(tunFd int, mtu uint32) (stack.LinkEndpoint, func(), error)
@@ -352,11 +354,4 @@ func (e *tunEngine) setLastErr(msg string) {
 	e.mu.Lock()
 	e.lastErr = msg
 	e.mu.Unlock()
-}
-
-func (e *tunEngine) effectiveDNSFallback() string {
-	if s := strings.TrimSpace(e.dnsFallbackServer); s != "" {
-		return s
-	}
-	return tunDNSFallbackServer
 }

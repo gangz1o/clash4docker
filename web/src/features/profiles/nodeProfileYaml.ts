@@ -1,27 +1,31 @@
+import {
+  readProxyBlockMeta,
+  setProxyBlockLinesSkipCertVerify,
+  supportsSkipCertVerify,
+} from '@/lib/proxyYaml';
+
 export interface YamlProxyBlock {
   name: string;
   type: string;
   server: string;
   port: number;
+  skipCertVerify: boolean;
   lines: string[];
-}
-
-function unquoteScalar(raw: string): string {
-  const s = raw.trim();
-  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-    return s.slice(1, -1);
-  }
-  return s;
 }
 
 /**
  * Extracts top-level `proxies:` sequence blocks from a Clash YAML document
- * so self-built node profiles can list/delete/append individual nodes cleanly.
+ * so self-built node profiles can list/delete/append/edit individual nodes cleanly.
  */
 export function parseProxyBlocksFromYaml(yamlText: string): {
   blocks: YamlProxyBlock[];
   hasOtherTopLevelKeys: boolean;
 } {
+  // O(1) fast-path: skip line-splitting entirely when input contains no top-level `proxies:` key
+  // (e.g., plain share-link lines pasted in creation mode).
+  if (!/(?:^|\r?\n)proxies\s*:/.test(yamlText)) {
+    return { blocks: [], hasOtherTopLevelKeys: false };
+  }
   const lines = yamlText.replace(/\r\n/g, '\n').split('\n');
   let proxiesIdx = -1;
   let hasOtherTopLevelKeys = false;
@@ -29,7 +33,7 @@ export function parseProxyBlocksFromYaml(yamlText: string): {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     if (!line.trim() || line.trim().startsWith('#')) continue;
-    if (/^\S/.test(line)) {
+    if (/^\S/.test(line) && !/^-\s+/.test(line)) {
       if (/^proxies\s*:/.test(line)) {
         proxiesIdx = i;
       } else {
@@ -46,7 +50,7 @@ export function parseProxyBlocksFromYaml(yamlText: string): {
   for (let i = proxiesIdx + 1; i < lines.length; i += 1) {
     const line = lines[i];
     if (!line.trim()) continue;
-    if (/^\S/.test(line) && !line.trim().startsWith('#')) break;
+    if (/^\S/.test(line) && !line.trim().startsWith('#') && !/^-\s+/.test(line)) break;
     const match = line.match(/^(\s*)-\s+(.*)$/);
     if (match && (itemIndent === -1 || match[1].length <= itemIndent)) {
       if (current) blocks.push(summarizeBlock(current));
@@ -61,28 +65,45 @@ export function parseProxyBlocksFromYaml(yamlText: string): {
 }
 
 function summarizeBlock(lines: string[]): YamlProxyBlock {
-  let name = '';
-  let type = '';
-  let server = '';
-  let port = 0;
-  for (const raw of lines) {
-    const cleaned = raw.replace(/^\s*-\s+/, '').trim();
-    const m = cleaned.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-    if (!m) continue;
-    const key = m[1];
-    const val = unquoteScalar(m[2]);
-    if (key === 'name') name = val;
-    else if (key === 'type') type = val;
-    else if (key === 'server') server = val;
-    else if (key === 'port') port = Number(val) || 0;
-  }
-  return { name: name || `${type || 'node'}-${server}`, type, server, port, lines };
+  const meta = readProxyBlockMeta(lines);
+  return { ...meta, lines };
 }
 
 export function buildYamlFromProxyBlocks(blocks: YamlProxyBlock[]): string {
   if (blocks.length === 0) return '';
   const body = blocks.map((b) => b.lines.join('\n')).join('\n');
   return `proxies:\n${body}\n`;
+}
+
+export function setProxyBlockSkipCertVerify(
+  blocks: YamlProxyBlock[],
+  idx: number,
+  enabled: boolean,
+): string {
+  const next = blocks.map((block, i) =>
+    i === idx
+      ? {
+          ...block,
+          skipCertVerify: enabled,
+          lines: setProxyBlockLinesSkipCertVerify(block.lines, enabled),
+        }
+      : block,
+  );
+  return buildYamlFromProxyBlocks(next);
+}
+
+export function applySkipCertVerifyToYaml(yamlText: string, enabled: boolean): string {
+  const parsed = parseProxyBlocksFromYaml(yamlText);
+  if (parsed.blocks.length === 0 || parsed.hasOtherTopLevelKeys) return yamlText;
+  const next = parsed.blocks.map((block) => {
+    if (!supportsSkipCertVerify(block.type) && !block.skipCertVerify) return block;
+    return {
+      ...block,
+      skipCertVerify: enabled,
+      lines: setProxyBlockLinesSkipCertVerify(block.lines, enabled),
+    };
+  });
+  return buildYamlFromProxyBlocks(next);
 }
 
 export function mergeProxyYamlLists(existingYaml: string, appendedYaml: string): string {

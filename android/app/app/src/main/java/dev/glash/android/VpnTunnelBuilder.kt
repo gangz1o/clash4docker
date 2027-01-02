@@ -206,14 +206,23 @@ internal object VpnTunnelBuilder {
             }
             if (added == 0) {
                 Log.w(TAG, "SPLIT_MODE_ONLY had 0 installed targets; falling back to disallowing self")
-                runCatching { builder.addDisallowedApplication(selfPackageName) }
+                requireDisallowSelf(builder, selfPackageName)
             }
         } else {
-            runCatching { builder.addDisallowedApplication(selfPackageName) }
+            requireDisallowSelf(builder, selfPackageName)
             for (pkg in selected) {
                 if (pkg == selfPackageName) continue
                 runCatching { builder.addDisallowedApplication(pkg) }
             }
+        }
+    }
+
+    private fun requireDisallowSelf(builder: VpnService.Builder, selfPackageName: String) {
+        runCatching {
+            builder.addDisallowedApplication(selfPackageName)
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to exclude $selfPackageName from VPN tunnel", err)
+            throw IllegalStateException("无法将 Glash 自身排除出 VPN 隧道，已中止以避免流量回环: ${err.message}", err)
         }
     }
 }

@@ -59,6 +59,7 @@ func (s *Server) buildRouter() http.Handler {
 	protected.HandleFunc("/api/glash/overview", s.handleOverview)
 	protected.HandleFunc("/api/glash/ui-icons", s.handleUIIcons)
 	protected.HandleFunc("/api/glash/events", s.handleEvents)
+	protected.HandleFunc("/api/glash/mode", s.handleProxyMode)
 	protected.HandleFunc("/api/glash/settings", s.handleSettings)
 	protected.HandleFunc("/api/glash/overrides", s.handleOverrides)
 	protected.HandleFunc("/api/glash/overrides/preview", s.handleOverridesPreview)

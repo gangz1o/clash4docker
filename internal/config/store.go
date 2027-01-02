@@ -1022,6 +1022,9 @@ func normalizeOverrides(out *Overrides) {
 }
 
 func normalizeSettings(out *Settings) {
+	if out.General.CloseConnectionsOnModeSwitch == nil {
+		out.General.CloseConnectionsOnModeSwitch = BoolPtr(true)
+	}
 	if out.DNS.NameserverPolicy == nil {
 		out.DNS.NameserverPolicy = map[string]string{}
 	}
@@ -1078,6 +1081,10 @@ func cloneSettings(src Settings) Settings {
 	if src.General.IPv6 != nil {
 		v := *src.General.IPv6
 		out.General.IPv6 = &v
+	}
+	if src.General.CloseConnectionsOnModeSwitch != nil {
+		v := *src.General.CloseConnectionsOnModeSwitch
+		out.General.CloseConnectionsOnModeSwitch = &v
 	}
 	out.Authentication = append([]string{}, src.Authentication...)
 	out.RemoteBackends = append([]RemoteBackend{}, src.RemoteBackends...)

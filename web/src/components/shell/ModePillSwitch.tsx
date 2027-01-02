@@ -1,10 +1,7 @@
 import { Tabs } from '@base-ui/react/tabs';
 import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
-import { mihomoApi } from '@/api/mihomo';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { useAppSession } from '@/context/AppSessionContext';
-import { useToast } from '@/context/ToastContext';
+import { useModeSwitch } from '@/hooks/useModeSwitch';
 import { triggerAndroidHaptic } from '@/lib/androidBridge';
 
 const MODE_OPTIONS = [
@@ -18,31 +15,12 @@ interface ModePillSwitchProps {
 }
 
 export function ModePillSwitch({ variant = 'segmented' }: ModePillSwitchProps) {
-  const { activeBackendId, mihomoConfig, patchMihomoConfigLocal, refreshMihomoConfig } =
-    useAppSession();
-  const { push } = useToast();
-  const [pendingMode, setPendingMode] = useState<string | null>(null);
+  const { available, currentMode, pendingMode, isLocalManaged, switchMode } = useModeSwitch();
 
-  if (!mihomoConfig) return null;
+  if (!available) return null;
 
-  const currentMode = (mihomoConfig.mode || 'rule').toLowerCase();
-
-  const handleChange = async (mode: string) => {
-    const opt = MODE_OPTIONS.find((m) => m.value === mode);
-    if (!opt || mode === currentMode || pendingMode) return;
-    const prevMode = mihomoConfig.mode;
-    setPendingMode(mode);
-    patchMihomoConfigLocal({ mode });
-    try {
-      await mihomoApi.patchConfigs(activeBackendId, { mode });
-      await refreshMihomoConfig();
-      push('ok', `已切换为${opt.label}模式`);
-    } catch (err) {
-      patchMihomoConfigLocal({ mode: prevMode });
-      push('err', err instanceof Error ? err.message : '模式切换失败');
-    } finally {
-      setPendingMode(null);
-    }
+  const handleChange = (mode: string) => {
+    void switchMode(mode);
   };
 
   if (variant === 'compact') {
@@ -56,7 +34,7 @@ export function ModePillSwitch({ variant = 'segmented' }: ModePillSwitchProps) {
         disabled={pendingMode !== null}
         onClick={() => {
           triggerAndroidHaptic('tick');
-          void handleChange(nextOpt.value);
+          handleChange(nextOpt.value);
         }}
         aria-label={`代理模式：${currentOpt.label}，点击切换为${nextOpt.label}`}
         className="h-7 px-2.5 rounded-pill bg-card shadow-card text-xs font-medium text-ink inline-flex items-center gap-1.5 hover:bg-well active:scale-95 transition-[transform,background-color] cursor-pointer shrink-0 select-none disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -75,15 +53,16 @@ export function ModePillSwitch({ variant = 'segmented' }: ModePillSwitchProps) {
     <Tabs.Root
       value={currentMode}
       onValueChange={(next) => {
-        if (typeof next === 'string') void handleChange(next);
+        if (typeof next === 'string') handleChange(next);
       }}
     >
       <Tabs.List aria-label="代理运行模式" className="mode-seg">
         {MODE_OPTIONS.map((opt) => {
           const active = currentMode === opt.value;
           const isSwitching = pendingMode === opt.value;
+          const tip = isLocalManaged ? `${opt.tip}（持久化生效）` : `${opt.tip}（仅当前会话）`;
           return (
-            <Tooltip key={opt.value} content={opt.tip} side="bottom">
+            <Tooltip key={opt.value} content={tip} side="bottom">
               <Tabs.Tab
                 value={opt.value}
                 disabled={pendingMode !== null}

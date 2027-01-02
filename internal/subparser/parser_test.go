@@ -225,3 +225,53 @@ func TestExtractProxySummariesSkipsLargeRulesSection(t *testing.T) {
 		t.Fatalf("unexpected summaries: %+v", nodes)
 	}
 }
+
+func TestParseInsecureAndSkipCertVerifyVariants(t *testing.T) {
+	vmessJSON := `{"v":"2","ps":"VMess-Insecure","add":"vm.example.com","port":"443","id":"11111111-1111-1111-1111-111111111111","aid":"0","net":"ws","host":"vm.example.com","path":"/ws","tls":"tls","skip-cert-verify":true}`
+	vmessURI := "vmess://" + base64.StdEncoding.EncodeToString([]byte(vmessJSON))
+
+	lines := strings.Join([]string{
+		"hysteria2://secret@[2607:9d00:2000:254::7d00:b64]:8443?sni=www.bing.com&insecure=1#US-HY2-IPv6-8443",
+		"hy2://secret@hy2.example.com:443?sni=hy2.example.com&allowInsecure=true#HY2-Alias",
+		"vless://22222222-2222-2222-2222-222222222222@vless.example.com:443?security=tls&sni=vless.example.com&insecure=1#VLESS-Insecure",
+		"trojan://pass@tr.example.com:443?sni=tr.example.com&allow_insecure=1#Trojan-Insecure",
+		"tuic://33333333-3333-3333-3333-333333333333:pass@tuic.example.com:443?sni=tuic.example.com&insecure=true#TUIC-Insecure",
+		vmessURI,
+		"https://u:p@proxy.example.com:8443?skip-cert-verify=1#HTTPS-Insecure",
+	}, "\n")
+
+	res, err := ParseDetailed([]byte(lines))
+	if err != nil {
+		t.Fatalf("ParseDetailed failed: %v", err)
+	}
+	if !res.Converted || res.Count != 7 || len(res.Nodes) != 7 {
+		t.Fatalf("expected 7 parsed nodes, got count=%d nodes=%+v warnings=%v", res.Count, res.Nodes, res.Warnings)
+	}
+
+	var parsed struct {
+		Proxies []map[string]any `yaml:"proxies"`
+	}
+	if err := yaml.Unmarshal(res.YAML, &parsed); err != nil {
+		t.Fatalf("unmarshal YAML failed: %v", err)
+	}
+	if len(parsed.Proxies) != 7 {
+		t.Fatalf("expected 7 proxies in YAML, got %d", len(parsed.Proxies))
+	}
+	for i, p := range parsed.Proxies {
+		if p["skip-cert-verify"] != true {
+			t.Fatalf("proxy[%d] (%v) missing skip-cert-verify: true -> %#v", i, p["name"], p)
+		}
+		if !res.Nodes[i].SkipCertVerify {
+			t.Fatalf("summary[%d] (%s) expected SkipCertVerify=true", i, res.Nodes[i].Name)
+		}
+	}
+	if parsed.Proxies[0]["server"] != "2607:9d00:2000:254::7d00:b64" || parsed.Proxies[0]["port"] != 8443 {
+		t.Fatalf("unexpected IPv6 hy2 server/port: %#v", parsed.Proxies[0])
+	}
+
+	// ExtractProxySummaries on existing Clash YAML also extracts skip-cert-verify.
+	summaries := ExtractProxySummaries(res.YAML)
+	if len(summaries) != 7 || !summaries[0].SkipCertVerify {
+		t.Fatalf("expected ExtractProxySummaries to preserve SkipCertVerify, got %+v", summaries)
+	}
+}

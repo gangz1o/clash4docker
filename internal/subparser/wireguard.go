@@ -388,12 +388,18 @@ func looksLikeProxyHTTPURL(line string) bool {
 	if err != nil || port <= 0 || port > 65535 {
 		return false
 	}
-	// Reject subscription URLs that have paths or query parameters.
+	// Reject subscription URLs that have paths or non-proxy query parameters.
 	if u.Path != "" && u.Path != "/" {
 		return false
 	}
 	if u.RawQuery != "" {
-		return false
+		for k := range u.Query() {
+			switch strings.ToLower(strings.TrimSpace(k)) {
+			case "insecure", "allowinsecure", "allow_insecure", "skip-cert-verify", "skip_cert_verify", "sni":
+			default:
+				return false
+			}
+		}
 	}
 	return true
 }

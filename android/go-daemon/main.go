@@ -25,7 +25,7 @@ import (
 	"github.com/gangz1o/clash4docker/internal/memguard"
 )
 
-var androidVersion = "3.9.2-android"
+var androidVersion = "3.9.3-android"
 
 const proxyEndpointCacheTTL = 2 * time.Second
 
@@ -86,22 +86,30 @@ func main() {
 	}
 
 	budget := memguard.Init()
+	initSystemDNS := parseCSVList(os.Getenv("GLASH_ANDROID_SYSTEM_DNS"))
+	initPrivateDNS := strings.TrimSpace(os.Getenv("GLASH_ANDROID_PRIVATE_DNS"))
 	log.Printf("[glash-android] v%s (%s/%s) | %s", androidVersion, runtime.GOOS, runtime.GOARCH, budget.Summary())
-	log.Printf("[glash-android] configDir=%s | mihomoBin=%s (exec=%v) | internalCtl=%s | dns=%s",
-		configDir, *mihomoBinFlag, isExecutableFile(*mihomoBinFlag), internalCtl, dnsListen)
+	log.Printf("[glash-android] configDir=%s | mihomoBin=%s (exec=%v) | internalCtl=%s | dns=%s | sysDNS=%v | privDNS=%q | certDir=%q | certFile=%q",
+		configDir, *mihomoBinFlag, isExecutableFile(*mihomoBinFlag), internalCtl, dnsListen,
+		initSystemDNS, initPrivateDNS, os.Getenv("SSL_CERT_DIR"), os.Getenv("SSL_CERT_FILE"))
 
-	// OpenWrtProxyMode="tproxy" + EnsureDNSListen keeps Mihomo's built-in TUN disabled
-	// (preventing root /dev/net/tun failures on non-root Android) while guaranteeing
-	// dns.enable=true & dns.listen=127.0.0.1:1053 with Fake-IP preserved.
+	// OpenWrtProxyMode="tproxy" + EnsureDNSListen + AndroidSandbox keeps Mihomo's built-in TUN
+	// disabled (preventing root /dev/net/tun failures on non-root Android), guarantees
+	// dns.enable=true & dns.listen=127.0.0.1:1053 with Fake-IP preserved, rewrites broken
+	// `system`/`dhcp://` DNS upstreams to real Android physical DNS + safe IP fallbacks,
+	// and strips non-root-hostile `routing-mark` / `interface-name` fields.
 	svc, err := app.NewService(app.Options{
-		ConfigDir:        configDir,
-		GeodataDir:       geodataDir,
-		HooksDir:         hooksDir,
-		MihomoBin:        strings.TrimSpace(*mihomoBinFlag),
-		PIDFile:          pidFile,
-		InternalCtl:      internalCtl,
-		OpenWrtProxyMode: "tproxy",
-		EnsureDNSListen:  dnsListen,
+		ConfigDir:             configDir,
+		GeodataDir:            geodataDir,
+		HooksDir:              hooksDir,
+		MihomoBin:             strings.TrimSpace(*mihomoBinFlag),
+		PIDFile:               pidFile,
+		InternalCtl:           internalCtl,
+		OpenWrtProxyMode:      "tproxy",
+		EnsureDNSListen:       dnsListen,
+		AndroidSandbox:        true,
+		AndroidSystemDNS:      initSystemDNS,
+		AndroidPrivateDNSHost: initPrivateDNS,
 	}, androidVersion)
 	if err != nil {
 		_ = ln.Close()
@@ -110,6 +118,7 @@ func main() {
 
 	epCache := newProxyEndpointCache(svc, proxyEndpointCacheTTL)
 	tun := newTunEngine(epCache.Get, dnsListen)
+	tun.SetFallbackDNS(initSystemDNS)
 
 	shutdownReasonCh := make(chan string, 1)
 	requestShutdown := func(reason string) {
@@ -127,6 +136,12 @@ func main() {
 		},
 		OnScreenState: func(interactive bool) {
 			svc.SetPowerSaveMode(!interactive)
+		},
+		OnSystemDNS: func(servers []string, privateDNSHost string) {
+			tun.SetFallbackDNS(servers)
+			if svc.UpdateAndroidNetwork(servers, privateDNSHost) {
+				log.Printf("[glash-android] 更新底层物理网络 DNS (servers=%v, privateDNS=%q)", servers, privateDNSHost)
+			}
 		},
 		OnShutdown: func() {
 			requestShutdown("IPC SHUTDOWN")
@@ -411,4 +426,19 @@ func envOrDefault(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func parseCSVList(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "-" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }

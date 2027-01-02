@@ -1,3 +1,4 @@
+import { latestNodeHistoryDelay } from '@/lib/proxyHistory';
 import type { Profile, SubscriptionUserInfo } from '@/types/glash';
 import type { ProxyNode, ProxyProvider } from '@/types/mihomo';
 
@@ -89,8 +90,7 @@ export function resolveExitChain(
 
 export function latestNodeDelay(node?: ProxyNode, localDelay?: number): number | undefined {
   if (localDelay !== undefined) return localDelay;
-  if (!node?.history || node.history.length === 0) return undefined;
-  return node.history[node.history.length - 1]?.delay;
+  return latestNodeHistoryDelay(node);
 }
 
 export function pickDefaultGroup(groups: ProxyNode[], mode?: string): string {

@@ -56,6 +56,9 @@ type Options struct {
 	EnsureDNSListen        string
 	LifecycleHook          string
 	UpdateDownloadDir      string
+	AndroidSandbox         bool
+	AndroidSystemDNS       []string
+	AndroidPrivateDNSHost  string
 }
 
 type Overview struct {
@@ -231,6 +234,8 @@ type Service struct {
 
 	lifecycleMu sync.Mutex
 
+	androidNet androidNetworkState
+
 	baseCtx       context.Context
 	baseCancel    context.CancelFunc
 	powerSave     atomic.Bool
@@ -282,10 +287,11 @@ func NewService(opts Options, appVersion string) (*Service, error) {
 		legacyEnv:      legacyEnv,
 		appMode:        initialMode,
 		version:        appVersion,
-		activeBin:      activeBin,
-		inflight:       map[string]bool{},
-		baseCtx:        baseCtx,
-		baseCancel:     baseCancel,
+		activeBin:  activeBin,
+		inflight:   map[string]bool{},
+		androidNet: newAndroidNetworkState(opts.AndroidSystemDNS, opts.AndroidPrivateDNSHost),
+		baseCtx:    baseCtx,
+		baseCancel: baseCancel,
 	}
 	if st, err := store.LoadSettings(); err == nil && st.Geodata.GithubMirror != "" {
 		svc.ruleBrowser.SetGithubMirror(st.Geodata.GithubMirror)
@@ -759,6 +765,7 @@ func (s *Service) Shutdown() {
 	if s.unregPressure != nil {
 		s.unregPressure()
 	}
+	s.stopAndroidNetworkWatcher()
 	s.stopWebDAVWorker()
 	if s.relayMgr != nil {
 		s.relayMgr.Stop()
@@ -774,7 +781,8 @@ func (s *Service) Shutdown() {
 }
 
 func (s *Service) hasOpenWrtCompilerOverrides() bool {
-	return strings.TrimSpace(s.opts.OpenWrtProxyMode) != "" ||
+	return s.opts.AndroidSandbox ||
+		strings.TrimSpace(s.opts.OpenWrtProxyMode) != "" ||
 		s.opts.RoutingMark > 0 ||
 		s.opts.ForceRedirPort > 0 ||
 		s.opts.ForceTProxyPort > 0 ||

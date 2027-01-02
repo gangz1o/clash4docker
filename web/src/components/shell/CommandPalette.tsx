@@ -4,12 +4,12 @@ import {
   Activity, ArrowUpRight, Blocks, Cloud, FileCode2, FolderSync, Globe, Home, LayoutDashboard, Moon,
   Network, PanelLeft, RefreshCw, Search, Server, Settings, Shield, Sun, Wrench,
 } from 'lucide-react';
-import { mihomoApi } from '@/api/mihomo';
 import { Badge } from '@/components/ui/Badge';
 import { GitHubIcon, TelegramIcon } from '@/components/ui/BrandIcons';
 import { useAppSession } from '@/context/AppSessionContext';
 import { useTheme } from '@/context/ThemeContext';
 import { useToast } from '@/context/ToastContext';
+import { useModeSwitch } from '@/hooks/useModeSwitch';
 import { PROJECT_LINKS } from '@/lib/projectLinks';
 import type { NavSection } from '@/types/glash';
 
@@ -52,7 +52,8 @@ export function CommandPalette({
   onOpenMaintenance,
   onToggleRail,
 }: CommandPaletteProps) {
-  const { overview, activeBackendId, setActiveBackendId, mihomoConfig, patchMihomoConfigLocal, refreshMihomoConfig, refreshAll } = useAppSession();
+  const { overview, activeBackendId, setActiveBackendId, refreshAll } = useAppSession();
+  const { available: modeAvailable, currentMode, switchMode } = useModeSwitch();
   const { theme, toggleTheme } = useTheme();
   const { push } = useToast();
 
@@ -61,21 +62,6 @@ export function CommandPalette({
     void fn();
   };
 
-  const switchMode = async (mode: string, label: string) => {
-    if (!mihomoConfig) return;
-    const prev = mihomoConfig.mode;
-    patchMihomoConfigLocal({ mode });
-    try {
-      await mihomoApi.patchConfigs(activeBackendId, { mode });
-      await refreshMihomoConfig();
-      push('ok', `已切换为${label}`);
-    } catch (err) {
-      patchMihomoConfigLocal({ mode: prev });
-      push('err', err instanceof Error ? err.message : '模式切换失败');
-    }
-  };
-
-  const currentMode = (mihomoConfig?.mode || '').toLowerCase();
   const backends = overview?.remoteBackends ?? [];
 
   return (
@@ -158,13 +144,13 @@ export function CommandPalette({
                   ) : null}
                 </Command.Group>
 
-                {mihomoConfig ? (
+                {modeAvailable ? (
                   <Command.Group heading="模式" className="cmdk-group mt-1">
                     {MODE_ITEMS.map((m) => (
                       <Command.Item
                         key={m.value}
                         value={`${m.label} ${m.keywords}`}
-                        onSelect={() => run(() => switchMode(m.value, m.label))}
+                        onSelect={() => run(() => { void switchMode(m.value); })}
                         className="cmdk-item"
                       >
                         <span className="inline-flex items-center gap-2.5">

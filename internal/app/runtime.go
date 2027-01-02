@@ -293,25 +293,33 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 	}
 
 	s.applyMu.Lock()
-	defer s.applyMu.Unlock()
 
 	prev, _ := s.store.LoadSettings()
 	next.Initialized = prev.Initialized
 	next.LegacyEnvImported = prev.LegacyEnvImported
 	next.Geodata.LastUpdatedAt = prev.Geodata.LastUpdatedAt
+	if next.General.CloseConnectionsOnModeSwitch == nil {
+		next.General.CloseConnectionsOnModeSwitch = prev.General.CloseConnectionsOnModeSwitch
+	}
 	if err := s.store.SaveSettings(next); err != nil {
+		s.applyMu.Unlock()
 		return err
+	}
+	// Reload normalized Settings so lightweightRuntimePatch compares canonical slices/defaults.
+	if normalized, loadErr := s.store.LoadSettings(); loadErr == nil {
+		next = normalized
 	}
 
 	profiles, _ := s.store.LoadProfiles()
 	patchedInPlace := false
 	controlPlaneOnly := false
+	running := s.supervisor != nil && s.supervisor.Status().Running
 	if profiles.ActiveID != "" {
 		if patch, ok := lightweightRuntimePatch(prev, next); ok {
 			if len(patch) == 0 {
 				controlPlaneOnly = true
 				patchedInPlace = true
-			} else if s.supervisor.Status().Running {
+			} else if running {
 				if err := s.compileWriteAndPatchActiveLocked(ctx, patch, "更新轻量运行设置"); err == nil {
 					patchedInPlace = true
 				} else {
@@ -322,10 +330,15 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 		if !patchedInPlace {
 			if err := s.compileAndApplyActiveLocked(ctx, "更新全局设置", false); err != nil {
 				_ = s.store.SaveSettings(prev)
+				s.applyMu.Unlock()
 				return err
 			}
 		}
 	}
+
+	shouldCloseConns := next.General.Mode != prev.General.Mode &&
+		next.General.ShouldCloseConnectionsOnModeSwitch() &&
+		s.supervisor != nil && s.supervisor.Status().Running
 
 	s.ruleBrowser.SetGithubMirror(next.Geodata.GithubMirror)
 	s.ruleInspector.SetGithubMirror(next.Geodata.GithubMirror)
@@ -338,6 +351,11 @@ func (s *Service) UpdateSettings(ctx context.Context, next config.Settings) erro
 	} else {
 		s.audit.Info("settings", "全局设置已保存并热重载生效")
 	}
+	s.applyMu.Unlock()
+
+	if shouldCloseConns {
+		s.closeConnectionsBestEffort(ctx, "settings")
+	}
 	return nil
 }
 
@@ -348,6 +366,7 @@ func lightweightRuntimePatch(prev, next config.Settings) (map[string]any, bool) 
 	pCopy.General.Mode, nCopy.General.Mode = "", ""
 	pCopy.General.LogLevel, nCopy.General.LogLevel = "", ""
 	pCopy.General.AllowLAN, nCopy.General.AllowLAN = nil, nil
+	pCopy.General.CloseConnectionsOnModeSwitch, nCopy.General.CloseConnectionsOnModeSwitch = nil, nil
 	pCopy.Geodata, nCopy.Geodata = config.GeodataSettings{}, config.GeodataSettings{}
 	pCopy.AutoUpdate, nCopy.AutoUpdate = config.AutoUpdateSettings{}, config.AutoUpdateSettings{}
 	pCopy.Notify, nCopy.Notify = config.NotifySettings{}, config.NotifySettings{}
@@ -358,6 +377,13 @@ func lightweightRuntimePatch(prev, next config.Settings) (map[string]any, bool) 
 	pCopy.LegacyEnvImported, nCopy.LegacyEnvImported = false, false
 
 	if !reflect.DeepEqual(pCopy, nCopy) {
+		return nil, false
+	}
+	// Reverting an explicit override back to "inherit profile default" requires a full recompile
+	// so config.yaml and the running kernel restore the source profile's original value.
+	if (prev.General.Mode != "" && next.General.Mode == "") ||
+		(prev.General.LogLevel != "" && next.General.LogLevel == "") ||
+		(prev.General.AllowLAN != nil && next.General.AllowLAN == nil) {
 		return nil, false
 	}
 	patch := map[string]any{}
@@ -404,19 +430,26 @@ func (s *Service) compileWriteAndPatchActiveLocked(ctx context.Context, patch ma
 	if err != nil {
 		return err
 	}
-	compiled, meta, err := s.compileBytesWithMeta(ctx, raw, settings, overrides, s.hasExecutableHooks(), activeProf.Name)
+	opts := s.compilerOptions(s.hasExecutableHooks(), activeProf.Name)
+	// Lightweight scalar patches (mode / log-level / allow-lan) are validated by ValidateBasic
+	// and live Mihomo PATCH /configs; skip spawning a second `mihomo -t` process for instant switching.
+	opts.SkipMihomoTest = true
+	res, err := s.compiler.CompileDetailed(ctx, raw, settings, overrides, opts)
 	if err != nil {
 		return err
 	}
-	if err := s.store.WriteRuntimeConfig(compiled); err != nil {
+	if len(patch) > 0 {
+		if err := s.supervisor.Client().PatchConfig(ctx, patch); err != nil {
+			return err
+		}
+	}
+	if err := s.store.WriteRuntimeConfig(res.YAML); err != nil {
 		return err
 	}
-	s.refreshRuntimeMetaFromParsed(meta)
+	s.refreshRuntimeMetaFromParsed(res.Meta)
+	s.setCachedChainStatuses(res.ChainStatuses)
 	memguard.ReleaseOSMemory()
-	if len(patch) == 0 {
-		return nil
-	}
-	return s.supervisor.Client().PatchConfig(ctx, patch)
+	return nil
 }
 
 // GetOverrides returns either global overrides (profileID == "") or profile-specific overrides.
@@ -939,6 +972,7 @@ func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Op
 			pluginHooks = s.plugins.BuildCompileEntries(nil)
 		}
 	}
+	androidSysDNS, androidPrivDNS := s.androidNetworkSnapshot()
 	return compiler.Options{
 		EnsureDefaults:         true,
 		RunHooks:               runHooks,
@@ -962,6 +996,9 @@ func (s *Service) compilerOptions(runHooks bool, profileName string) compiler.Op
 		DisableTUNAutoRedirect: s.opts.DisableTUNAutoRedirect,
 		TUNRouteExcludeCIDRs:   s.opts.TUNRouteExcludeCIDRs,
 		EnsureDNSListen:        s.opts.EnsureDNSListen,
+		AndroidSandbox:         s.opts.AndroidSandbox,
+		AndroidSystemDNS:       androidSysDNS,
+		AndroidPrivateDNSHost:  androidPrivDNS,
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -1745,5 +1746,73 @@ func TestAndroidUIHandlerStaticMissing404AndSPAFallback(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "<title>Glash</title>") {
 			t.Fatalf("GET %s = %d body=%q, want 200 SPA index", p, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+func TestTunIPCSystemDNSAndFallbackFiltering(t *testing.T) {
+	sockDir, err := os.MkdirTemp("/tmp", "glash-dns-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	defer os.RemoveAll(sockDir)
+	sockPath := filepath.Join(sockDir, "tun.sock")
+	engine := newTunEngine(func() proxyEndpoint { return proxyEndpoint{} }, "127.0.0.1:1053")
+
+	var (
+		mu       sync.Mutex
+		gotDNS   []string
+		gotPriv  string
+		callCnt  int
+	)
+	srv, err := startTunIPCServer(sockPath, engine, tunIPCHooks{
+		OnSystemDNS: func(servers []string, privateDNSHost string) {
+			engine.SetFallbackDNS(servers)
+			mu.Lock()
+			gotDNS = append([]string(nil), servers...)
+			gotPriv = privateDNSHost
+			callCnt++
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatalf("startTunIPCServer failed: %v", err)
+	}
+	defer srv.Close()
+
+	send := func(cmd string) string {
+		conn, err := net.DialTimeout("unix", sockPath, time.Second)
+		if err != nil {
+			t.Fatalf("dial unix: %v", err)
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		if _, err := conn.Write([]byte(cmd + "\n")); err != nil {
+			t.Fatalf("write %q: %v", cmd, err)
+		}
+		resp, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil {
+			t.Fatalf("read resp for %q: %v", cmd, err)
+		}
+		return strings.TrimSpace(resp)
+	}
+
+	if resp := send("SYSTEM_DNS 127.0.0.1,fe80::1,198.19.0.2,192.168.1.1,223.5.5.5 dns.alidns.com"); resp != "OK" {
+		t.Fatalf("SYSTEM_DNS resp = %q, want OK", resp)
+	}
+	mu.Lock()
+	if callCnt != 1 || len(gotDNS) != 5 || gotPriv != "dns.alidns.com" {
+		mu.Unlock()
+		t.Fatalf("unexpected OnSystemDNS callback: cnt=%d dns=%v priv=%q", callCnt, gotDNS, gotPriv)
+	}
+	mu.Unlock()
+	if fb := engine.effectiveDNSFallback(); fb != "192.168.1.1:53" {
+		t.Fatalf("effectiveDNSFallback = %q, want 192.168.1.1:53", fb)
+	}
+
+	if resp := send("SYSTEM_DNS -"); resp != "OK" {
+		t.Fatalf("SYSTEM_DNS clear resp = %q, want OK", resp)
+	}
+	if fb := engine.effectiveDNSFallback(); fb != tunDNSFallbackServer {
+		t.Fatalf("effectiveDNSFallback after clear = %q, want %q", fb, tunDNSFallbackServer)
 	}
 }

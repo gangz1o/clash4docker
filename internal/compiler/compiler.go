@@ -47,6 +47,10 @@ type Options struct {
 	DisableTUNAutoRedirect bool     // Forces tun.auto-redirect=false on iptables-only kernels (e.g. Asuswrt-Merlin)
 	TUNRouteExcludeCIDRs   []string // Extra CIDRs always excluded from TUN route table (e.g. router LAN subnets)
 	EnsureDNSListen        string   // Ensures dns.enable=true & dns.listen matches dnsmasq upstream (e.g. :1053)
+	// Optional non-root Android APK sandbox hardening (used by android/go-daemon).
+	AndroidSandbox        bool     // Enables Android-safe config sanitization (DNS, routing-mark, interface-name, bind-address, fake-ip-range)
+	AndroidSystemDNS      []string // Live underlying Android physical network DNS IPs (replaces broken `system`/`dhcp://`)
+	AndroidPrivateDNSHost string   // Active Android Strict Private DNS DoT hostname (exempted from Fake-IP)
 }
 
 type CompileResult struct {
@@ -340,6 +344,9 @@ func runPluginsAndScripts(
 
 func applyRuntimeInjections(root *yaml.Node, settings config.Settings, opts Options) error {
 	if err := applyGatewayConstraints(root, settings, opts); err != nil {
+		return err
+	}
+	if err := applyAndroidConstraints(root, settings, opts); err != nil {
 		return err
 	}
 	if opts.HomeGateway != nil {

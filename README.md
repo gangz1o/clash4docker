@@ -219,21 +219,21 @@
 </details>
 
 <details>
-<summary><b>📦 最新版直链下载 & 具体机型挑包速查表（v3.9.2 全平台直链）</b></summary>
+<summary><b>📦 最新版直链下载 & 具体机型挑包速查表（v3.9.3 全平台直链）</b></summary>
 
-#### 1. 桌面端与 Android 客户端一键下载（v3.9.2 · 全部内置 Mihomo 内核）
+#### 1. 桌面端与 Android 客户端一键下载（v3.9.3 · 全部内置 Mihomo 内核）
 
 > 也可随时前往 [GitHub Releases](https://github.com/gangz1o/clash4docker/releases/latest) 查看全部文件与 `client-checksums.txt` 校验和。
 
 | 平台 / 架构 | 安装包格式 | 说明 | 直链下载 |
 | :--- | :--- | :--- | :--- |
-| **macOS Apple Silicon** (`arm64`) | `.dmg` | M1/M2/M3/M4 专用，Apple 正式签名与公证 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-arm64.dmg) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-arm64.dmg) |
-| **macOS Intel** (`amd64`) | `.dmg` | Intel 芯片 Mac，Apple 正式签名与公证 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-amd64.dmg) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-amd64.dmg) |
-| **Windows 64 位** (`amd64`) | NSIS 安装包 `.exe` | 推荐，支持安装向导与开始菜单快捷方式 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-setup-3.9.2-amd64.exe) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-setup-3.9.2-amd64.exe) |
-| **Windows 64 位** (`amd64`) | 绿色便携 `.zip` | 免安装解压即运行 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-windows-amd64-portable.zip) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-windows-amd64-portable.zip) |
-| **Linux 桌面** (`x86_64`) | `.AppImage` | 通用发行版免安装运行 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-linux-x86_64.AppImage) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-linux-x86_64.AppImage) |
-| **Linux 桌面** (`amd64`) | `.deb` / `.rpm` | Debian / Ubuntu (`deb`) · Fedora / RHEL (`rpm`) | [⬇️ .deb](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash_3.9.2_amd64.deb) · [⬇️ .rpm](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/glash-3.9.2-1.x86_64.rpm) |
-| **Android 手机 / 平板** (`arm64-v8a`) | `.apk` | 主流 64 位 Android 设备（Android 7.0+） | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/Glash-3.9.2-android-arm64-v8a-release.apk) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.2/Glash-3.9.2-android-arm64-v8a-release.apk) |
+| **macOS Apple Silicon** (`arm64`) | `.dmg` | M1/M2/M3/M4 专用，Apple 正式签名与公证 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-arm64.dmg) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-arm64.dmg) |
+| **macOS Intel** (`amd64`) | `.dmg` | Intel 芯片 Mac，Apple 正式签名与公证 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-amd64.dmg) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-amd64.dmg) |
+| **Windows 64 位** (`amd64`) | NSIS 安装包 `.exe` | 推荐，支持安装向导与开始菜单快捷方式 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-setup-3.9.3-amd64.exe) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-setup-3.9.3-amd64.exe) |
+| **Windows 64 位** (`amd64`) | 绿色便携 `.zip` | 免安装解压即运行 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-windows-amd64-portable.zip) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-windows-amd64-portable.zip) |
+| **Linux 桌面** (`x86_64`) | `.AppImage` | 通用发行版免安装运行 | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-linux-x86_64.AppImage) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-linux-x86_64.AppImage) |
+| **Linux 桌面** (`amd64`) | `.deb` / `.rpm` | Debian / Ubuntu (`deb`) · Fedora / RHEL (`rpm`) | [⬇️ .deb](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash_3.9.3_amd64.deb) · [⬇️ .rpm](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/glash-3.9.3-1.x86_64.rpm) |
+| **Android 手机 / 平板** (`arm64-v8a`) | `.apk` | 主流 64 位 Android 设备（Android 7.0+） | [⬇️ GitHub](https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/Glash-3.9.3-android-arm64-v8a-release.apk) · [⚡ 国内加速](https://ghfast.top/https://github.com/gangz1o/clash4docker/releases/download/v3.9.3/Glash-3.9.3-android-arm64-v8a-release.apk) |
 
 #### 2. 华硕梅林（Koolcenter）一键下载（始终指向最新 Release）
 

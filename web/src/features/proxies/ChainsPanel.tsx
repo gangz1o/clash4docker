@@ -10,6 +10,7 @@ import { Switch } from '@/components/ui/Switch';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
 import { hopModeLabel, hopSummaryText } from '@/features/proxies/chainHelpers';
+import { latestNodeHistoryDelay } from '@/lib/proxyHistory';
 import type { ChainStatusItem, ProxyChain } from '@/types/chains';
 import type { Inventory } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -18,6 +19,7 @@ interface ChainsPanelProps {
   chains: ChainStatusItem[];
   allProxies: Record<string, ProxyNode>;
   delays: Record<string, number>;
+  testUrl?: string;
   testingNodes: Record<string, boolean>;
   canEdit: boolean;
   onCreate: () => void;
@@ -30,6 +32,7 @@ export function ChainsPanel({
   chains,
   allProxies,
   delays,
+  testUrl,
   testingNodes,
   canEdit,
   onCreate,
@@ -97,7 +100,7 @@ export function ChainsPanel({
       {chains.map((item) => {
         const { chain } = item;
         const rt = allProxies[chain.name];
-        const lastHist = rt?.history?.slice(-1)[0]?.delay;
+        const lastHist = latestNodeHistoryDelay(rt, testUrl);
         const delay = delays[chain.name] !== undefined ? delays[chain.name] : lastHist;
         const isTesting = Boolean(testingNodes[chain.name]);
         const hasRelay = chain.relay.mode !== 'none';

@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { DelayPill } from '@/components/ui/DelayPill';
 import { ProxyAvatar } from '@/components/ui/ProxyAvatar';
+import { latestNodeHistoryDelay } from '@/lib/proxyHistory';
 import {
   protocolBadgeTone,
   protocolLabel,
@@ -21,6 +22,7 @@ interface ProxyNodeTileProps {
   selected: boolean;
   selectable: boolean;
   delay?: number;
+  testUrl?: string;
   testing: boolean;
   groupTesting?: boolean;
   editableItem?: ProxyItemSummary;
@@ -38,6 +40,7 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
   selected,
   selectable,
   delay,
+  testUrl,
   testing,
   groupTesting,
   editableItem,
@@ -47,9 +50,14 @@ export const ProxyNodeTile = memo(function ProxyNodeTile({
   onTestDelay,
   onEdit,
 }: ProxyNodeTileProps) {
-  const lastHistory = node?.history?.[node.history.length - 1]?.delay;
-  const effectiveDelay = delay !== undefined ? delay : lastHistory;
-  const isTesting = testing || Boolean(groupTesting && !NON_TESTABLE.has(name));
+  const isBuiltinTarget =
+    NON_TESTABLE.has(name) || Boolean(resolvedLeaf && NON_TESTABLE.has(resolvedLeaf));
+  const effectiveDelay = isBuiltinTarget
+    ? undefined
+    : delay !== undefined
+      ? delay
+      : latestNodeHistoryDelay(node, testUrl);
+  const isTesting = testing || Boolean(groupTesting && !isBuiltinTarget);
   const displayName = stripLeadingDecorEmoji(name);
   const leafLabel = resolvedLeaf && resolvedLeaf !== name ? stripLeadingDecorEmoji(resolvedLeaf) : '';
   const customized = editableItem?.customized;

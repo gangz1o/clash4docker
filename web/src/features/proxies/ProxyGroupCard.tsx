@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ProxyGroupHeader } from '@/features/proxies/ProxyGroupHeader';
 import { ProxyNodeTile } from '@/features/proxies/ProxyNodeTile';
-import { resolveChainDelay, resolveSelectedChainStatus } from '@/features/proxies/proxyDelay';
+import { resolveSelectedChainStatus, resolveTileDelay } from '@/features/proxies/proxyDelay';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { resolveProxyChain, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
@@ -24,6 +24,7 @@ interface ProxyGroupCardProps {
   expanded: boolean;
   onToggleExpand: (groupName: string) => void;
   delays: Record<string, number>;
+  testUrl?: string;
   testingNodes: Record<string, boolean>;
   testingGroup: boolean;
   search: string;
@@ -47,6 +48,7 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   expanded,
   onToggleExpand,
   delays,
+  testUrl,
   testingNodes,
   testingGroup,
   search,
@@ -84,22 +86,20 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
     const filtered = raw.filter((name) => {
       if (trimmedSearch && !name.toLowerCase().includes(trimmedSearch)) return false;
       if (hideTimeout && name !== group.now) {
-        const d =
-          delays[name] !== undefined
-            ? delays[name]
-            : allProxies[name]?.history?.slice(-1)[0]?.delay;
+        const d = resolveTileDelay(name, allProxies, delays, testUrl);
         if (d === 0) return false;
       }
       return true;
     });
 
     if (!sortByDelay) return filtered;
-    return [...filtered].sort((a, b) => {
-      const da = delays[a] ?? allProxies[a]?.history?.slice(-1)[0]?.delay ?? 99999;
-      const db = delays[b] ?? allProxies[b]?.history?.slice(-1)[0]?.delay ?? 99999;
-      return (da <= 0 ? 99999 : da) - (db <= 0 ? 99999 : db);
-    });
-  }, [group.all, group.now, trimmedSearch, hideTimeout, sortByDelay, delays, allProxies]);
+    const rankMap = new Map<string, number>();
+    for (const name of filtered) {
+      const d = resolveTileDelay(name, allProxies, delays, testUrl);
+      rankMap.set(name, d !== undefined && d > 0 ? d : 99999);
+    }
+    return [...filtered].sort((a, b) => (rankMap.get(a) ?? 99999) - (rankMap.get(b) ?? 99999));
+  }, [group.all, group.now, trimmedSearch, hideTimeout, sortByDelay, delays, allProxies, testUrl]);
 
   useEffect(() => {
     if (!pendingLocate || !expanded || !group.now) return;
@@ -125,7 +125,7 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
   const chainSummary =
     chain.length > 1 ? chain.slice(1).map(stripLeadingDecorEmoji).join(' → ') : '';
   const chainFull = chain.length > 1 ? chain.slice(1).join(' → ') : group.now ?? '';
-  const selectedStatus = resolveSelectedChainStatus(chain, allProxies, delays);
+  const selectedStatus = resolveSelectedChainStatus(chain, allProxies, delays, testUrl);
   const visibleNodes = sorted.slice(0, visibleLimit);
   const remainingCount = sorted.length - visibleNodes.length;
 
@@ -172,12 +172,7 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
               const subChain = subNode?.now ? resolveProxyChain(nodeName, allProxies) : undefined;
               const resolvedLeaf =
                 subChain && subChain.length > 1 ? subChain[subChain.length - 1] : undefined;
-              const tileDelay =
-                delays[nodeName] !== undefined
-                  ? delays[nodeName]
-                  : subChain && subChain.length > 1
-                    ? resolveChainDelay(subChain, allProxies, delays)
-                    : undefined;
+              const tileDelay = resolveTileDelay(nodeName, allProxies, delays, testUrl);
               return (
                 <ProxyNodeTile
                   key={nodeName}
@@ -187,6 +182,7 @@ export const ProxyGroupCard = memo(function ProxyGroupCard({
                   selected={group.now === nodeName}
                   selectable={selectable}
                   delay={tileDelay}
+                  testUrl={testUrl}
                   testing={Boolean(testingNodes[nodeName])}
                   groupTesting={testingGroup}
                   editableItem={editableItem}

@@ -1,12 +1,13 @@
-import { Link2, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { glashApi } from '@/api/glash';
 import { opsApi } from '@/api/ops';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Field, Input, Textarea } from '@/components/ui/Field';
+import { Field, Textarea } from '@/components/ui/Field';
 import { InspectorDrawer } from '@/components/ui/InspectorDrawer';
 import { PillChip } from '@/components/ui/PillChip';
+import { Switch } from '@/components/ui/Switch';
 import { useConfirm } from '@/context/ConfirmContext';
 import { useToast } from '@/context/ToastContext';
 import {
@@ -14,6 +15,8 @@ import {
   NODE_PROTOCOL_TEMPLATES,
   patchGroupYAML,
 } from '@/features/proxies/groupYaml';
+import { NodeQuickImportSection } from '@/features/proxies/NodeQuickImportSection';
+import { inspectSingleNodeCert, setSingleNodeSkipCertVerify } from '@/lib/proxyYaml';
 import type { GroupItemSummary, Inventory, ProxyItemSummary } from '@/types/glash';
 
 const TEMPLATE_VALUES = new Set(Object.values(NODE_PROTOCOL_TEMPLATES));
@@ -51,6 +54,8 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
       setInitialGroups(init);
     }
   }, [open, editing, groups]);
+
+  const certInfo = useMemo(() => inspectSingleNodeCert(yamlText), [yamlText]);
 
   const isDirty = useMemo(() => {
     if (!open) return false;
@@ -205,32 +210,26 @@ export function NodeEditorDrawer({ open, editing, groups, onClose, onUpdated }: 
         {editing?.customized ? <Badge variant="tag" size="xs" tone="ai">已自定义 · 订阅更新保留</Badge> : null}
 
         {!editing ? (
-          <>
-            <Field label="分享链接解析">
-              <div className="flex gap-2">
-                <Input
-                  className="mono text-xs min-w-0 flex-1"
-                  value={shareLink}
-                  onChange={(e) => setShareLink(e.target.value)}
-                  placeholder="粘贴 vless:// / hy2:// / vmess:// / ss:// ..."
-                />
-                <Button size="sm" variant="secondary" className="shrink-0" disabled={!shareLink.trim() || parsingLink} onClick={() => void handleParseShareLink()}>
-                  <Link2 className="w-3.5 h-3.5" />
-                  {parsingLink ? '解析中...' : '解析'}
-                </Button>
-              </div>
-            </Field>
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-ink-2">协议模板</div>
-              <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap">
-                {Object.entries(NODE_PROTOCOL_TEMPLATES).map(([key, tpl]) => (
-                  <PillChip key={key} tone="ink" className="shrink-0" active={yamlText === tpl} onClick={() => void applyTemplate(tpl)}>
-                    {key.toUpperCase()}
-                  </PillChip>
-                ))}
-              </div>
-            </div>
-          </>
+          <NodeQuickImportSection
+            shareLink={shareLink}
+            onChangeShareLink={setShareLink}
+            parsingLink={parsingLink}
+            onParseShareLink={() => void handleParseShareLink()}
+            yamlText={yamlText}
+            onApplyTemplate={(tpl) => void applyTemplate(tpl)}
+          />
+        ) : null}
+
+        {certInfo.canToggle ? (
+          <div className="rounded-card bg-well px-3.5 py-2">
+            <Switch
+              checked={certInfo.skipCertVerify}
+              onChange={(checked) => setYamlText((prev) => setSingleNodeSkipCertVerify(prev, checked))}
+              label="跳过证书校验 (skip-cert-verify)"
+              description="自签证书或 SNI 与证书域名不一致时开启，与下方 YAML 双向同步"
+              disabled={busy}
+            />
+          </div>
         ) : null}
 
         <Field label="节点 YAML">

@@ -174,7 +174,8 @@ func (s *androidHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			r2.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, "/ui")
 		}
 		s.apiHandler.ServeHTTP(w, r2)
-		if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && strings.HasSuffix(r2.URL.Path, "/configs") {
+		if (r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodPost) &&
+			(strings.HasSuffix(r2.URL.Path, "/configs") || r2.URL.Path == "/api/glash/mode" || r2.URL.Path == "/api/glash/settings") {
 			s.invalidateProxyMode()
 		}
 		return
@@ -182,7 +183,8 @@ func (s *androidHTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if shouldForwardToGlashAPI(p) {
 		s.apiHandler.ServeHTTP(w, r)
-		if (r.Method == http.MethodPatch || r.Method == http.MethodPut) && (p == "/configs" || strings.HasSuffix(p, "/configs")) {
+		if (r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodPost) &&
+			(p == "/configs" || strings.HasSuffix(p, "/configs") || p == "/api/glash/mode" || p == "/api/glash/settings") {
 			s.invalidateProxyMode()
 		}
 		return
@@ -305,15 +307,26 @@ func (s *androidHTTPServer) handleAndroidProxyMode(w http.ResponseWriter, r *htt
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	if s.svc == nil {
+		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if err := s.svc.Supervisor().Client().PatchConfig(ctx, map[string]any{"mode": mode}); err != nil {
+	res, err := s.svc.SwitchProxyMode(ctx, mode, nil)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
-	s.setCachedProxyMode(mode)
+	s.setCachedProxyMode(res.Mode)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "mode": mode})
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":                true,
+		"mode":              res.Mode,
+		"persisted":         res.Persisted,
+		"connectionsClosed": res.ConnectionsClosed,
+	})
 }
 
 func (s *androidHTTPServer) fetchLiveProxyMode(ctx context.Context) (string, bool) {

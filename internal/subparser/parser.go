@@ -14,10 +14,11 @@ import (
 
 // ParsedNodeSummary is a lightweight summary of one parsed proxy node.
 type ParsedNodeSummary struct {
-	Name   string `json:"name"`
-	Type   string `json:"type"`
-	Server string `json:"server"`
-	Port   int    `json:"port"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Server         string `json:"server"`
+	Port           int    `json:"port"`
+	SkipCertVerify bool   `json:"skipCertVerify,omitempty"`
 }
 
 // ParseResult holds the rendered Clash YAML along with structured node previews and line warnings.
@@ -243,6 +244,8 @@ func ExtractProxySummaries(clashYAML []byte) []ParsedNodeSummary {
 				s.Server = strings.TrimSpace(v.Value)
 			case "port":
 				s.Port, _ = strconv.Atoi(strings.TrimSpace(v.Value))
+			case "skip-cert-verify":
+				s.SkipCertVerify = strings.EqualFold(strings.TrimSpace(v.Value), "true")
 			}
 		}
 		if s.Name != "" {
@@ -394,10 +397,11 @@ func deduplicateProxyNames(proxies []map[string]any) []ParsedNodeSummary {
 		usedNames[baseName]++
 		p["name"] = uniqueName
 		summaries = append(summaries, ParsedNodeSummary{
-			Name:   uniqueName,
-			Type:   strVal(p["type"]),
-			Server: strVal(p["server"]),
-			Port:   intVal(p["port"]),
+			Name:           uniqueName,
+			Type:           strVal(p["type"]),
+			Server:         strVal(p["server"]),
+			Port:           intVal(p["port"]),
+			SkipCertVerify: boolVal(p["skip-cert-verify"]),
 		})
 	}
 	return summaries
@@ -644,6 +648,9 @@ func parseVMess(line string) (map[string]any, error) {
 		if fp := strVal(raw["fp"]); fp != "" {
 			node["client-fingerprint"] = fp
 		}
+		if boolVal(raw["skip-cert-verify"]) || boolVal(raw["allowInsecure"]) || boolVal(raw["allow_insecure"]) || boolVal(raw["insecure"]) {
+			node["skip-cert-verify"] = true
+		}
 	}
 	netType := strings.ToLower(strings.TrimSpace(strVal(raw["net"])))
 	switch netType {
@@ -713,7 +720,7 @@ func parseVLESS(line string) (map[string]any, error) {
 		if alpn := parseCSVList(q.Get("alpn")); len(alpn) > 0 {
 			node["alpn"] = alpn
 		}
-		if q.Get("allowInsecure") == "1" || strings.EqualFold(q.Get("allowInsecure"), "true") {
+		if isQueryInsecure(q) {
 			node["skip-cert-verify"] = true
 		}
 		if sec == "reality" {
@@ -763,7 +770,7 @@ func parseTrojan(line string) (map[string]any, error) {
 	if sni := firstNonEmpty(q.Get("sni"), q.Get("peer"), q.Get("host")); sni != "" {
 		node["sni"] = sni
 	}
-	if q.Get("allowInsecure") == "1" || strings.EqualFold(q.Get("allowInsecure"), "true") {
+	if isQueryInsecure(q) {
 		node["skip-cert-verify"] = true
 	}
 	if fp := q.Get("fp"); fp != "" {
@@ -815,7 +822,7 @@ func parseHysteria2(line string) (map[string]any, error) {
 	if pin := strings.TrimSpace(firstNonEmpty(q.Get("pinSHA256"), q.Get("pinsha256"))); pin != "" {
 		node["fingerprint"] = pin
 	}
-	if q.Get("insecure") == "1" || strings.EqualFold(q.Get("insecure"), "true") {
+	if isQueryInsecure(q) {
 		node["skip-cert-verify"] = true
 	}
 	if obfs := q.Get("obfs"); obfs != "" {
@@ -859,7 +866,7 @@ func parseTUIC(line string) (map[string]any, error) {
 	if cc := q.Get("congestion_control"); cc != "" {
 		node["congestion-controller"] = cc
 	}
-	if q.Get("allow_insecure") == "1" {
+	if isQueryInsecure(q) {
 		node["skip-cert-verify"] = true
 	}
 	return node, nil
@@ -898,6 +905,9 @@ func parseSocksOrHTTP(line, typ string) (map[string]any, error) {
 	}
 	if strings.EqualFold(u.Scheme, "https") {
 		node["tls"] = true
+	}
+	if q := u.Query(); isQueryInsecure(q) {
+		node["skip-cert-verify"] = true
 	}
 	return node, nil
 }
@@ -1097,4 +1107,35 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func boolVal(v any) bool {
+	switch b := v.(type) {
+	case bool:
+		return b
+	case int:
+		return b != 0
+	case float64:
+		return b != 0
+	case string:
+		s := strings.ToLower(strings.TrimSpace(b))
+		return s == "true" || s == "1" || s == "yes"
+	default:
+		return false
+	}
+}
+
+func isQueryInsecure(q url.Values) bool {
+	for k, vals := range q {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "insecure", "allowinsecure", "allow_insecure", "skip-cert-verify", "skip_cert_verify":
+			for _, v := range vals {
+				s := strings.ToLower(strings.TrimSpace(v))
+				if s == "1" || s == "true" || s == "yes" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

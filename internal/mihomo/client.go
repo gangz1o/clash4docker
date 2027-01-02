@@ -204,6 +204,25 @@ func (c *Client) PatchConfig(ctx context.Context, patch map[string]any) error {
 	return nil
 }
 
+// CloseAllConnections sends DELETE /connections to terminate existing active sessions
+// so newly switched proxy modes or rules take effect immediately without stale keep-alive sockets.
+func (c *Client) CloseAllConnections(ctx context.Context) error {
+	req, err := c.newRequest(ctx, http.MethodDelete, "/connections", nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp.Body)
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return fmt.Errorf("DELETE /connections HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
+
 func (c *Client) GetProxies(ctx context.Context) (map[string]ProxyInfo, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, "/proxies", nil)
 	if err != nil {

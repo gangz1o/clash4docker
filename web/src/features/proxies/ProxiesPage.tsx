@@ -191,14 +191,14 @@ export function ProxiesPage() {
         />
       ) : effectiveView === 'chains' ? (
         <ChainsPanel
-          chains={data.chains} allProxies={data.proxies} delays={data.delays} testingNodes={data.testingNodes}
+          chains={data.chains} allProxies={data.proxies} delays={data.delays} testUrl={data.testOpts.url} testingNodes={data.testingNodes}
           canEdit={canEdit} onCreate={() => openChainDrawer(null)}
           onEdit={(chain) => openChainDrawer(chain)}
           onTestNode={(name) => void data.testNode(name)} onUpdated={data.applyChainsResult}
         />
       ) : effectiveView === 'nodes' ? (
         <AllNodesTable
-          proxies={data.inventory.proxies} allProxies={data.proxies} delays={data.delays}
+          proxies={data.inventory.proxies} allProxies={data.proxies} delays={data.delays} testUrl={data.testOpts.url}
           testingNodes={data.testingNodes} deletedProxies={data.inventory.deletedProxies}
           search={deferredSearch} canEdit={canEdit} onTestNode={(name) => void data.testNode(name)}
           onEdit={handleEditNode} onEditChain={handleEditChainById}
@@ -215,7 +215,7 @@ export function ProxiesPage() {
             editableProxyMap={canEdit ? data.editableProxyMap : emptyEditMap}
             canEdit={canEdit} isGlobalMode={data.isGlobalMode} columns={groupColumns}
             isGroupExpanded={isGroupExpanded} onToggleExpand={handleToggleExpand}
-            delays={data.delays} testingNodes={data.testingNodes} testingGroups={data.testingGroups}
+            delays={data.delays} testUrl={data.testOpts.url} testingNodes={data.testingNodes} testingGroups={data.testingGroups}
             search={deferredSearch} sortByDelay={sortByDelay} hideTimeout={hideTimeout}
             onSelectNode={data.selectNode} onTestNode={data.testNode} onTestGroup={data.testGroup}
             onEditGroup={canEdit ? handleEditGroup : undefined}

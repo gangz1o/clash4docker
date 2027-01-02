@@ -223,6 +223,7 @@ export function ProfileEditorDrawer({
           selectableSources={selectableSources} sourceIds={draft.sourceIds} onToggleSource={toggleSource}
           rawYaml={draft.rawYaml} onChangeRawYaml={(rawYaml) => patchDraft({ rawYaml })}
           pendingAppend={draft.pendingAppend} onChangePendingAppend={(pendingAppend) => patchDraft({ pendingAppend })}
+          skipCertVerify={draft.skipCertVerify} onChangeSkipCertVerify={(skipCertVerify) => patchDraft({ skipCertVerify })}
           busy={busy} onUploadFile={readUploadedFile} onParseLinks={() => void handleParseLinks()}
         />
         <Field label="覆写作用域" hint="多机场策略组差异大时可选独立隔离">

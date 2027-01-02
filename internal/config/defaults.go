@@ -167,10 +167,11 @@ func DefaultSettings() Settings {
 	return Settings{
 		Initialized: false,
 		General: GeneralSettings{
-			Mode:     "",
-			AllowLAN: nil,
-			IPv6:     nil,
-			LogLevel: "",
+			Mode:                         "",
+			AllowLAN:                     nil,
+			IPv6:                         nil,
+			LogLevel:                     "",
+			CloseConnectionsOnModeSwitch: BoolPtr(true),
 		},
 		Ports:          PortSettings{},
 		Authentication: []string{},

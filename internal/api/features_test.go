@@ -880,6 +880,12 @@ func TestCompositeProfileTemplateClearAndContentAPI(t *testing.T) {
 	if contentResp.Content != "" {
 		t.Fatalf("expected cleared template content to be empty, got %q", contentResp.Content)
 	}
+	// Clearing composite template must not leave a 0-byte <id>.yaml file on disk.
+	if tplPath, pathErr := svc.Store().ProfileContentPath(comp.ID); pathErr == nil {
+		if _, statErr := os.Stat(tplPath); !os.IsNotExist(statErr) {
+			t.Fatalf("expected cleared composite template file to be removed (no 0-byte file), statErr=%v", statErr)
+		}
+	}
 	if reloadCount <= reloadsBeforeClear {
 		t.Fatalf("expected Mihomo hot reload after clearing active composite template (before=%d, after=%d)", reloadsBeforeClear, reloadCount)
 	}
@@ -948,5 +954,191 @@ func TestCompositeProfileTemplateClearAndContentAPI(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &contentResp)
 	if contentResp.Content != "" {
 		t.Fatalf("expected whitespace-cleared template to be empty, got %q", contentResp.Content)
+	}
+}
+
+func TestProxyModeSwitchPersistenceAndConnectionCloseAPI(t *testing.T) {
+	t.Setenv("SUB_URL", "")
+	t.Setenv("SECRET", "")
+	t.Setenv("GLASH_SETUP_TOKEN", "")
+
+	var patchModes []string
+	reloadCount := 0
+	closeConnCount := 0
+	mockCtl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"v1.19.33","meta":true}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/configs":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if m, ok := body["mode"].(string); ok {
+				patchModes = append(patchModes, m)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPut && r.URL.Path == "/configs":
+			reloadCount++
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && r.URL.Path == "/connections":
+			closeConnCount++
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer mockCtl.Close()
+
+	cfgDir := t.TempDir()
+	fakeBin := filepath.Join(cfgDir, "fake-mihomo.sh")
+	fakeScript := "#!/bin/sh\nif [ \"$1\" = \"-t\" ]; then exit 0; fi\nexec sleep 30\n"
+	if err := os.WriteFile(fakeBin, []byte(fakeScript), 0o755); err != nil {
+		t.Fatalf("write fake mihomo: %v", err)
+	}
+
+	svc, err := app.NewService(app.Options{
+		ConfigDir:   cfgDir,
+		MihomoBin:   fakeBin,
+		InternalCtl: strings.TrimPrefix(mockCtl.URL, "http://"),
+	}, "3.9.2-test")
+	if err != nil {
+		t.Fatalf("NewService failed: %v", err)
+	}
+	if err := svc.Bootstrap(context.Background()); err != nil {
+		t.Fatalf("Bootstrap failed: %v", err)
+	}
+	defer svc.Shutdown()
+
+	settings := config.DefaultSettings()
+	settings.Initialized = true
+	_ = svc.Store().SaveSettings(settings)
+
+	srv := NewServer(svc)
+	h := srv.Handler()
+
+	// 1. Activate a profile with mode: rule.
+	profileYAML := "mode: rule\nmixed-port: 7892\nproxies:\n  - name: HK-01\n    type: ss\n    server: hk.example.com\n    port: 8388\n    cipher: aes-256-gcm\n    password: p\nproxy-groups:\n  - name: Main\n    type: select\n    proxies:\n      - HK-01\nrules:\n  - MATCH,Main\n"
+	createBody, _ := json.Marshal(map[string]any{
+		"profile":  map[string]any{"name": "测试订阅", "type": "local"},
+		"rawYaml":  profileYAML,
+		"activate": true,
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles", bytes.NewReader(createBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create profile failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var prof config.Profile
+	_ = json.Unmarshal(rec.Body.Bytes(), &prof)
+
+	readRuntimeMode := func() string {
+		rt, rErr := svc.Store().ReadRuntimeConfig()
+		if rErr != nil {
+			t.Fatalf("ReadRuntimeConfig failed: %v", rErr)
+		}
+		var doc struct {
+			Mode string `yaml:"mode"`
+		}
+		_ = yaml.Unmarshal(rt, &doc)
+		return doc.Mode
+	}
+	if got := readRuntimeMode(); got != "rule" {
+		t.Fatalf("expected initial runtime mode=rule, got %q", got)
+	}
+
+	// 2. Switch to global via POST /api/glash/mode: persists settings.yaml + config.yaml,
+	// patches live Mihomo, and closes existing connections by default.
+	modeBody, _ := json.Marshal(map[string]any{"mode": "global"})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/mode", bytes.NewReader(modeBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/glash/mode failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var modeResp struct {
+		OK                bool   `json:"ok"`
+		Mode              string `json:"mode"`
+		Persisted         bool   `json:"persisted"`
+		ConnectionsClosed bool   `json:"connectionsClosed"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &modeResp)
+	if !modeResp.OK || modeResp.Mode != "global" || !modeResp.Persisted || !modeResp.ConnectionsClosed {
+		t.Fatalf("unexpected mode switch response: %+v", modeResp)
+	}
+	if len(patchModes) != 1 || patchModes[0] != "global" {
+		t.Fatalf("expected PATCH /configs mode=global, got %v", patchModes)
+	}
+	if closeConnCount != 1 {
+		t.Fatalf("expected DELETE /connections count=1, got %d", closeConnCount)
+	}
+	savedSettings, _ := svc.Store().LoadSettings()
+	if savedSettings.General.Mode != "global" {
+		t.Fatalf("expected settings.yaml general.mode=global, got %q", savedSettings.General.Mode)
+	}
+	if got := readRuntimeMode(); got != "global" {
+		t.Fatalf("expected persisted config.yaml mode=global, got %q", got)
+	}
+
+	// 3. Re-activating/reloading the profile must keep mode=global (never silently revert to rule).
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/profiles/"+prof.ID+"/activate", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("re-activate profile failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := readRuntimeMode(); got != "global" {
+		t.Fatalf("expected runtime mode=global after reload, got %q", got)
+	}
+
+	// 4. Disable closeConnectionsOnModeSwitch via PUT /api/glash/settings (control-plane only, no reload).
+	reloadsBefore := reloadCount
+	savedSettings.General.CloseConnectionsOnModeSwitch = config.BoolPtr(false)
+	stBody, _ := json.Marshal(savedSettings)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/settings", bytes.NewReader(stBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT /api/glash/settings failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if reloadCount != reloadsBefore {
+		t.Fatalf("toggling closeConnectionsOnModeSwitch should not reload Mihomo (before=%d after=%d)", reloadsBefore, reloadCount)
+	}
+
+	// Switch to direct: persists without closing connections.
+	directBody, _ := json.Marshal(map[string]any{"mode": "direct"})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/mode", bytes.NewReader(directBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /api/glash/mode direct failed: %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &modeResp)
+	if modeResp.Mode != "direct" || !modeResp.Persisted || modeResp.ConnectionsClosed {
+		t.Fatalf("expected direct persisted with connectionsClosed=false, got %+v", modeResp)
+	}
+	if closeConnCount != 1 {
+		t.Fatalf("expected DELETE /connections still 1 when auto-close disabled, got %d", closeConnCount)
+	}
+
+	// 5. Same-mode call still sends PATCH /configs (handles external runtime drift),
+	// and explicit closeConnections=true overrides setting.
+	driftBody, _ := json.Marshal(map[string]any{"mode": "direct", "closeConnections": true})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/glash/mode", bytes.NewReader(driftBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("same-mode drift patch failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(patchModes) != 3 || patchModes[2] != "direct" || closeConnCount != 2 {
+		t.Fatalf("expected PATCH even when settings already matched (patchModes=%v closeConnCount=%d)", patchModes, closeConnCount)
+	}
+
+	// 6. Reverting general.mode back to "" ("保留原配置") must recompile config.yaml back to profile's mode: rule.
+	savedSettings, _ = svc.Store().LoadSettings()
+	savedSettings.General.Mode = ""
+	revertBody, _ := json.Marshal(savedSettings)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/glash/settings", bytes.NewReader(revertBody)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("revert general.mode to empty failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := readRuntimeMode(); got != "rule" {
+		t.Fatalf("expected runtime mode reverted to profile default rule, got %q", got)
 	}
 }

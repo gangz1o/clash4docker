@@ -18,6 +18,7 @@ import (
 type tunIPCHooks struct {
 	OnTrim        func()
 	OnScreenState func(interactive bool)
+	OnSystemDNS   func(servers []string, privateDNSHost string)
 	OnShutdown    func()
 }
 
@@ -157,6 +158,21 @@ func (s *tunIPCServer) handleConn(conn *net.UnixConn) {
 		}
 		if s.hooks.OnScreenState != nil {
 			s.hooks.OnScreenState(interactive)
+		}
+		_, _ = conn.Write([]byte("OK\n"))
+
+	case "SYSTEM_DNS":
+		closeExtraFDs(-1)
+		var servers []string
+		var privateDNSHost string
+		if len(fields) >= 2 && fields[1] != "-" {
+			servers = parseCSVList(fields[1])
+		}
+		if len(fields) >= 3 && fields[2] != "-" {
+			privateDNSHost = strings.TrimSpace(fields[2])
+		}
+		if s.hooks.OnSystemDNS != nil {
+			s.hooks.OnSystemDNS(servers, privateDNSHost)
 		}
 		_, _ = conn.Write([]byte("OK\n"))
 

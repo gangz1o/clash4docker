@@ -19,6 +19,11 @@ export interface ProxyHistoryEntry {
   delay: number;
 }
 
+export interface ProxyExtraEntry {
+  alive?: boolean;
+  history?: ProxyHistoryEntry[];
+}
+
 export interface ProxyNode {
   name: string;
   type: string;
@@ -27,6 +32,7 @@ export interface ProxyNode {
   udp?: boolean;
   alive?: boolean;
   history?: ProxyHistoryEntry[];
+  extra?: Record<string, ProxyExtraEntry>;
 }
 
 export interface ProxiesResponse {

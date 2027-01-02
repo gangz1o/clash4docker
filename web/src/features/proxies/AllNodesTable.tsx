@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { AllNodesMobileList, type UnifiedNodeRow } from '@/features/proxies/AllNodesMobileList';
 import { CHAIN_INTERNAL_PREFIX } from '@/features/proxies/proxyTestOpts';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { latestNodeHistoryDelay } from '@/lib/proxyHistory';
 import { protocolBadgeTone, protocolLabel, stripLeadingDecorEmoji } from '@/lib/proxyMatcher';
 import type { ProxyItemSummary } from '@/types/glash';
 import type { ProxyNode } from '@/types/mihomo';
@@ -22,6 +23,7 @@ interface AllNodesTableProps {
   proxies: ProxyItemSummary[];
   allProxies: Record<string, ProxyNode>;
   delays: Record<string, number>;
+  testUrl?: string;
   testingNodes: Record<string, boolean>;
   deletedProxies: string[];
   search: string;
@@ -36,6 +38,7 @@ export function AllNodesTable({
   proxies,
   allProxies,
   delays,
+  testUrl,
   testingNodes,
   deletedProxies,
   search,
@@ -101,6 +104,7 @@ export function AllNodesTable({
             rows={visibleRows}
             totalCount={filtered.length}
             delays={delays}
+            testUrl={testUrl}
             testingNodes={testingNodes}
             canEdit={canEdit}
             onTestNode={onTestNode}
@@ -121,7 +125,7 @@ export function AllNodesTable({
           </TableHeader>
           <TableBody>
             {visibleRows.map((item) => {
-              const lastHist = item.runtime?.history?.slice(-1)[0]?.delay;
+              const lastHist = latestNodeHistoryDelay(item.runtime, testUrl);
               const d = delays[item.name] !== undefined ? delays[item.name] : lastHist;
               const isTesting = Boolean(testingNodes[item.name]);
 

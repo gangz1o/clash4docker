@@ -1,5 +1,12 @@
 import type { ParsedNodeSummary } from '@/types/chains';
 
+export interface ModeSwitchResult {
+  ok: boolean;
+  mode: string;
+  persisted: boolean;
+  connectionsClosed: boolean;
+}
+
 export interface DiagnosticHint {
   level: 'info' | 'warn' | 'error';
   code: string;

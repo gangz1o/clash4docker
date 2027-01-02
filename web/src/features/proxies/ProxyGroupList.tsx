@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ProxyGroupCard } from '@/features/proxies/ProxyGroupCard';
 import { buildBuiltinGlobalSummary } from '@/features/proxies/groupMeta';
+import { resolveTileDelay } from '@/features/proxies/proxyDelay';
 import type { GroupColumns } from '@/features/proxies/proxyTestOpts';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import type { GroupItemSummary, ProxyItemSummary } from '@/types/glash';
@@ -17,6 +18,7 @@ interface ProxyGroupListProps {
   isGroupExpanded: (name: string, idx: number) => boolean;
   onToggleExpand: (name: string) => void;
   delays: Record<string, number>;
+  testUrl?: string;
   testingNodes: Record<string, boolean>;
   testingGroups: Record<string, boolean>;
   search: string;
@@ -37,15 +39,13 @@ function hasVisibleSearchMatch(
   delays: Record<string, number>,
   trimmedSearch: string,
   hideTimeout: boolean,
+  testUrl?: string,
 ): boolean {
   if (!trimmedSearch) return true;
   return (group.all ?? []).some((name) => {
     if (!name.toLowerCase().includes(trimmedSearch)) return false;
     if (hideTimeout && name !== group.now) {
-      const d =
-        delays[name] !== undefined
-          ? delays[name]
-          : allProxies[name]?.history?.slice(-1)[0]?.delay;
+      const d = resolveTileDelay(name, allProxies, delays, testUrl);
       if (d === 0) return false;
     }
     return true;
@@ -63,6 +63,7 @@ export function ProxyGroupList({
   isGroupExpanded,
   onToggleExpand,
   delays,
+  testUrl,
   testingNodes,
   testingGroups,
   search,
@@ -82,9 +83,9 @@ export function ProxyGroupList({
       groups
         .map((group, idx) => ({ group, idx }))
         .filter(({ group }) =>
-          hasVisibleSearchMatch(group, allProxies, delays, trimmedSearch, hideTimeout),
+          hasVisibleSearchMatch(group, allProxies, delays, trimmedSearch, hideTimeout, testUrl),
         ),
-    [groups, allProxies, delays, trimmedSearch, hideTimeout],
+    [groups, allProxies, delays, trimmedSearch, hideTimeout, testUrl],
   );
 
   const useTwoCols = columns === 2 && isWide && visibleEntries.length > 1;
@@ -113,6 +114,7 @@ export function ProxyGroupList({
         expanded={isGroupExpanded(group.name, idx)}
         onToggleExpand={onToggleExpand}
         delays={delays}
+        testUrl={testUrl}
         testingNodes={testingNodes}
         testingGroup={Boolean(testingGroups[group.name])}
         search={search}

@@ -133,18 +133,14 @@ func (s *Service) GetMihomoConnections(ctx context.Context) (mihomo.ConnectionsS
 
 // SetGeneralMode changes Mihomo's global mode (rule / global / direct) persistently via zero-drop PATCH when possible.
 func (s *Service) SetGeneralMode(ctx context.Context, mode string) error {
-	mode = strings.ToLower(strings.TrimSpace(mode))
-	if mode != "rule" && mode != "global" && mode != "direct" {
-		return errors.New("运行模式仅支持 rule、global 或 direct")
-	}
-	settings, err := s.store.LoadSettings()
+	res, err := s.SwitchProxyMode(ctx, mode, nil)
 	if err != nil {
 		return err
 	}
-	settings.General.Mode = mode
-	if err := s.UpdateSettings(ctx, settings); err != nil {
-		return err
+	if res.ConnectionsClosed {
+		s.AuditMCP("info", fmt.Sprintf("切换全局代理运行模式为 %s（已持久化并断开旧连接）", res.Mode))
+	} else {
+		s.AuditMCP("info", fmt.Sprintf("切换全局代理运行模式为 %s（已持久化）", res.Mode))
 	}
-	s.AuditMCP("info", fmt.Sprintf("切换全局代理运行模式为 %s", mode))
 	return nil
 }

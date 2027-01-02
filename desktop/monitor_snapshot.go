@@ -77,9 +77,9 @@ func (m *runtimeMonitor) SwitchMode(ctx context.Context, mode string) error {
 	if normalized != "rule" && normalized != "global" && normalized != "direct" {
 		return fmt.Errorf("unsupported proxy mode: %q", mode)
 	}
-	callCtx, cancel := context.WithTimeout(nonNilContext(ctx), 5*time.Second)
+	callCtx, cancel := context.WithTimeout(nonNilContext(ctx), 10*time.Second)
 	defer cancel()
-	if err := m.svc.Supervisor().Client().PatchConfig(callCtx, map[string]any{"mode": normalized}); err != nil {
+	if _, err := m.svc.SwitchProxyMode(callCtx, normalized, nil); err != nil {
 		m.notifySnapshot(m.Snapshot())
 		return err
 	}

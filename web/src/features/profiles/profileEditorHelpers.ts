@@ -1,6 +1,10 @@
 import { glashApi } from '@/api/glash';
 import { opsApi } from '@/api/ops';
-import { mergeProxyYamlLists } from '@/features/profiles/nodeProfileYaml';
+import {
+  applySkipCertVerifyToYaml,
+  mergeProxyYamlLists,
+  parseProxyBlocksFromYaml,
+} from '@/features/profiles/nodeProfileYaml';
 import type { ProfileEditorKind } from '@/features/profiles/ProfileEditorFields';
 import type { OverrideMode, Profile, ProfileType, ProxyStrategy } from '@/types/glash';
 
@@ -30,6 +34,7 @@ export interface ProfileEditorDraft {
   rawYaml: string;
   initialYaml: string;
   pendingAppend: string;
+  skipCertVerify: boolean;
   activate: boolean;
   refreshAfterSave: boolean;
 }
@@ -53,6 +58,7 @@ export function createInitialProfileDraft(
       rawYaml: '',
       initialYaml: '',
       pendingAppend: '',
+      skipCertVerify: false,
       activate: false,
       refreshAfterSave: false,
     };
@@ -70,6 +76,7 @@ export function createInitialProfileDraft(
     rawYaml: '',
     initialYaml: '',
     pendingAppend: '',
+    skipCertVerify: false,
     activate: initialKind === 'nodes' ? !hasExistingProfiles : true,
     refreshAfterSave: false,
   };
@@ -148,8 +155,20 @@ export async function saveProfileEditorDraft(
   let mergedYaml: string | undefined;
   if (draft.kind === 'nodes' && editing && draft.pendingAppend.trim()) {
     const parsed = await opsApi.parseShareLinks(draft.pendingAppend);
-    effectiveYaml = mergeProxyYamlLists(draft.rawYaml, parsed.yaml);
+    const incomingYaml = draft.skipCertVerify
+      ? applySkipCertVerifyToYaml(parsed.yaml, true)
+      : parsed.yaml;
+    effectiveYaml = mergeProxyYamlLists(draft.rawYaml, incomingYaml);
     mergedYaml = effectiveYaml;
+  }
+  if (draft.kind === 'nodes' && !editing && draft.skipCertVerify && effectiveYaml.trim()) {
+    const existingBlocks = parseProxyBlocksFromYaml(effectiveYaml);
+    // When the user already pasted Clash YAML, the switch mutates rawYaml live;
+    // only convert & inject skip-cert-verify on save for raw share-link input.
+    if (existingBlocks.blocks.length === 0) {
+      const parsed = await opsApi.parseShareLinks(effectiveYaml);
+      effectiveYaml = applySkipCertVerifyToYaml(parsed.yaml, true);
+    }
   }
   if (draft.kind === 'nodes' && !effectiveYaml.trim()) {
     throw new Error('自建节点订阅至少需要包含 1 个有效节点');

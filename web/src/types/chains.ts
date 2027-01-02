@@ -47,6 +47,7 @@ export interface ParsedNodeSummary {
   type: string;
   server: string;
   port: number;
+  skipCertVerify?: boolean;
 }
 
 export interface ProfileNodeCatalogEntry {

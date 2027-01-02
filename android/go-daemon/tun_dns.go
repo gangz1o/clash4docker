@@ -2,11 +2,15 @@ package main
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"net"
 	"net/netip"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/gangz1o/clash4docker/internal/compiler"
 	"github.com/sagernet/gvisor/pkg/tcpip"
 	"github.com/sagernet/gvisor/pkg/tcpip/stack"
 )
@@ -23,6 +27,49 @@ var (
 func isVirtualVpnDNS(ip netip.Addr) bool {
 	u := ip.Unmap()
 	return u == virtualVpnDNSv4 || u == virtualVpnDNSv6
+}
+
+func (e *tunEngine) recordDNSErr(target string, err error) {
+	if err == nil {
+		return
+	}
+	msg := fmt.Sprintf("DNS 转发到 %s 失败: %v", target, err)
+	e.setLastErr(msg)
+	now := time.Now().UnixNano()
+	prev := e.lastDNSErrLogNs.Load()
+	if now-prev >= int64(10*time.Second) && e.lastDNSErrLogNs.CompareAndSwap(prev, now) {
+		log.Printf("[glash-android] %s", msg)
+	}
+}
+
+// SetFallbackDNS updates the standby DNS target used only when Mihomo is stopped,
+// reusing compiler.FilterAndroidSystemDNS so IP filtering rules stay single-sourced.
+func (e *tunEngine) SetFallbackDNS(servers []string) {
+	picked := ""
+	if cleaned := compiler.FilterAndroidSystemDNS(servers); len(cleaned) > 0 {
+		first := cleaned[0]
+		if _, _, err := net.SplitHostPort(first); err == nil {
+			picked = first
+		} else {
+			picked = net.JoinHostPort(first, "53")
+		}
+	}
+	e.mu.Lock()
+	e.dynamicDNSFallback = picked
+	e.mu.Unlock()
+}
+
+func (e *tunEngine) effectiveDNSFallback() string {
+	if s := strings.TrimSpace(e.dnsFallbackServer); s != "" {
+		return s
+	}
+	e.mu.Lock()
+	dyn := e.dynamicDNSFallback
+	e.mu.Unlock()
+	if dyn != "" {
+		return dyn
+	}
+	return tunDNSFallbackServer
 }
 
 func (t *udpNatTable) handleDNSPacket(
@@ -120,7 +167,13 @@ func (t *udpNatTable) runDNSQuery(
 		target = t.engine.effectiveDNSFallback()
 	}
 
-	rn := t.exchangeDNSUDP(target, query, respBuf)
+	rn, err := t.exchangeDNSUDP(target, query, respBuf)
+	if err != nil {
+		if t.ctx.Err() == nil {
+			t.engine.recordDNSErr(target, err)
+		}
+		return
+	}
 	if rn > 0 && t.ctx.Err() == nil {
 		if err := writeUDPToStack(t.stack, netProto, dstAddr, 53, srcAddr, srcPort, respBuf[:rn]); err == nil {
 			t.engine.bytesRx.Add(int64(rn))
@@ -128,12 +181,12 @@ func (t *udpNatTable) runDNSQuery(
 	}
 }
 
-func (t *udpNatTable) exchangeDNSUDP(target string, query, respBuf []byte) int {
+func (t *udpNatTable) exchangeDNSUDP(target string, query, respBuf []byte) (int, error) {
 	dialCtx, cancelDial := context.WithTimeout(t.ctx, 2*time.Second)
 	upstream, err := loopbackDialer.DialContext(dialCtx, "udp", target)
 	cancelDial()
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	defer upstream.Close()
 
@@ -144,11 +197,11 @@ func (t *udpNatTable) exchangeDNSUDP(target string, query, respBuf []byte) int {
 
 	_ = upstream.SetDeadline(time.Now().Add(t.dnsTimeout))
 	if _, err := upstream.Write(query); err != nil {
-		return 0
+		return 0, err
 	}
 	rn, err := upstream.Read(respBuf)
 	if err != nil || rn <= 0 {
-		return 0
+		return 0, err
 	}
-	return rn
+	return rn, nil
 }

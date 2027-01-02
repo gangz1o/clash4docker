@@ -85,6 +85,13 @@ export function ChainResidentialFields({ spec, onChange }: ChainResidentialField
           <Switch checked={cur.udp !== false} onChange={(v) => patch({ udp: v })} label="UDP" />
         ) : null}
         <Switch checked={Boolean(cur.tls)} onChange={(v) => patch({ tls: v })} label="TLS" />
+        {cur.tls ? (
+          <Switch
+            checked={Boolean(cur.skipCertVerify)}
+            onChange={(v) => patch({ skipCertVerify: v })}
+            label="跳过证书校验"
+          />
+        ) : null}
       </div>
     </div>
   );

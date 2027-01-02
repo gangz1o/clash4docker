@@ -145,8 +145,15 @@ class DaemonController(private val appContext: Context) {
         val isLowRam = appContext.getSystemService(ActivityManager::class.java)?.isLowRamDevice == true
         val glashMemLimit = if (isLowRam) "12MiB" else "16MiB"
         val mihomoMemLimit = if (isLowRam) "48MiB" else "64MiB"
+        val certEnv = AndroidNetworkCompat.resolveCertEnv(appContext.filesDir)
+        val netInfo = AndroidNetworkCompat.inspectUnderlyingNetwork(appContext)
+        val sysDnsCsv = netInfo.dnsServers.joinToString(",")
 
-        appendLog("[android] 启动 libglashd.so (mihomo=${mihomoBin.exists()}, lowRam=$isLowRam, limits=$glashMemLimit/$mihomoMemLimit)")
+        appendLog(
+            "[android] 启动 libglashd.so (mihomo=${mihomoBin.exists()}, lowRam=$isLowRam, " +
+                "limits=$glashMemLimit/$mihomoMemLimit, cert=${certEnv.entries.joinToString(",") { "${it.key}=${it.value}" }}, " +
+                "sysDNS=${sysDnsCsv.ifEmpty { "none" }}, privDNS=${netInfo.privateDnsHost.ifEmpty { "off" }})",
+        )
         val pb = ProcessBuilder(cmd).directory(appContext.filesDir).redirectErrorStream(true)
         pb.environment().apply {
             put("GLASH_ANDROID_NONCE", bootNonce)
@@ -159,6 +166,13 @@ class DaemonController(private val appContext: Context) {
             put("MIHOMO_MEM_LIMIT", mihomoMemLimit)
             put("MIHOMO_GOGC", "40")
             put("MIHOMO_MAXPROCS", "2")
+            putAll(certEnv)
+            if (sysDnsCsv.isNotEmpty()) {
+                put("GLASH_ANDROID_SYSTEM_DNS", sysDnsCsv)
+            }
+            if (netInfo.privateDnsHost.isNotEmpty()) {
+                put("GLASH_ANDROID_PRIVATE_DNS", netInfo.privateDnsHost)
+            }
         }
         // Keep proc.outputStream (child stdin) open intentionally for parent-death EOF detection.
         return pb.start()
@@ -294,6 +308,12 @@ class DaemonController(private val appContext: Context) {
     suspend fun sendScreenState(interactive: Boolean) = withContext(Dispatchers.IO) {
         if (isDaemonRunning() && ipc.exists()) {
             runCatching { ipc.sendScreenState(interactive) }
+        }
+    }
+
+    suspend fun syncSystemDns(dnsServers: List<String>, privateDnsHost: String = "") = withContext(Dispatchers.IO) {
+        if (isDaemonRunning() && ipc.exists()) {
+            runCatching { ipc.sendSystemDns(dnsServers, privateDnsHost) }
         }
     }
 

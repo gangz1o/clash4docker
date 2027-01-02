@@ -17,6 +17,7 @@ import type {
   AutoSwitchRunResult,
   AutoSwitchStatus,
 } from '@/types/autoswitch';
+import type { ModeSwitchResult } from '@/types/ops';
 import type { CoreUpdateInfo, CoreUpgradeResult } from '@/types/mihomo';
 import type {
   ConnectivityReport,
@@ -68,6 +69,13 @@ export const glashApi = {
     apiRequest<Settings>(u('api/glash/settings'), {
       method: 'PUT',
       body: JSON.stringify(settings),
+    }),
+  switchMode: (mode: string, closeConnections?: boolean) =>
+    apiRequest<ModeSwitchResult>(u('api/glash/mode'), {
+      method: 'POST',
+      body: JSON.stringify(
+        closeConnections === undefined ? { mode } : { mode, closeConnections },
+      ),
     }),
 
   getOverrides: (signal?: AbortSignal) => apiRequest<Overrides>(u('api/glash/overrides'), { signal }),

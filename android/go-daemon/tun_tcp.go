@@ -132,6 +132,9 @@ func (e *tunEngine) handleDNSTCP(ctx context.Context, r *tcp.ForwarderRequest, d
 	upstream, err := loopbackDialer.DialContext(dialCtx, "tcp", target)
 	cancel()
 	if err != nil {
+		if ctx.Err() == nil {
+			e.recordDNSErr(target, err)
+		}
 		r.Complete(true)
 		return
 	}

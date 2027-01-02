@@ -34,6 +34,8 @@ interface ProfileEditorFieldsProps {
   onChangeRawYaml: (v: string) => void;
   pendingAppend: string;
   onChangePendingAppend: (v: string) => void;
+  skipCertVerify: boolean;
+  onChangeSkipCertVerify: (v: boolean) => void;
   busy: boolean;
   onUploadFile: (file?: File | null) => void;
   onParseLinks: () => void;
@@ -65,6 +67,8 @@ export function ProfileEditorFields({
   onChangeRawYaml,
   pendingAppend,
   onChangePendingAppend,
+  skipCertVerify,
+  onChangeSkipCertVerify,
   busy,
   onUploadFile,
   onParseLinks,
@@ -191,6 +195,8 @@ export function ProfileEditorFields({
         onChangeRawYaml={onChangeRawYaml}
         pendingAppend={pendingAppend}
         onChangePendingAppend={onChangePendingAppend}
+        skipCertVerify={skipCertVerify}
+        onChangeSkipCertVerify={onChangeSkipCertVerify}
         busy={busy}
         onUploadFile={onUploadFile}
       />

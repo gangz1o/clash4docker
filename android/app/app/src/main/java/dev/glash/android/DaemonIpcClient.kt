@@ -91,6 +91,13 @@ internal class DaemonIpcClient(private val sockFile: File) {
     fun sendScreenState(interactive: Boolean, timeoutMs: Int = 1_000): String? =
         sendCommand(if (interactive) "SCREEN_STATE 1" else "SCREEN_STATE 0", timeoutMs)
 
+    fun sendSystemDns(dnsServers: List<String>, privateDnsHost: String = "", timeoutMs: Int = 1_500): String? {
+        val dnsArg = dnsServers.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",").ifEmpty { "-" }
+        val privArg = privateDnsHost.trim()
+        val cmd = if (privArg.isNotEmpty()) "SYSTEM_DNS $dnsArg $privArg" else "SYSTEM_DNS $dnsArg"
+        return sendCommand(cmd, timeoutMs)
+    }
+
     fun sendTrim(timeoutMs: Int = 1_000): String? =
         sendCommand("TRIM", timeoutMs)
 

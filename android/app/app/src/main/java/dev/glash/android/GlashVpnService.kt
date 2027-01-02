@@ -44,12 +44,14 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val commandChannel = Channel<VpnCommand>(Channel.UNLIMITED)
+    private val networkUpdateChannel = Channel<UnderlyingNetworkInfo>(Channel.CONFLATED)
     private val commandSeq = AtomicLong(0L)
 
     private lateinit var notifHelper: VpnNotificationHelper
     private lateinit var prefsStore: VpnPrefsStore
     private lateinit var controlServer: VpnControlServer
     private lateinit var trafficMonitor: VpnTrafficMonitor
+    private lateinit var networkTracker: UnderlyingNetworkTracker
 
     @Volatile private var desiredRunning = false
     @Volatile private var vpnInterface: ParcelFileDescriptor? = null
@@ -69,6 +71,21 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
             onSnapshotRefreshed = { snap -> controlServer.broadcastSnapshot(snap) },
         )
         trafficMonitor.register()
+        networkTracker = UnderlyingNetworkTracker(this) { info ->
+            networkUpdateChannel.trySend(info)
+        }
+
+        // Single-consumer conflated loop serializes underlying network binding & SYSTEM_DNS IPC
+        // off ConnectivityThread so rapid Wi-Fi/cellular handovers never race out of order.
+        serviceScope.launch {
+            for (info in networkUpdateChannel) {
+                if (!desiredRunning || vpnInterface == null) continue
+                runCatching {
+                    setUnderlyingNetworks(info.network?.let { arrayOf(it) })
+                }.onFailure { Log.w(TAG, "setUnderlyingNetworks failed", it) }
+                GlashApp.instance.daemon.syncSystemDns(info.dnsServers, info.privateDnsHost)
+            }
+        }
 
         // Single-consumer FIFO command loop eliminates Start/Stop ordering races.
         serviceScope.launch {
@@ -216,6 +233,13 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
         cancelIdleShutdown()
         updateVpnState(VpnRuntimeState(status = VpnStatus.STARTING), forceTileUpdate = true)
 
+        val lockdownActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            runCatching { isLockdownEnabled }.getOrDefault(false)
+        if (lockdownActive) {
+            failVpn("检测到系统开启了「阻止未使用 VPN 的连接」，会拦截内置内核出站。请前往系统设置 → VPN → Glash 关闭该选项后重试")
+            return
+        }
+
         val daemon = GlashApp.instance.daemon
         val daemonResult = daemon.ensureStarted()
         if (!desiredRunning || commandSeq.get() != seq) return
@@ -228,9 +252,10 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
         tearDownCurrentTun(daemon)
         if (!desiredRunning || commandSeq.get() != seq) return
 
+        val underlying = AndroidNetworkCompat.inspectUnderlyingNetwork(this)
         val prefs = prefsStore.get()
-        val builder = VpnTunnelBuilder.configure(Builder(), packageName, prefs, notifHelper.openMainPendingIntent)
         val pfd = try {
+            val builder = VpnTunnelBuilder.configure(Builder(), packageName, prefs, notifHelper.openMainPendingIntent)
             builder.establish()
         } catch (t: Throwable) {
             failVpn("建立系统 VPN 隧道失败: ${t.message}")
@@ -245,6 +270,11 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
             return
         }
         vpnInterface = pfd
+        runCatching {
+            setUnderlyingNetworks(underlying.network?.let { arrayOf(it) })
+        }.onFailure { Log.w(TAG, "Initial setUnderlyingNetworks failed", it) }
+        daemon.syncSystemDns(underlying.dnsServers, underlying.privateDnsHost)
+        networkTracker.start(initial = underlying)
 
         val attachResult = daemon.attachTun(pfd.fileDescriptor, prefs.mtu, prefs.enableIPv6, GlashPrefs.DEFAULT_DNS_LISTEN)
         if (!desiredRunning || commandSeq.get() != seq) {
@@ -275,6 +305,7 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
     }
 
     private suspend fun tearDownCurrentTun(daemon: DaemonController) {
+        if (::networkTracker.isInitialized) networkTracker.stop()
         trafficMonitor.stop()
         runCatching { daemon.detachTun() }
         val oldPfd = vpnInterface
@@ -308,6 +339,8 @@ class GlashVpnService : VpnService(), VpnControlServer.Callbacks {
     override fun onDestroy() {
         desiredRunning = false
         commandChannel.close()
+        networkUpdateChannel.close()
+        if (::networkTracker.isInitialized) networkTracker.stop()
         if (::trafficMonitor.isInitialized) trafficMonitor.unregister()
         if (::controlServer.isInitialized) controlServer.destroy()
         cancelIdleShutdown()

@@ -128,7 +128,7 @@ export interface RemoteBackend {
 export interface Settings {
   initialized: boolean;
   secret: string;
-  general: { mode: string; allowLan: boolean | null; ipv6: boolean | null; logLevel: string };
+  general: { mode: string; allowLan: boolean | null; ipv6: boolean | null; logLevel: string; closeConnectionsOnModeSwitch?: boolean };
   ports: { httpPort: number; socksPort: number; mixedPort: number; redirPort?: number; tproxyPort?: number };
   authentication: string[];
   dns: {

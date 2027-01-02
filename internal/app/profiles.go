@@ -228,7 +228,12 @@ func (s *Service) SaveProfile(ctx context.Context, p config.Profile, rawYAML *st
 				prevHadContent = true
 			}
 		}
-		if err := s.store.WriteProfileContent(p.ID, preparedContent); err != nil {
+		if p.Type == config.ProfileTypeComposite && len(preparedContent) == 0 {
+			if err := s.store.RemoveProfileYAML(p.ID); err != nil {
+				s.applyMu.Unlock()
+				return config.Profile{}, err
+			}
+		} else if err := s.store.WriteProfileContent(p.ID, preparedContent); err != nil {
 			s.applyMu.Unlock()
 			return config.Profile{}, err
 		}

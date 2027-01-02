@@ -113,7 +113,15 @@ export function GeneralSettingsForm({
           </Field>
         </div>
 
-        <div className="mt-4">
+        <div className="mt-4 space-y-2">
+          <Switch
+            disabled={readOnly}
+            checked={settings.general.closeConnectionsOnModeSwitch ?? true}
+            onChange={(v) => updateGeneral({ closeConnectionsOnModeSwitch: v })}
+            label="切换运行模式时自动断开现有连接"
+            description="切换规则 / 全局 / 直连模式时主动关闭已有长连接，使新分流立即生效"
+            className="rounded-card bg-well px-3.5 py-2.5"
+          />
           <Switch
             disabled={readOnly}
             checked={settings.forceUnifiedDelayAndTcpConcurrent}

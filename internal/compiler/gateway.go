@@ -18,9 +18,27 @@ func hasLocalGeositeDat(configDir string) bool {
 	return err == nil && !info.IsDir() && info.Size() > 0
 }
 
+func hasLocalGeoIP(configDir string) bool {
+	configDir = strings.TrimSpace(configDir)
+	if configDir == "" {
+		return true
+	}
+	for _, name := range []string{"geoip.metadb", "country.mmdb", "Country.mmdb"} {
+		info, err := os.Stat(filepath.Join(configDir, name))
+		if err == nil && !info.IsDir() && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // sanitizeSynthesizedDNS strips geosite:* selectors when geosite.dat is not installed on disk
-// (e.g. Merlin compact GeoData mode), preventing Mihomo startup from blocking on a GitHub download.
+// and disables fallback-filter.geoip when no GeoIP database is installed on disk,
+// preventing Mihomo startup from blocking on a GitHub download.
 func sanitizeSynthesizedDNS(d config.DNSSettings, configDir string) config.DNSSettings {
+	if !hasLocalGeoIP(configDir) {
+		d.FallbackFilterGeoIP = false
+	}
 	if hasLocalGeositeDat(configDir) {
 		return d
 	}
