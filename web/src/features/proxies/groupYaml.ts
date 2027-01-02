@@ -1,3 +1,5 @@
+import { normalizeFlowStyleGroupYAML } from '@/features/proxies/groupFlowYaml';
+
 export interface VisualGroupFields {
   name: string;
   type: string;
@@ -25,7 +27,7 @@ interface YamlBlock {
 }
 
 function splitTopLevelBlocks(raw: string): { preamble: string[]; blocks: YamlBlock[] } {
-  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  const lines = normalizeFlowStyleGroupYAML(raw).replace(/\r\n/g, '\n').split('\n');
   const preamble: string[] = [];
   const blocks: YamlBlock[] = [];
   let current: YamlBlock | null = null;
